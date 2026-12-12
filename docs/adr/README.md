@@ -25,3 +25,5 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0019](0019-microsoft-365-read-only-delta-from-now.md) | Microsoft 365 read-only, delta sync "from now on" | Accepted |
 | [0020](0020-django-6.md) | Django 6.1 | Accepted |
 | [0021](0021-embeddings-via-ollama-on-the-linux-box.md) | Embeddings via Ollama on the Linux box | Accepted |
+| [0022](0022-skill-runs-envelope-and-declared-actions.md) | Skill runs, result envelope and declared actions | Accepted |
+| [0023](0023-rules-engine-and-approvals.md) | Rules engine and approvals | Accepted |

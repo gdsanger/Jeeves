@@ -32,4 +32,5 @@ jobs:
       - run: ruff check .
       - run: lint-imports
       - run: python manage.py makemigrations --check --dry-run
+      - run: python manage.py lint_skills
       - run: python manage.py test

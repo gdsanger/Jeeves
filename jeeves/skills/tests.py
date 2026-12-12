@@ -1,0 +1,286 @@
+import json
+import tempfile
+from pathlib import Path
+
+import yaml
+from cryptography.fernet import Fernet
+from django.contrib.auth import get_user_model
+from django.core.management import CommandError, call_command
+from django.test import TestCase, override_settings
+
+from jeeves.ai.models import ModelPrice
+from jeeves.ai.providers import override_provider
+from jeeves.ai.providers.fake import FakeProvider
+from jeeves.approvals.models import ActionExecution, Proposal
+from jeeves.connections.catalogue import ToolSpec, classify_tool, sync_tools
+from jeeves.connections.mcp_client import ToolResult
+from jeeves.connections.models import Connection, Tool
+from jeeves.rules.models import Rule
+from jeeves.skills.definition import SkillInvalid, lint, load
+from jeeves.skills.models import SkillRun
+from jeeves.skills.runner import parse_envelope, run_skill
+
+RESULT_SCHEMA = {
+    "type": "object",
+    "properties": {"title": {"type": "string"}, "project": {"type": "string"}},
+    "required": ["title", "project"],
+    "additionalProperties": False,
+}
+INPUT_SCHEMA = {
+    "type": "object",
+    "properties": {"text": {"type": "string"}, "project_id": {"type": "string"}},
+    "required": ["text"],
+}
+
+
+def write_skill(root: Path, name="triage", meta=None, front=None, body="Sortiere die Mail."):
+    folder = root / name
+    folder.mkdir(parents=True, exist_ok=True)
+    front = front or {"name": name, "description": "Ordnet eine Mail zu."}
+    (folder / "SKILL.md").write_text(f"---\n{yaml.safe_dump(front)}---\n{body}\n")
+    meta = meta or {
+        "category": "C",
+        "model": {"provider": "fake", "model": "fake-model", "effort": "low"},
+        "input_schema": INPUT_SCHEMA,
+        "result_schema": RESULT_SCHEMA,
+        "actions": [
+            {
+                "name": "create_issue",
+                "connection": "agira",
+                "tool": "create_item",
+                "arguments": {
+                    "project": {"from": "input", "path": "project_id"},
+                    "title": {"from": "result", "path": "title"},
+                    "type": {"value": "bug"},
+                },
+            }
+        ],
+    }
+    (folder / "jeeves.yaml").write_text(yaml.safe_dump(meta))
+    return folder
+
+
+class TempSkills(TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self._settings = override_settings(JEEVES_SKILLS_DIR=str(self.root))
+        self._settings.enable()
+
+    def tearDown(self):
+        self._settings.disable()
+        self._tmp.cleanup()
+
+
+class LinterTests(TempSkills):
+    def test_valid_skill_loads(self):
+        write_skill(self.root)
+        skill = load("triage")
+        self.assertEqual(skill.category, "C")
+        self.assertEqual(skill.actions[0].arguments["type"].value, "bug")
+        self.assertEqual(len(skill.version), 16)
+
+    def test_name_must_match_folder(self):
+        folder = write_skill(self.root, front={"name": "other", "description": "x"})
+        self.assertTrue(any("folder" in p for p in lint(folder)))
+
+    def test_missing_files_and_keys(self):
+        (self.root / "empty").mkdir()
+        self.assertIn("SKILL.md is missing.", lint(self.root / "empty"))
+        folder = write_skill(self.root, meta={"category": "X", "model": {}, "extra": 1})
+        problems = " ".join(lint(folder))
+        for needle in ("misses keys", "unknown keys", "category", "provider"):
+            self.assertIn(needle, problems)
+
+    def test_invalid_schema_and_argument_source(self):
+        meta = {
+            "category": "A",
+            "model": {"provider": "fake", "model": "m"},
+            "input_schema": {"type": "object", "properties": {"x": {"type": "nope"}}},
+            "result_schema": {"type": "string"},
+            "actions": [
+                {"name": "a", "connection": "c", "tool": "t", "arguments": {"x": {"from": "model"}}}
+            ],
+        }
+        problems = " ".join(lint(write_skill(self.root, meta=meta)))
+        self.assertIn("input_schema is not a valid JSON schema", problems)
+        self.assertIn("result_schema must be", problems)
+        self.assertIn(".from must be one of", problems)
+
+    def test_loader_refuses_invalid_and_unknown_skills(self):
+        with self.assertRaises(SkillInvalid):
+            load("missing")
+        with self.assertRaises(SkillInvalid):
+            load("../etc")
+
+    def test_lint_command(self):
+        write_skill(self.root)
+        call_command("lint_skills", stdout=open("/dev/null", "w"))
+        (self.root / "broken").mkdir()
+        with self.assertRaises(CommandError):
+            call_command(
+                "lint_skills", stdout=open("/dev/null", "w"), stderr=open("/dev/null", "w")
+            )
+
+
+class RepositorySkillsContract(TestCase):
+    """Every skill shipped in the repository passes the linter (ADR 0009)."""
+
+    def test_repository_skills_are_valid(self):
+        call_command("lint_skills", stdout=open("/dev/null", "w"))
+
+
+class EnvelopeTests(TestCase):
+    def test_parser_never_raises(self):
+        for data in (None, [], {"status": "ok"}, {"status": "maybe"}):
+            self.assertEqual(parse_envelope(data, RESULT_SCHEMA)["status"], "unclear")
+
+    def test_confidence_out_of_range_is_unclear(self):
+        data = {
+            "status": "ok",
+            "result": {"title": "a", "project": "p"},
+            "confidence": 3,
+            "reasoning": "",
+            "title": "t",
+        }
+        self.assertEqual(parse_envelope(data, RESULT_SCHEMA)["status"], "unclear")
+
+    def test_ok_without_result_is_unclear(self):
+        data = {"status": "ok", "result": None, "confidence": 0.5, "reasoning": "", "title": "t"}
+        self.assertEqual(parse_envelope(data, RESULT_SCHEMA)["parse_error"], "ok_without_result")
+
+
+def envelope(status="ok", result=None, confidence=0.9):
+    return json.dumps(
+        {
+            "status": status,
+            "result": result
+            if result is not None or status != "ok"
+            else {"title": "Fehler im Login", "project": "kigis"},
+            "confidence": confidence,
+            "reasoning": "Klingt nach einem Fehler.",
+            "title": "Neues Issue: Fehler im Login",
+        }
+    )
+
+
+class FakeMcp:
+    def __init__(self):
+        self.calls = []
+
+    def call_tool(self, name, arguments):
+        self.calls.append((name, arguments))
+        return ToolResult(is_error=False, texts=["ok"])
+
+
+@override_settings(JEEVES_ENCRYPTION_KEYS=[Fernet.generate_key().decode()])
+class RunnerTests(TempSkills):
+    def setUp(self):
+        super().setUp()
+        self.user = get_user_model().objects.create_user("christian")
+        ModelPrice.objects.create(
+            provider="fake",
+            model="fake-model",
+            valid_from="2026-01-01",
+            currency="EUR",
+            input_per_mtok=1,
+            output_per_mtok=1,
+        )
+        self.conn = Connection.objects.create(
+            name="Agira", slug="agira", kind="mcp", config={"url": "https://x"}
+        )
+        schema = {
+            "type": "object",
+            "properties": {"project": {}, "title": {}, "type": {}},
+        }
+        sync_tools(self.conn, [ToolSpec("create_item", "", schema)], on_behalf_of=self.user)
+        classify_tool(Tool.objects.get(), "write", by_user=self.user, target_args=["project"])
+        write_skill(self.root)
+
+    def run_with(self, text, inputs=None, **kw):
+        with override_provider("fake", FakeProvider(text=text)) as fake:
+            run = run_skill(
+                "triage",
+                inputs or {"text": "Login geht nicht", "project_id": "agira-7"},
+                on_behalf_of=self.user,
+                **kw,
+            )
+        return run, fake
+
+    def test_category_c_creates_pending_proposal_with_resolved_actions(self):
+        run, fake = self.run_with(envelope())
+        self.assertEqual(run.status, "ok")
+        self.assertIn("<input>", fake.requests[0].messages[0].content)
+        proposal = Proposal.objects.get()
+        self.assertEqual(proposal.status, Proposal.Status.PENDING)
+        self.assertEqual(str(proposal.urn), run.proposal_urn)
+        args = proposal.actions[0]["arguments"]
+        self.assertEqual(args, {"project": "agira-7", "title": "Fehler im Login", "type": "bug"})
+        self.assertEqual(proposal.actions[0]["target_args"], ["project"])
+        self.assertGreater(run.cost_eur, 0)
+
+    def test_invalid_inputs_never_reach_the_model(self):
+        run, fake = self.run_with(envelope(), inputs={"wrong": 1})
+        self.assertEqual((run.status, run.error_type), ("error", "input_invalid"))
+        self.assertEqual(fake.requests, [])
+
+    def test_unreadable_answer_becomes_unclear_proposal_without_actions(self):
+        run, _ = self.run_with("kein json")
+        self.assertEqual(run.status, "unclear")
+        proposal = Proposal.objects.get()
+        self.assertEqual((proposal.status, proposal.actions), (Proposal.Status.UNCLEAR, []))
+
+    def test_target_from_model_output_is_refused(self):
+        meta = yaml.safe_load((self.root / "triage" / "jeeves.yaml").read_text())
+        meta["actions"][0]["arguments"]["project"] = {"from": "result", "path": "project"}
+        (self.root / "triage" / "jeeves.yaml").write_text(yaml.safe_dump(meta))
+        run, _ = self.run_with(envelope())
+        self.assertEqual((run.status, run.error_type), ("error", "target_from_model_output"))
+        self.assertEqual(Proposal.objects.get().actions, [])
+
+    def test_rule_lowers_to_a_and_executes_once(self):
+        Rule.objects.create(
+            name="Bugs aus KiGis laufen autonom",
+            conditions=[{"field": "confidence", "op": "gt", "value": 0.8}],
+            effect={"category": "A", "contexts": ["perculasoft"]},
+        )
+        fake_mcp = FakeMcp()
+        from jeeves.connections import tools as tools_module
+
+        original = tools_module.McpClient.for_connection
+        tools_module.McpClient.for_connection = classmethod(lambda cls, c: fake_mcp)
+        try:
+            run, _ = self.run_with(envelope())
+        finally:
+            tools_module.McpClient.for_connection = original
+        self.assertEqual(run.category, "A")
+        self.assertIn("perculasoft", run.contexts)
+        proposal = Proposal.objects.get()
+        self.assertEqual(proposal.status, Proposal.Status.EXECUTED)
+        self.assertEqual(len(fake_mcp.calls), 1)
+        self.assertEqual(ActionExecution.objects.get().status, "ok")
+
+    def test_low_confidence_rule_keeps_c(self):
+        Rule.objects.create(
+            name="A ab 0.8",
+            conditions=[{"field": "confidence", "op": "gt", "value": 0.8}],
+            effect={"category": "A"},
+        )
+        run, _ = self.run_with(envelope(confidence=0.5))
+        self.assertEqual(run.category, "C")
+        self.assertEqual(Proposal.objects.get().status, Proposal.Status.PENDING)
+
+    def test_target_from_rule(self):
+        meta = yaml.safe_load((self.root / "triage" / "jeeves.yaml").read_text())
+        meta["actions"][0]["arguments"]["project"] = {"from": "rule", "path": "project"}
+        (self.root / "triage" / "jeeves.yaml").write_text(yaml.safe_dump(meta))
+        Rule.objects.create(name="Projekt", effect={"targets": {"project": "agira-25"}})
+        self.run_with(envelope())
+        self.assertEqual(Proposal.objects.get().actions[0]["arguments"]["project"], "agira-25")
+
+    def test_gateway_error_ends_run_as_error(self):
+        ModelPrice.objects.all().delete()
+        run, _ = self.run_with(envelope())
+        self.assertEqual((run.status, run.error_type), ("error", "no_price"))
+        self.assertFalse(Proposal.objects.exists())
+        self.assertEqual(SkillRun.objects.get().finished_at is not None, True)

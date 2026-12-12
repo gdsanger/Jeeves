@@ -171,6 +171,12 @@ JEEVES_USD_EUR_RATE = env.str("JEEVES_USD_EUR_RATE", default="0.86")
 JEEVES_AI_HTTP_TIMEOUT = 540
 JEEVES_AI_MAX_RETRIES = 2
 
+# Skill definitions: files in this repository (ADR 0009).
+JEEVES_SKILLS_DIR = env("JEEVES_SKILLS_DIR", default=str(BASE_DIR / "skills"))
+
+# Proposals awaiting approval expire after this many days.
+JEEVES_PROPOSAL_TTL_DAYS = 7
+
 # Microsoft Graph / MCP HTTP timeout in seconds.
 JEEVES_CONNECTION_HTTP_TIMEOUT = 60
 

@@ -56,6 +56,10 @@ Contract tests that guard these rules are named after the rule
 - Approving happens only in the app, never via MCP or chat. An approval holds a
   fingerprint of the proposal; if the target changed, it is stale and does nothing.
 - An agent that has already written is never restarted automatically.
+- Rules: most restrictive matching category wins; a run that is not `ok` is
+  always C; a rule is validated against its schema before it is stored (ADR 0023).
+- Every executed action has exactly one `ActionExecution` row (unique per
+  proposal and index); a failed action is never retried, it needs a new proposal.
 
 ## Audit log
 
@@ -88,14 +92,16 @@ Contract tests that guard these rules are named after the rule
 
 - Format: folder with `SKILL.md` (Agent Skills) plus `jeeves.yaml`. Skills are
   built by AI through the Jeeves MCP server and validated by one linter
-  everywhere. No dedicated skill editor UI.
+  everywhere (`jeeves.skills.definition.lint`, `manage.py lint_skills`, CI).
+  No dedicated skill editor UI. Run contract: ADR 0022.
 - Provider and model are chosen in the skill. No LiteLLM for now.
 
 ## Tests and tooling
 
 - PostgreSQL with pgvector only; SQLite is not a substitute.
 - Before every commit: `ruff format .`, `ruff check .`, `lint-imports`,
-  `python manage.py makemigrations --check --dry-run`, `python manage.py test`.
+  `python manage.py makemigrations --check --dry-run`, `python manage.py lint_skills`,
+  `python manage.py test`.
 - Every change comes with tests. Contract tests for these rules are never removed.
 
 ## Maintenance rule
