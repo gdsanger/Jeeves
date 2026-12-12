@@ -23,10 +23,17 @@ Contract tests that guard these rules are named after the rule
   `audit` → `core`. Nothing imports upwards.
 - Every building block has **one** entry point; its package docstring states the
   invariant. In short:
-  - Model calls only through `jeeves.ai` (except the agent runner for Agent SDK /
-    Claude Code).
+  - Model calls only through `jeeves.ai.gateway` (except the agent runner for Agent
+    SDK / Claude Code). Costs come from our own price table; a call without a price
+    is refused; the monthly budget is checked before every call (ADR 0016).
   - External services only through a `Connection` in `jeeves.connections`;
-    new or changed tools are blocked until classified.
+    secrets encrypted (`jeeves.core.crypto`), never shown again (ADR 0017).
+  - Tool calls only through `jeeves.connections.tools.call_tool`. New or changed
+    tools (fingerprint over name, description, schema) are blocked until a person
+    classifies them; write calls count against a daily limit and are never retried
+    (ADR 0018).
+  - Microsoft 365 is read-only for now: the Graph client has GET only. The first
+    mailbox sync is a baseline, old mail is never processed (ADR 0019).
   - Uploads only through `jeeves.storage`; binary data never in PostgreSQL;
     files are delivered through authenticated views, never via storage URLs.
   - Chunks are queried only through `jeeves.context`.

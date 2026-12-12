@@ -1,0 +1,184 @@
+"""Connections, tool catalogue and mailboxes (ADR 0017-0019)."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+
+from django.conf import settings
+from django.db import models
+from django.utils.translation import gettext_lazy as _
+
+from jeeves.core import crypto
+from jeeves.core.urn import URN
+
+
+class Connection(models.Model):
+    """One external service. The secret is encrypted and never shown again after saving."""
+
+    class Kind(models.TextChoices):
+        M365 = "m365", _("Microsoft 365")
+        MCP = "mcp", _("MCP-Server")
+
+    name = models.CharField(_("Name"), max_length=100)
+    slug = models.SlugField(_("Kennung"), max_length=50, unique=True)
+    kind = models.CharField(_("Art"), max_length=10, choices=Kind.choices)
+    config = models.JSONField(
+        _("Konfiguration"),
+        default=dict,
+        blank=True,
+        help_text=_("Nur nicht geheime Werte, z. B. URL, Tenant-ID, Client-ID."),
+    )
+    secret_encrypted = models.TextField(blank=True, editable=False)
+    daily_write_limit = models.PositiveIntegerField(_("Schreibaktionen pro Tag"), default=20)
+    enabled = models.BooleanField(_("Aktiv"), default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = _("Verbindung")
+        verbose_name_plural = _("Verbindungen")
+        ordering = ["name"]
+
+    def __str__(self) -> str:
+        return self.name
+
+    @property
+    def urn(self) -> URN:
+        return URN("jeeves", "connection", self.slug)
+
+    def set_secret(self, value: str) -> None:
+        self.secret_encrypted = crypto.encrypt(value) if value else ""
+
+    def get_secret(self) -> str:
+        return crypto.decrypt(self.secret_encrypted) if self.secret_encrypted else ""
+
+    @property
+    def has_secret(self) -> bool:
+        return bool(self.secret_encrypted)
+
+
+def schema_hash(name: str, description: str, input_schema: dict) -> str:
+    """Fingerprint of everything a model reads about a tool. Any change re-blocks the tool."""
+    canonical = json.dumps(
+        {"name": name, "description": description, "input_schema": input_schema},
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    )
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+class Tool(models.Model):
+    """A tool offered by a connection. Blocked until a person classifies it."""
+
+    class Classification(models.TextChoices):
+        UNCLASSIFIED = "unclassified", _("Nicht eingestuft")
+        READ = "read", _("Lesend")
+        WRITE = "write", _("Schreibend")
+        BLOCKED = "blocked", _("Gesperrt")
+
+    connection = models.ForeignKey(Connection, on_delete=models.CASCADE, related_name="tools")
+    name = models.CharField(_("Name"), max_length=200)
+    description = models.TextField(_("Beschreibung"), blank=True)
+    input_schema = models.JSONField(_("Eingabeschema"), default=dict)
+    schema_hash = models.CharField(max_length=64)
+    classification = models.CharField(
+        _("Einstufung"),
+        max_length=12,
+        choices=Classification.choices,
+        default=Classification.UNCLASSIFIED,
+    )
+    target_args = models.JSONField(
+        _("Ziel-Argumente"),
+        default=list,
+        blank=True,
+        help_text=_("Argumente, die ein Ziel bestimmen; sie kommen nie aus Modellausgaben."),
+    )
+    classified_at = models.DateTimeField(null=True, blank=True)
+    classified_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    first_seen_at = models.DateTimeField(auto_now_add=True)
+    last_seen_at = models.DateTimeField(auto_now_add=True)
+    removed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = _("Werkzeug")
+        verbose_name_plural = _("Werkzeuge")
+        ordering = ["connection__name", "name"]
+        constraints = [
+            models.UniqueConstraint(fields=["connection", "name"], name="tool_unique_per_conn")
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.connection.slug}/{self.name}"
+
+    @property
+    def urn(self) -> URN:
+        return URN("jeeves", "tool", f"{self.connection.slug}/{self.name}")
+
+    @property
+    def is_callable(self) -> bool:
+        return self.removed_at is None and self.classification in (
+            self.Classification.READ,
+            self.Classification.WRITE,
+        )
+
+
+class ToolInvocation(models.Model):
+    """Ledger of tool calls. Metadata only; arguments and results are not stored."""
+
+    class Status(models.TextChoices):
+        OK = "ok", _("Erfolgreich")
+        ERROR = "error", _("Fehler")
+        REFUSED = "refused", _("Abgewiesen")
+
+    connection = models.ForeignKey(Connection, on_delete=models.PROTECT, related_name="+")
+    tool = models.ForeignKey(Tool, null=True, on_delete=models.SET_NULL, related_name="+")
+    tool_name = models.CharField(max_length=200)
+    is_write = models.BooleanField(default=False)
+    status = models.CharField(max_length=10, choices=Status.choices)
+    error_type = models.CharField(max_length=100, blank=True)
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    duration_ms = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        verbose_name = _("Werkzeugaufruf")
+        verbose_name_plural = _("Werkzeugaufrufe")
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.tool_name} {self.status}"
+
+
+class Mailbox(models.Model):
+    """A watched Microsoft 365 mail folder, read through Graph delta queries."""
+
+    connection = models.ForeignKey(
+        Connection,
+        on_delete=models.CASCADE,
+        related_name="mailboxes",
+        limit_choices_to={"kind": Connection.Kind.M365},
+    )
+    address = models.EmailField(_("Postfach"))
+    folder = models.CharField(_("Ordner"), max_length=100, default="inbox")
+    delta_link = models.TextField(blank=True, editable=False)
+    baseline_at = models.DateTimeField(_("Beobachtet ab"), null=True, blank=True, editable=False)
+    last_sync_at = models.DateTimeField(_("Letzter Abgleich"), null=True, blank=True)
+    enabled = models.BooleanField(_("Aktiv"), default=True)
+
+    class Meta:
+        verbose_name = _("Postfach")
+        verbose_name_plural = _("Postfächer")
+        constraints = [
+            models.UniqueConstraint(
+                fields=["connection", "address", "folder"], name="mailbox_unique_folder"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.address} ({self.folder})"

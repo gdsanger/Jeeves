@@ -1,0 +1,94 @@
+"""Admin views. Interim UI until the app pages exist (K5)."""
+
+from django import forms
+from django.contrib import admin
+from django.utils.translation import gettext_lazy as _
+
+from .catalogue import classify_tool
+from .models import Connection, Mailbox, Tool, ToolInvocation
+
+
+class ConnectionForm(forms.ModelForm):
+    new_secret = forms.CharField(
+        label=_("Neues Geheimnis"),
+        required=False,
+        widget=forms.PasswordInput(render_value=False),
+        help_text=_("Wird verschlüsselt gespeichert und nie wieder angezeigt. Leer = unverändert."),
+    )
+
+    class Meta:
+        model = Connection
+        fields = ["name", "slug", "kind", "config", "daily_write_limit", "enabled"]
+
+
+@admin.register(Connection)
+class ConnectionAdmin(admin.ModelAdmin):
+    form = ConnectionForm
+    list_display = ["name", "kind", "enabled", "daily_write_limit", "has_secret"]
+
+    @admin.display(boolean=True, description=_("Geheimnis gesetzt"))
+    def has_secret(self, obj):
+        return obj.has_secret
+
+    def save_model(self, request, obj, form, change):
+        secret = form.cleaned_data.get("new_secret")
+        if secret:
+            obj.set_secret(secret)
+        super().save_model(request, obj, form, change)
+
+
+@admin.register(Tool)
+class ToolAdmin(admin.ModelAdmin):
+    list_display = ["name", "connection", "classification", "classified_at", "removed_at"]
+    list_filter = ["classification", "connection"]
+    fields = [
+        "connection",
+        "name",
+        "description",
+        "input_schema",
+        "classification",
+        "target_args",
+        "classified_at",
+        "classified_by",
+        "removed_at",
+    ]
+    readonly_fields = [
+        "connection",
+        "name",
+        "description",
+        "input_schema",
+        "classified_at",
+        "classified_by",
+        "removed_at",
+    ]
+
+    def has_add_permission(self, request):
+        return False
+
+    def save_model(self, request, obj, form, change):
+        classify_tool(
+            obj,
+            form.cleaned_data["classification"],
+            by_user=request.user,
+            target_args=form.cleaned_data.get("target_args") or [],
+        )
+
+
+@admin.register(ToolInvocation)
+class ToolInvocationAdmin(admin.ModelAdmin):
+    list_display = ["created_at", "connection", "tool_name", "is_write", "status", "error_type"]
+    list_filter = ["status", "is_write", "connection"]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(Mailbox)
+class MailboxAdmin(admin.ModelAdmin):
+    list_display = ["address", "folder", "connection", "enabled", "baseline_at", "last_sync_at"]

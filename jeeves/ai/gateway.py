@@ -1,0 +1,310 @@
+"""The single path to language models (ADR 0016).
+
+Order for every call: resolve price, check monthly budget, call the provider, book the call.
+Calls without a price entry are refused, so every cost is known. Prompts and outputs are never
+stored or logged here; ``AiCall`` holds metadata only.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from dataclasses import dataclass
+from decimal import Decimal
+
+from django.conf import settings
+from django.db.models import Sum
+from django.utils import timezone
+
+from jeeves.core.urn import URN
+
+from .models import AiCall, ModelPrice
+from .providers import get_provider
+from .providers.base import (
+    Completion,
+    CompletionRequest,
+    Embeddings,
+    Message,
+    ProviderError,
+    ProviderRefusal,
+    Usage,
+)
+
+__all__ = [
+    "BudgetExceeded",
+    "GatewayError",
+    "Message",
+    "ModelChoice",
+    "NoPrice",
+    "StructuredResult",
+    "complete",
+    "complete_structured",
+    "embed",
+    "month_to_date_eur",
+]
+
+
+@dataclass(frozen=True)
+class ModelChoice:
+    """Provider, model and effort as configured in a skill (ADR 0013)."""
+
+    provider: str
+    model: str
+    effort: str | None = None
+
+
+class GatewayError(Exception):
+    def __init__(self, message: str, *, error_type: str = ""):
+        super().__init__(message)
+        self.error_type = error_type or type(self).__name__
+
+
+class NoPrice(GatewayError):
+    pass
+
+
+class BudgetExceeded(GatewayError):
+    pass
+
+
+@dataclass(frozen=True)
+class StructuredResult:
+    """``data`` is None when the answer could not be parsed. Never raises on bad output."""
+
+    data: dict | None
+    completion: Completion
+    parse_error: str = ""
+
+
+def _price_for(provider: str, model: str) -> ModelPrice | None:
+    return (
+        ModelPrice.objects.filter(
+            provider=provider, model=model, valid_from__lte=timezone.localdate()
+        )
+        .order_by("-valid_from")
+        .first()
+    )
+
+
+def _to_eur(price: ModelPrice, usage: Usage) -> Decimal:
+    amount = price.cost(
+        input_tokens=usage.input_tokens,
+        output_tokens=usage.output_tokens,
+        cache_read=usage.cache_read_tokens,
+        cache_write=usage.cache_write_tokens,
+    )
+    if price.currency == ModelPrice.Currency.USD:
+        amount *= Decimal(settings.JEEVES_USD_EUR_RATE)
+    return amount.quantize(Decimal("0.000001"))
+
+
+def month_to_date_eur() -> Decimal:
+    """Booked costs of the current month in Europe/Berlin."""
+    today = timezone.localdate()
+    start = timezone.make_aware(
+        timezone.datetime(today.year, today.month, 1), timezone.get_current_timezone()
+    )
+    total = AiCall.objects.filter(created_at__gte=start).aggregate(s=Sum("cost_eur"))["s"]
+    return total or Decimal(0)
+
+
+def _book(
+    choice,
+    kind,
+    status,
+    *,
+    skill,
+    run_urn,
+    served_model="",
+    usage=None,
+    cost=0,
+    duration_ms=0,
+    error_type="",
+):
+    usage = usage or Usage()
+    return AiCall.objects.create(
+        provider=choice.provider,
+        model=served_model or choice.model,
+        requested_model=choice.model,
+        kind=kind,
+        status=status,
+        skill=skill,
+        run_urn=str(run_urn) if run_urn else "",
+        input_tokens=usage.input_tokens,
+        output_tokens=usage.output_tokens,
+        cache_read_tokens=usage.cache_read_tokens,
+        cache_write_tokens=usage.cache_write_tokens,
+        cost_eur=cost,
+        duration_ms=duration_ms,
+        error_type=error_type,
+    )
+
+
+def _guard(choice: ModelChoice, kind: str, skill: str, run_urn) -> ModelPrice:
+    if run_urn is not None and not isinstance(run_urn, URN):
+        URN.parse(run_urn)
+    price = _price_for(choice.provider, choice.model)
+    if price is None:
+        _book(choice, kind, AiCall.Status.NO_PRICE, skill=skill, run_urn=run_urn)
+        raise NoPrice(f"No price for {choice.provider}/{choice.model}.", error_type="no_price")
+    budget = Decimal(settings.JEEVES_AI_MONTHLY_BUDGET_EUR)
+    if month_to_date_eur() >= budget:
+        _book(choice, kind, AiCall.Status.BUDGET_EXCEEDED, skill=skill, run_urn=run_urn)
+        raise BudgetExceeded("Monthly AI budget is used up.", error_type="budget_exceeded")
+    return price
+
+
+def _settle(
+    choice, kind, price, *, skill, run_urn, started, served_model, usage, status, error_type=""
+):
+    if served_model and served_model != choice.model:
+        price = _price_for(choice.provider, served_model) or price
+    return _book(
+        choice,
+        kind,
+        status,
+        skill=skill,
+        run_urn=run_urn,
+        served_model=served_model,
+        usage=usage,
+        cost=_to_eur(price, usage),
+        duration_ms=int((time.monotonic() - started) * 1000),
+        error_type=error_type,
+    )
+
+
+def _call(choice: ModelChoice, kind: str, request: CompletionRequest, *, skill, run_urn):
+    price = _guard(choice, kind, skill, run_urn)
+    started = time.monotonic()
+    try:
+        completion = get_provider(choice.provider).complete(request)
+    except ProviderRefusal as exc:
+        _settle(
+            choice,
+            kind,
+            price,
+            skill=skill,
+            run_urn=run_urn,
+            started=started,
+            served_model="",
+            usage=exc.usage,
+            status=AiCall.Status.REFUSED,
+            error_type=exc.error_type,
+        )
+        raise GatewayError("Model declined the request.", error_type="refusal") from exc
+    except ProviderError as exc:
+        _settle(
+            choice,
+            kind,
+            price,
+            skill=skill,
+            run_urn=run_urn,
+            started=started,
+            served_model="",
+            usage=exc.usage,
+            status=AiCall.Status.ERROR,
+            error_type=exc.error_type,
+        )
+        raise GatewayError(str(exc), error_type=exc.error_type) from exc
+    _settle(
+        choice,
+        kind,
+        price,
+        skill=skill,
+        run_urn=run_urn,
+        started=started,
+        served_model=completion.model,
+        usage=completion.usage,
+        status=AiCall.Status.OK,
+    )
+    return completion
+
+
+def complete(
+    choice: ModelChoice,
+    *,
+    system: str,
+    messages: list[Message],
+    max_tokens: int = 4096,
+    skill: str = "",
+    run_urn: URN | str | None = None,
+) -> Completion:
+    request = CompletionRequest(
+        model=choice.model,
+        system=system,
+        messages=list(messages),
+        max_tokens=max_tokens,
+        effort=choice.effort,
+    )
+    return _call(choice, AiCall.Kind.COMPLETE, request, skill=skill, run_urn=run_urn)
+
+
+def complete_structured(
+    choice: ModelChoice,
+    *,
+    system: str,
+    messages: list[Message],
+    schema: dict,
+    max_tokens: int = 4096,
+    skill: str = "",
+    run_urn: URN | str | None = None,
+) -> StructuredResult:
+    """Answer constrained to ``schema``. Unparseable output yields ``data=None``."""
+    request = CompletionRequest(
+        model=choice.model,
+        system=system,
+        messages=list(messages),
+        max_tokens=max_tokens,
+        effort=choice.effort,
+        json_schema=schema,
+    )
+    completion = _call(choice, AiCall.Kind.STRUCTURED, request, skill=skill, run_urn=run_urn)
+    if completion.stop_reason == "max_tokens":
+        return StructuredResult(None, completion, "output truncated (max_tokens)")
+    try:
+        data = json.loads(completion.text)
+    except ValueError as exc:
+        return StructuredResult(None, completion, f"invalid JSON: {exc.__class__.__name__}")
+    if not isinstance(data, dict):
+        return StructuredResult(None, completion, "JSON is not an object")
+    return StructuredResult(data, completion)
+
+
+def embed(
+    choice: ModelChoice,
+    texts: list[str],
+    *,
+    skill: str = "",
+    run_urn: URN | str | None = None,
+) -> Embeddings:
+    kind = AiCall.Kind.EMBED
+    price = _guard(choice, kind, skill, run_urn)
+    started = time.monotonic()
+    try:
+        result = get_provider(choice.provider).embed(model=choice.model, texts=list(texts))
+    except ProviderError as exc:
+        _settle(
+            choice,
+            kind,
+            price,
+            skill=skill,
+            run_urn=run_urn,
+            started=started,
+            served_model="",
+            usage=exc.usage,
+            status=AiCall.Status.ERROR,
+            error_type=exc.error_type,
+        )
+        raise GatewayError(str(exc), error_type=exc.error_type) from exc
+    _settle(
+        choice,
+        kind,
+        price,
+        skill=skill,
+        run_urn=run_urn,
+        started=started,
+        served_model=result.model,
+        usage=result.usage,
+        status=AiCall.Status.OK,
+    )
+    return result

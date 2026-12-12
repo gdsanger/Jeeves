@@ -45,8 +45,8 @@ below it, never above. Checked by `lint-imports`.
 
 ## Build order
 
-- **K0** Scaffolding, PostgreSQL + pgvector, audit log, ADRs (this step)
-- **K1** Connections: AI gateway, Microsoft 365 (read), MCP client
+- **K0** Scaffolding, PostgreSQL + pgvector, audit log, ADRs (done)
+- **K1** Connections: AI gateway, Microsoft 365 (read), MCP client (ADR 0016-0019)
 - **K2** Skills, runs, rules, approvals; studio and inbox; upload with instruction
 - **K3** Agents and orchestration; dashboard; AI-first upload with three suggestions
 - **K4** Context: index, relations, Outline as first source; experience memory

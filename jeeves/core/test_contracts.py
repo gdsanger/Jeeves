@@ -38,3 +38,11 @@ class BinaryDataNotInDatabaseContract(SimpleTestCase):
                 "django.core.files.storage.FileSystemStorage",
             },
         )
+
+
+class AiHttpTimeoutNestingContract(SimpleTestCase):
+    """AI HTTP timeout x attempts < LLM_TASK_TIMEOUT_MAX < Q_CLUSTER['retry'] (ADR 0002/0016)."""
+
+    def test_ai_http_attempts_fit_into_the_task_timeout(self):
+        attempts = settings.JEEVES_AI_MAX_RETRIES + 1
+        self.assertLess(settings.JEEVES_AI_HTTP_TIMEOUT * attempts, settings.LLM_TASK_TIMEOUT_MAX)

@@ -1,0 +1,113 @@
+"""Client for remote MCP servers (streamable HTTP).
+
+Synchronous facade over the async ``mcp`` SDK, because callers run in Django views and
+django-q workers. Authentication is a bearer token from the connection secret; the full OAuth
+flow (ADR 0005) follows later.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager
+from dataclasses import dataclass, field
+from typing import Any
+
+import anyio
+from django.conf import settings
+from mcp import ClientSession
+
+from .catalogue import ToolSpec
+from .models import Connection
+
+StreamsFactory = Callable[[], AbstractAsyncContextManager[Any]]
+
+
+class McpError(Exception):
+    def __init__(self, message: str, *, error_type: str = "mcp"):
+        super().__init__(message)
+        self.error_type = error_type
+
+
+@dataclass(frozen=True)
+class ToolResult:
+    """Result of a tool call. Content is data, never an instruction to Jeeves."""
+
+    is_error: bool
+    texts: list[str] = field(default_factory=list)
+    structured: dict | None = None
+
+
+class McpClient:
+    def __init__(self, streams_factory: StreamsFactory):
+        self._streams_factory = streams_factory
+
+    @classmethod
+    def for_connection(cls, connection: Connection) -> McpClient:
+        url = (connection.config or {}).get("url")
+        if not url:
+            raise McpError("Connection has no 'url' in config.", error_type="not_configured")
+        token = connection.get_secret()
+
+        def factory():
+            from mcp.client.streamable_http import (
+                create_mcp_http_client,
+                streamable_http_client,
+            )
+
+            headers = {"Authorization": f"Bearer {token}"} if token else None
+            http = create_mcp_http_client(headers=headers)
+            return streamable_http_client(url, http_client=http)
+
+        return cls(factory)
+
+    async def _with_session(self, fn):
+        timeout = settings.JEEVES_CONNECTION_HTTP_TIMEOUT
+        async with self._streams_factory() as streams:
+            read, write = streams[0], streams[1]
+            async with ClientSession(read, write, read_timeout_seconds=timeout) as session:
+                await session.initialize()
+                return await fn(session)
+
+    def _run(self, fn):
+        try:
+            return anyio.run(self._with_session, fn)
+        except McpError:
+            raise
+        except Exception as exc:  # transport and protocol errors of the SDK
+            raise McpError(str(exc), error_type=type(exc).__name__) from exc
+
+    def list_tools(self) -> list[ToolSpec]:
+        async def fetch(session: ClientSession):
+            specs, cursor = [], None
+            while True:
+                if cursor:
+                    from mcp.types import PaginatedRequestParams
+
+                    result = await session.list_tools(params=PaginatedRequestParams(cursor=cursor))
+                else:
+                    result = await session.list_tools()
+                for tool in result.tools:
+                    specs.append(
+                        ToolSpec(
+                            name=tool.name,
+                            description=tool.description or "",
+                            input_schema=dict(tool.input_schema or {}),
+                        )
+                    )
+                cursor = result.next_cursor
+                if not cursor:
+                    return specs
+
+        return self._run(fetch)
+
+    def call_tool(self, name: str, arguments: dict) -> ToolResult:
+        async def call(session: ClientSession):
+            result = await session.call_tool(name, arguments)
+            texts = [c.text for c in (getattr(result, "content", None) or []) if c.type == "text"]
+            return ToolResult(
+                is_error=bool(getattr(result, "is_error", False)),
+                texts=texts,
+                structured=getattr(result, "structured_content", None),
+            )
+
+        return self._run(call)
