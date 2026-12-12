@@ -14,15 +14,20 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 from django_q.tasks import async_task
 
-from jeeves.agents.definition import valid_agents
+from jeeves.agents.definition import AgentInvalid, valid_agents
+from jeeves.agents.definition import load as load_agent
 from jeeves.agents.models import AgentRun
 from jeeves.agents.runner import reset_interrupted_step
 from jeeves.audit import service as audit
 from jeeves.audit.models import AuditEntry
 from jeeves.core.urn import URN
+from jeeves.skills.definition import SkillInvalid, valid_skills
+from jeeves.skills.definition import load as load_skill
 from jeeves.skills.models import SkillRun
 
-from .models import Autonomy, Event, Task
+from .models import Autonomy, Event, Suggestion, Task
+
+SUGGESTIONS_SHOWN = 3
 
 JOB_RUN_TASK = "jeeves.orchestration.jobs.run_task"
 JOB_AGENT_STEP = "jeeves.orchestration.jobs.agent_step"
@@ -46,6 +51,7 @@ def submit(
     origin: str,
     origin_urn: str = "",
     contexts=(),
+    followup: str = "",
 ) -> Task:
     """Create a task and queue it. While paused, autonomous tasks are held."""
     if origin_urn:
@@ -59,6 +65,7 @@ def submit(
         contexts=list(contexts),
         on_behalf_of=on_behalf_of,
         status=Task.Status.QUEUED,
+        followup=followup,
     )
     if task.autonomous and is_paused():
         task.status = Task.Status.HELD
@@ -293,3 +300,179 @@ def _recover_agent_task(task: Task, agent_run: AgentRun) -> None:
     task.attempts += 1
     task.save(update_fields=["attempts", "updated_at"])
     _enqueue(JOB_AGENT_STEP, agent_run.pk)
+
+
+# Quick actions and suggestions (ADR 0027)
+
+
+class OfferError(Exception):
+    def __init__(self, message: str, *, reason: str):
+        super().__init__(message)
+        self.reason = reason
+
+
+def quick_actions() -> list[dict]:
+    """Skills and agents marked ``quick_action``; they run without inputs."""
+    offers = [
+        {"kind": Task.Kind.SKILL, "name": s.name, "label": s.label}
+        for s in valid_skills()
+        if s.quick_action
+    ]
+    offers += [
+        {"kind": Task.Kind.AGENT, "name": a.name, "label": a.label}
+        for a in valid_agents()
+        if a.quick_action
+    ]
+    return sorted(offers, key=lambda o: o["label"].lower())
+
+
+def run_quick_action(kind: str, name: str, *, by_user) -> Task:
+    """Start a quick action. Only names marked ``quick_action`` are accepted."""
+    try:
+        definition = load_skill(name) if kind == Task.Kind.SKILL else load_agent(name)
+    except (SkillInvalid, AgentInvalid) as exc:
+        raise OfferError(f"{kind} {name!r} is not available.", reason="unknown") from exc
+    if kind not in (Task.Kind.SKILL, Task.Kind.AGENT) or not definition.quick_action:
+        raise OfferError(f"{kind} {name!r} is not a quick action.", reason="not_offered")
+    return submit(kind, name, {}, on_behalf_of=by_user, origin=Task.Origin.USER)
+
+
+def upload_candidates() -> list:
+    return [s for s in valid_skills() if "upload" in s.suggest_for]
+
+
+def offer_for_upload(upload, *, by_user) -> list[Suggestion]:
+    """AI-first upload: offer every skill that declares ``suggest_for: [upload]``.
+
+    The suggestions exist at once in a fixed order; with two or more candidates a ranking
+    skill (``JEEVES_SUGGESTION_SKILL``) orders them in the background. The model only ranks:
+    it cannot add a skill, and the inputs are built here, from the upload.
+    """
+    source = str(upload.urn)
+    inputs = {
+        "upload_urn": source,
+        "filename": upload.original_name,
+        "content_type": upload.content_type,
+    }
+    candidates = upload_candidates()
+    created = []
+    with transaction.atomic():
+        Suggestion.objects.filter(on_behalf_of=by_user, status=Suggestion.Status.OFFERED).exclude(
+            source_urn=source
+        ).update(status=Suggestion.Status.DISMISSED, decided_at=timezone.now())
+        for rank, skill in enumerate(candidates):
+            suggestion, was_created = Suggestion.objects.get_or_create(
+                source_urn=source,
+                name=skill.name,
+                defaults={
+                    "kind": Task.Kind.SKILL,
+                    "label": skill.label,
+                    "inputs": {**inputs, "instruction": skill.label},
+                    "rank": rank,
+                    "on_behalf_of": by_user,
+                },
+            )
+            if not was_created and suggestion.status != Suggestion.Status.OFFERED:
+                suggestion.status = Suggestion.Status.OFFERED
+                suggestion.decided_at = None
+                suggestion.save(update_fields=["status", "decided_at"])
+            created.append(suggestion)
+        ranking_skill = settings.JEEVES_SUGGESTION_SKILL
+        if len(candidates) >= 2 and ranking_skill:
+            submit(
+                Task.Kind.SKILL,
+                ranking_skill,
+                {
+                    "filename": upload.original_name,
+                    "content_type": upload.content_type,
+                    "size": upload.size,
+                    "candidates": [
+                        {"skill": c.name, "label": c.label, "description": c.description}
+                        for c in candidates
+                    ],
+                },
+                on_behalf_of=by_user,
+                origin=Task.Origin.USER,
+                origin_urn=source,
+                followup=Task.Followup.RANK_SUGGESTIONS,
+            )
+    return created
+
+
+def apply_ranking(source_urn: str, result) -> int:
+    """Reorder offered suggestions by a ranking result. Unknown names are ignored.
+
+    Returns how many suggestions were ranked.
+    """
+    if not isinstance(result, dict) or not isinstance(result.get("ranking"), list):
+        return 0
+    offered = {
+        s.name: s
+        for s in Suggestion.objects.filter(source_urn=source_urn, status=Suggestion.Status.OFFERED)
+    }
+    ranked = 0
+    seen = set()
+    for entry in result["ranking"]:
+        if not isinstance(entry, dict):
+            continue
+        suggestion = offered.get(entry.get("skill"))
+        if suggestion is None or suggestion.name in seen:
+            continue
+        seen.add(suggestion.name)
+        suggestion.rank = ranked
+        suggestion.reason = str(entry.get("reason") or "")[:200]
+        suggestion.save(update_fields=["rank", "reason"])
+        ranked += 1
+    for suggestion in offered.values():
+        if suggestion.name not in seen:
+            suggestion.rank = ranked
+            suggestion.save(update_fields=["rank"])
+            ranked += 1
+    return len(seen)
+
+
+def offered_suggestions(user) -> list[Suggestion]:
+    return list(
+        Suggestion.objects.filter(on_behalf_of=user, status=Suggestion.Status.OFFERED)[
+            :SUGGESTIONS_SHOWN
+        ]
+    )
+
+
+def accept_suggestion(suggestion: Suggestion, *, by_user) -> Task:
+    """A click turns the suggestion into a user task; the other offers for it are dismissed."""
+    with transaction.atomic():
+        suggestion = Suggestion.objects.select_for_update().get(pk=suggestion.pk)
+        if suggestion.status != Suggestion.Status.OFFERED:
+            raise OfferError("Suggestion is no longer offered.", reason="not_offered")
+        task = submit(
+            suggestion.kind,
+            suggestion.name,
+            suggestion.inputs,
+            on_behalf_of=by_user,
+            origin=Task.Origin.USER,
+            origin_urn=suggestion.source_urn,
+        )
+        now = timezone.now()
+        suggestion.status = Suggestion.Status.ACCEPTED
+        suggestion.task_urn = str(task.urn)
+        suggestion.decided_at = now
+        suggestion.save()
+        Suggestion.objects.filter(
+            source_urn=suggestion.source_urn, status=Suggestion.Status.OFFERED
+        ).update(status=Suggestion.Status.DISMISSED, decided_at=now)
+        audit.record(
+            action="orchestration.suggestion_accepted",
+            on_behalf_of=by_user,
+            actor_user=by_user,
+            object_urn=suggestion.urn,
+            skill=f"{suggestion.kind}:{suggestion.name}",
+            details={"task": str(task.urn), "source": suggestion.source_urn},
+        )
+    return task
+
+
+def dismiss_suggestions(source_urn: str, *, by_user) -> int:
+    return Suggestion.objects.filter(
+        source_urn=source_urn, on_behalf_of=by_user, status=Suggestion.Status.OFFERED
+    ).update(status=Suggestion.Status.DISMISSED, decided_at=timezone.now())

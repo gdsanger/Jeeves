@@ -17,11 +17,21 @@ from django.conf import settings
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
 
-from jeeves.skills.definition import EFFORTS, NAME_RE, _split_frontmatter, skills_dir
+from jeeves.skills.definition import EFFORTS, NAME_RE, _split_frontmatter, lint_offer, skills_dir
 from jeeves.skills.definition import lint as lint_skill
 
 RUNTIMES = ("jeeves",)
-YAML_KEYS = {"runtime", "model", "max_tokens", "skills", "triggers", "limits", "input_schema"}
+YAML_KEYS = {
+    "runtime",
+    "model",
+    "max_tokens",
+    "skills",
+    "triggers",
+    "limits",
+    "input_schema",
+    "label",
+    "quick_action",
+}
 REQUIRED_YAML_KEYS = {"model", "skills"}
 LIMIT_KEYS = {"max_steps", "cost_limit_eur"}
 TRIGGER_KEYS = {"events", "schedule"}
@@ -52,6 +62,8 @@ class Agent:
     max_steps: int = DEFAULT_MAX_STEPS
     cost_limit_eur: float | None = None
     input_schema: dict = field(default_factory=lambda: {"type": "object"})
+    label: str = ""
+    quick_action: bool = False
     version: str = ""
 
 
@@ -167,6 +179,7 @@ def lint(folder: Path) -> list[str]:
     if not isinstance(meta, dict):
         return [*problems, "agent.yaml must be a mapping."]
     _lint_meta(meta, problems)
+    lint_offer(meta, problems, allow_suggest=False)
     return problems
 
 
@@ -204,6 +217,8 @@ def load(name: str) -> Agent:
         max_steps=limits.get("max_steps", DEFAULT_MAX_STEPS),
         cost_limit_eur=limits.get("cost_limit_eur"),
         input_schema=meta.get("input_schema", {"type": "object"}),
+        label=meta.get("label", ""),
+        quick_action=meta.get("quick_action", False),
         version=_version(folder),
     )
 

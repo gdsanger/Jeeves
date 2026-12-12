@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="{% static 'jeeves/app.css' %}">
 <script src="{% static 'jeeves/htmx-2.0.11.min.js' %}" defer></script>
 </head>
-<body hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
+<body class="{% if autonomy_paused %}halted{% endif %}" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
 <header>
   <a class="brand" href="{% url 'web:home' %}">
     <svg width="34" height="22" viewBox="0 0 34 22" aria-hidden="true"><path d="M2 3 L14 9 L14 13 L2 19 Z M32 3 L20 9 L20 13 L32 19 Z" fill="#c9a25a"/><rect x="13" y="7.5" width="8" height="7" rx="2" fill="#e6c784"/></svg>
@@ -21,10 +21,15 @@
     <a href="{% url 'web:studio' %}" class="{% if nav == 'studio' %}on{% endif %}">{% translate "Studio" %}</a>
   </nav>
   <span class="spacer"></span>
+  <span class="chip" title="{% translate 'Zustand der autonomen Arbeit' %}"><span class="dot {% if autonomy_paused %}red{% else %}green{% endif %}"></span>{% if autonomy_paused %}{% translate "Angehalten" %}{% else %}{% translate "Kern bereit" %}{% endif %}</span>
+  <form method="post" action="{% url 'web:autonomy_toggle' %}">{% csrf_token %}<input type="hidden" name="next" value="{% if nav == 'home' %}home{% else %}control{% endif %}">
+    {% if autonomy_paused %}<input type="hidden" name="paused" value="0"><button class="btn ok">{% translate "Fortsetzen" %}</button>
+    {% else %}<input type="hidden" name="paused" value="1"><button class="stop">{% translate "Not-Aus" %}</button>{% endif %}
+  </form>
   <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="btn no">{% translate "Abmelden" %}</button></form>
   {% endif %}
 </header>
-<main>
+<main class="{% block main_class %}{% endblock %}">
   {% for message in messages %}<div class="msg {{ message.tags }}">{{ message }}</div>{% endfor %}
   {% block content %}{% endblock %}
 </main>

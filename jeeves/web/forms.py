@@ -1,11 +1,15 @@
 from django import forms
+from django.conf import settings
 from django.utils.translation import gettext_lazy as _
 
 from jeeves.skills.definition import all_skill_folders
 
 
 def skill_choices():
-    return [("", _("— nur ablegen —"))] + [(f.name, f.name) for f in all_skill_folders()]
+    hidden = {settings.JEEVES_SUGGESTION_SKILL}
+    return [("", _("— Vorschläge —"))] + [
+        (f.name, f.name) for f in all_skill_folders() if f.name not in hidden
+    ]
 
 
 class UploadForm(forms.Form):

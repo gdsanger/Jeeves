@@ -22,4 +22,6 @@ limits:
   max_steps: 8             # default 8, max 30
   cost_limit_eur: 1.00     # optional, per run (agent model plus its skill runs)
 input_schema: {type: object, properties: {...}}   # optional, default: any object
+label: Morgen-Briefing     # German, for the quick action button
+quick_action: true         # button on the dashboard (runs without inputs)
 ```

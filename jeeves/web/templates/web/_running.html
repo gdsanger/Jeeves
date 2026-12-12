@@ -1,0 +1,11 @@
+{% load i18n %}<div id="running" class="card" hx-get="{% url 'web:live_running' %}" hx-trigger="every 15s" hx-swap="outerHTML">
+  <h2>{% translate "Läuft gerade" %}</h2>
+  {% for row in running %}{% with task=row.task run=row.agent_run %}
+  <div class="run">
+    <div class="row"><span>{{ task.name }}</span><span class="meta">{% if run and run.cost_eur %}{{ run.cost_eur|floatformat:2 }} €{% endif %}</span></div>
+    <div class="meta">{{ task.get_kind_display }} · {{ task.get_origin_display }} · {{ task.get_status_display }}{% if run %} · {% blocktranslate count n=run.steps|length %}{{ n }} Schritt{% plural %}{{ n }} Schritte{% endblocktranslate %}{% endif %}</div>
+    <div class="bar {% if task.status != 'running' %}wait{% endif %}"><i style="width:{% if task.status == 'running' %}66{% else %}100{% endif %}%"></i></div>
+  </div>
+  {% endwith %}{% empty %}<p class="muted">{% translate "Gerade läuft nichts." %}</p>{% endfor %}
+  <p class="small"><a href="{% url 'web:control_room' %}">{% translate "Zum Leitstand" %}</a></p>
+</div>

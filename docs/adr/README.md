@@ -30,3 +30,4 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0024](0024-first-app-screens-inbox-studio-upload.md) | First app screens: inbox, studio raw view, upload with instruction | Accepted |
 | [0025](0025-agents-step-loop-without-writing.md) | Agents: own step loop, one model call per job, no writing | Accepted |
 | [0026](0026-orchestrator-tasks-events-schedules-emergency-stop.md) | Orchestrator: tasks, events, schedules, emergency stop, recovery | Accepted |
+| [0027](0027-dashboard-quick-actions-and-upload-suggestions.md) | Dashboard, quick actions and upload suggestions | Accepted |

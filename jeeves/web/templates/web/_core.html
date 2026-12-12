@@ -1,0 +1,21 @@
+{% load i18n %}<div id="core" class="card corewrap" hx-get="{% url 'web:live_core' %}" hx-trigger="every 15s" hx-swap="outerHTML">
+  <div class="core {{ core.state }}">
+    <svg viewBox="0 0 300 300" width="300" height="300" aria-hidden="true">
+      <defs><radialGradient id="core-glow" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#e6c784" stop-opacity=".35"/><stop offset="70%" stop-color="#c9a25a" stop-opacity=".05"/><stop offset="100%" stop-color="#c9a25a" stop-opacity="0"/></radialGradient></defs>
+      <circle cx="150" cy="150" r="140" fill="url(#core-glow)"/>
+      <g class="core-ring r1"><circle cx="150" cy="150" r="128" fill="none" stroke="#c9a25a" stroke-opacity=".5" stroke-width="1.2" stroke-dasharray="2 9"/><circle cx="150" cy="22" r="4" fill="#e6c784"/><circle cx="278" cy="150" r="3" fill="#5fb3a8"/></g>
+      <g class="core-ring r2"><circle cx="150" cy="150" r="106" fill="none" stroke="#5fb3a8" stroke-opacity=".55" stroke-width="2" stroke-dasharray="120 40 60 30"/></g>
+      <g class="core-ring r3"><circle cx="150" cy="150" r="84" fill="none" stroke="#e6c784" stroke-opacity=".8" stroke-width="1.5"/></g>
+    </svg>
+    <div class="core-center">
+      <svg width="46" height="30" viewBox="0 0 34 22" aria-hidden="true"><path d="M2 3 L14 9 L14 13 L2 19 Z M32 3 L20 9 L20 13 L32 19 Z" fill="#c9a25a"/><rect x="13" y="7.5" width="8" height="7" rx="2" fill="#e6c784"/></svg>
+      <div class="core-state serif">{% if core.state == "paused" %}{% translate "Angehalten" %}{% elif core.state == "working" %}{% translate "Bei der Arbeit" %}{% elif core.state == "needs" %}{% translate "Braucht dich" %}{% else %}{% translate "Zu Diensten" %}{% endif %}</div>
+      <div class="core-sub">{% blocktranslate count n=core.working %}{{ n }} Auftrag in Arbeit{% plural %}{{ n }} Aufträge in Arbeit{% endblocktranslate %} · {% blocktranslate count n=core.needs %}{{ n }} wartet auf dich{% plural %}{{ n }} warten auf dich{% endblocktranslate %}{% if core.held %} · {% blocktranslate count n=core.held %}{{ n }} angehalten{% plural %}{{ n }} angehalten{% endblocktranslate %}{% endif %}</div>
+    </div>
+  </div>
+  <div class="core-stats">
+    <div><b>{{ core.done_today }}</b><span>{% translate "heute erledigt" %}</span></div>
+    <div><b style="color:var(--teal)">{{ core.working }}</b><span>{% translate "laufen" %}</span></div>
+    <div><b style="color:var(--coral)">{{ core.needs }}</b><span>{% translate "brauchen dich" %}</span></div>
+  </div>
+</div>

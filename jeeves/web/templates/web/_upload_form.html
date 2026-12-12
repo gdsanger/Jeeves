@@ -1,8 +1,0 @@
-{% load i18n %}<form method="post" action="{% url 'web:upload' %}" enctype="multipart/form-data">{% csrf_token %}
-  {{ upload_form.non_field_errors }}
-  <label for="id_file">{% translate "Datei" %}</label>{{ upload_form.file }}{{ upload_form.file.errors }}
-  <label for="id_instruction">{% translate "Anweisung" %}</label>{{ upload_form.instruction }}{{ upload_form.instruction.errors }}
-  <label for="id_skill">{% translate "Skill" %}</label>{{ upload_form.skill }}{{ upload_form.skill.errors }}
-  <p class="muted small">{% translate "Ohne Skill wird die Datei nur abgelegt." %}</p>
-  <p><button class="btn primary">{% translate "Übergeben" %}</button></p>
-</form>

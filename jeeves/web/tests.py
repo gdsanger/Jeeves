@@ -13,7 +13,7 @@ from jeeves.approvals.models import Proposal
 from jeeves.connections.catalogue import ToolSpec, classify_tool, sync_tools
 from jeeves.connections.mcp_client import ToolResult
 from jeeves.connections.models import Connection, Tool
-from jeeves.orchestration.models import Autonomy, Event, Task
+from jeeves.orchestration.models import Autonomy, Event, Suggestion, Task
 from jeeves.storage.models import Upload
 
 ACTION = {"name": "a", "connection": "agira", "tool": "t", "arguments": {"x": 1}, "target_args": []}
@@ -208,3 +208,77 @@ class WebTests(TestCase):
         )
         response = self.client.post(reverse("web:task_cancel", args=[task.pk]))
         self.assertEqual(response.status_code, 404)
+
+    def offering_skill(self, name, label, **extra):
+        folder = Path(self.tmp.name) / "skills" / name
+        folder.mkdir(parents=True)
+        (folder / "SKILL.md").write_text(f"---\nname: {name}\ndescription: {label}\n---\nTu es.\n")
+        meta = {
+            "category": "C",
+            "model": {"provider": "fake", "model": "m"},
+            "input_schema": {"type": "object"},
+            "result_schema": {"type": "object"},
+            "label": label,
+            **extra,
+        }
+        import yaml
+
+        (folder / "jeeves.yaml").write_text(yaml.safe_dump(meta))
+
+    def test_dashboard_shows_core_state_and_systems(self):
+        response = self.client.get(reverse("web:home"))
+        self.assertContains(response, "Zu Diensten")
+        self.assertContains(response, "KI (Claude)")
+        self.assertContains(response, "Not-Aus")
+        self.proposal()
+        self.assertContains(self.client.get(reverse("web:live_core")), "Braucht dich")
+        self.client.post(reverse("web:autonomy_toggle"), {"paused": "1", "next": "home"})
+        response = self.client.get(reverse("web:home"))
+        self.assertContains(response, "Angehalten")
+        self.assertContains(response, "Fortsetzen")
+        self.assertContains(self.client.get(reverse("web:live_running")), "Gerade läuft nichts")
+
+    def test_upload_without_instruction_offers_suggestions(self):
+        self.offering_skill("beleg", "Als Eingangsbeleg nach KiGis", suggest_for=["upload"])
+        f = SimpleUploadedFile("rechnung.pdf", b"%PDF-1.4", "application/pdf")
+        with override_settings(JEEVES_SUGGESTION_SKILL=""):
+            response = self.client.post(reverse("web:upload"), {"file": f}, follow=True)
+        self.assertContains(response, "Darf ich vorschlagen")
+        self.assertContains(response, "VORSCHLAG 1")
+        suggestion = Suggestion.objects.get()
+        with mock.patch("jeeves.orchestration.service.async_task"):
+            response = self.client.post(
+                reverse("web:suggestion_accept", args=[suggestion.pk]), follow=True
+            )
+        self.assertContains(response, "Sehr wohl")
+        self.assertEqual(Task.objects.get().name, "beleg")
+        response = self.client.post(
+            reverse("web:suggestion_accept", args=[suggestion.pk]), follow=True
+        )
+        self.assertContains(response, "nicht mehr zur Auswahl")
+
+    def test_foreign_suggestion_is_404(self):
+        s = Suggestion.objects.create(
+            source_urn="jeeves:upload:1",
+            kind="skill",
+            name="x",
+            label="x",
+            on_behalf_of=self.other,
+        )
+        self.assertEqual(
+            self.client.post(reverse("web:suggestion_accept", args=[s.pk])).status_code, 404
+        )
+        self.assertEqual(
+            self.client.post(reverse("web:suggestions_dismiss", args=[s.pk])).status_code, 404
+        )
+
+    def test_quick_action_button_starts_a_task(self):
+        self.offering_skill("briefing", "Tages-Briefing", quick_action=True)
+        self.assertContains(self.client.get(reverse("web:home")), "Tages-Briefing")
+        with mock.patch("jeeves.orchestration.service.async_task"):
+            self.client.post(reverse("web:quick_action"), {"kind": "skill", "name": "briefing"})
+        self.assertEqual(Task.objects.get().name, "briefing")
+        response = self.client.post(
+            reverse("web:quick_action"), {"kind": "skill", "name": "nope"}, follow=True
+        )
+        self.assertContains(response, "gibt es nicht")

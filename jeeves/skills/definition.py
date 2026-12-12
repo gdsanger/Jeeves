@@ -29,7 +29,12 @@ YAML_KEYS = {
     "input_schema",
     "result_schema",
     "actions",
+    "label",
+    "suggest_for",
+    "quick_action",
 }
+SUGGEST_FOR = ("upload",)
+LABEL_MAX = 80
 REQUIRED_YAML_KEYS = {"category", "model", "input_schema", "result_schema"}
 
 
@@ -68,6 +73,9 @@ class Skill:
     input_schema: dict
     result_schema: dict
     actions: tuple[ActionSpec, ...] = field(default_factory=tuple)
+    label: str = ""  # short German label for buttons and suggestions
+    suggest_for: tuple[str, ...] = field(default_factory=tuple)
+    quick_action: bool = False
     version: str = ""  # hash over both files
 
 
@@ -93,6 +101,26 @@ def _check_schema(label: str, schema, problems: list[str]) -> None:
         Draft202012Validator.check_schema(schema)
     except SchemaError as exc:
         problems.append(f"{label} is not a valid JSON schema: {exc.message}")
+
+
+def lint_offer(meta: dict, problems: list[str], *, allow_suggest: bool = True) -> None:
+    """Check ``label``, ``suggest_for`` and ``quick_action`` (shared with agents)."""
+    label = meta.get("label")
+    if label is not None and (not isinstance(label, str) or not 0 < len(label) <= LABEL_MAX):
+        problems.append(f"label must be a text of at most {LABEL_MAX} characters.")
+    suggest_for = meta.get("suggest_for", [])
+    if not allow_suggest and "suggest_for" in meta:
+        problems.append("suggest_for is not supported here.")
+    elif not isinstance(suggest_for, list) or not all(s in SUGGEST_FOR for s in suggest_for):
+        problems.append(f"suggest_for must be a list of {SUGGEST_FOR}.")
+    quick = meta.get("quick_action", False)
+    if not isinstance(quick, bool):
+        problems.append("quick_action must be true or false.")
+    if (quick or suggest_for) and not label:
+        problems.append("label is required for quick actions and suggestions.")
+    schema = meta.get("input_schema")
+    if quick and isinstance(schema, dict) and schema.get("required"):
+        problems.append("a quick action runs without inputs; input_schema must not require any.")
 
 
 def _lint_actions(actions, problems: list[str]) -> None:
@@ -191,6 +219,7 @@ def lint(folder: Path) -> list[str]:
         if key in meta:
             _check_schema(key, meta[key], problems)
     _lint_actions(meta.get("actions", []), problems)
+    lint_offer(meta, problems)
     return problems
 
 
@@ -240,8 +269,22 @@ def load(name: str) -> Skill:
         input_schema=meta["input_schema"],
         result_schema=meta["result_schema"],
         actions=actions,
+        label=meta.get("label", ""),
+        suggest_for=tuple(meta.get("suggest_for", [])),
+        quick_action=meta.get("quick_action", False),
         version=_version(folder),
     )
+
+
+def valid_skills() -> list[Skill]:
+    """All skills that pass the linter; invalid ones are skipped (the linter reports them)."""
+    skills = []
+    for folder in all_skill_folders():
+        try:
+            skills.append(load(folder.name))
+        except SkillInvalid:
+            continue
+    return skills
 
 
 def all_skill_folders() -> list[Path]:

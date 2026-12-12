@@ -10,6 +10,9 @@ category: C                 # A autonomous, B compliance, C human in the loop (d
 model: {provider: anthropic, model: claude-opus-5-5, effort: medium}
 max_tokens: 4096
 cost_limit_eur: 0.50        # optional, per run
+label: Als Eingangsbeleg nach KiGis   # German, for buttons and suggestions (ADR 0027)
+suggest_for: [upload]       # offered after an upload without instruction
+quick_action: false         # button on the dashboard; needs an input schema without required
 input_schema: {type: object, properties: {...}, required: [...]}
 result_schema: {type: object, properties: {...}, required: [...], additionalProperties: false}
 actions:                    # writes, executed by code after approval, at most once

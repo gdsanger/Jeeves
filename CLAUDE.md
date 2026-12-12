@@ -61,6 +61,8 @@ Contract tests that guard these rules are named after the rule
 - An agent that has already written is never restarted automatically. Agents never write;
   they choose skills. Inputs chosen by an agent's model never set targets: target arguments
   come from the task's own inputs (ADR 0025).
+- Suggestions come from declarations (`suggest_for`); a model only ranks them, never adds
+  one, and their inputs are built by code. Nothing runs before the person clicks (ADR 0027).
 - Emergency stop: while paused, autonomous tasks are held and category A is not approved by
   rule. Only the app switches it.
 - Rules: most restrictive matching category wins; a run that is not `ok` is
