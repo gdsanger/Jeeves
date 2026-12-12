@@ -47,8 +47,8 @@ below it, never above. Checked by `lint-imports`.
 
 - **K0** Scaffolding, PostgreSQL + pgvector, audit log, ADRs (done)
 - **K1** Connections: AI gateway, Microsoft 365 (read), MCP client (ADR 0016-0019, done)
-- **K2** Skills, runs, rules, approvals (ADR 0022-0023); then studio and inbox; upload with
-  instruction
+- **K2** Skills, runs, rules, approvals (ADR 0022-0023); inbox, studio raw view, upload with
+  instruction (ADR 0024)
 - **K3** Agents and orchestration; dashboard; AI-first upload with three suggestions
 - **K4** Context: index, relations, Outline as first source; experience memory
 - **K5** First real flow: central mail intake

@@ -174,6 +174,14 @@ JEEVES_AI_MAX_RETRIES = 2
 # Skill definitions: files in this repository (ADR 0009).
 JEEVES_SKILLS_DIR = env("JEEVES_SKILLS_DIR", default=str(BASE_DIR / "skills"))
 
+# Uploads larger than this are refused.
+JEEVES_UPLOAD_MAX_BYTES = 25 * 1024 * 1024
+DATA_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
+
+LOGIN_URL = "login"
+LOGIN_REDIRECT_URL = "web:home"
+LOGOUT_REDIRECT_URL = "login"
+
 # Proposals awaiting approval expire after this many days.
 JEEVES_PROPOSAL_TTL_DAYS = 7
 

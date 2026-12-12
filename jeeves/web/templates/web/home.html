@@ -1,0 +1,23 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block content %}
+<p class="serif muted" style="font-size:16px;margin:0">{{ greeting }}, <b style="color:var(--text)">{{ user.get_short_name|default:user.username }}</b>.</p>
+<div class="grid">
+  <section class="card {% if open_count %}needs{% endif %}">
+    <h2>{% translate "Braucht dich" %}<span class="count">{{ open_count }}</span></h2>
+    {% for proposal in open_proposals %}{% include "web/_proposal_item.html" with proposal=proposal only %}
+    {% empty %}<p class="muted">{% translate "Nichts offen. Alles erledigt." %}</p>{% endfor %}
+    {% if open_count > open_proposals|length %}<p><a href="{% url 'web:inbox' %}">{% translate "Alle anzeigen" %}</a></p>{% endif %}
+  </section>
+  <section class="card">
+    <h2>{% translate "Datei mit Anweisung" %}</h2>
+    {% include "web/_upload_form.html" %}
+  </section>
+  <section class="card">
+    <h2>{% translate "Letzte Läufe" %}</h2>
+    {% for run in runs %}<div class="item"><span class="t">{{ run.title|default:run.skill }}</span>
+      <div class="s"><span class="status-{{ run.status }}">{{ run.get_status_display }}</span> · {{ run.skill }} · {{ run.started_at|date:"d.m. H:i" }}{% if run.cost_eur %} · {{ run.cost_eur|floatformat:4 }} €{% endif %}</div></div>
+    {% empty %}<p class="muted">{% translate "Noch keine Läufe." %}</p>{% endfor %}
+    <p class="muted small">{% translate "KI-Kosten diesen Monat" %}: {{ month_cost|floatformat:2 }} € {% translate "von" %} {{ budget }} €</p>
+  </section>
+</div>
+{% endblock %}

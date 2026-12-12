@@ -284,3 +284,27 @@ class RunnerTests(TempSkills):
         self.assertEqual((run.status, run.error_type), ("error", "no_price"))
         self.assertFalse(Proposal.objects.exists())
         self.assertEqual(SkillRun.objects.get().finished_at is not None, True)
+
+
+class RunSkillTaskTimeoutTests(TestCase):
+    """A job that times out leaves a terminal state (CLAUDE.md, background jobs)."""
+
+    def test_timeout_marks_running_run_as_error(self):
+        from unittest import mock
+
+        from django_q.exceptions import TimeoutException
+
+        from jeeves.skills import tasks
+
+        user = get_user_model().objects.create_user("christian")
+
+        def hang(name, inputs, *, on_behalf_of, source_urn):
+            SkillRun.objects.create(
+                skill=name, status="running", source_urn=source_urn, on_behalf_of=on_behalf_of
+            )
+            raise TimeoutException("timeout")
+
+        with mock.patch.object(tasks, "run_skill", hang), self.assertRaises(TimeoutException):
+            tasks.run_skill_task("triage", {}, user.pk, "jeeves:upload:1")
+        run = SkillRun.objects.get()
+        self.assertEqual((run.status, run.error_type), ("error", "timeout"))
