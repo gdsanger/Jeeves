@@ -1,0 +1,154 @@
+"""django-q entry points (ADR 0002, 0026). Each job makes at most one model call."""
+
+from __future__ import annotations
+
+from django.db import transaction
+from django.utils import timezone
+from django_q.exceptions import TimeoutException
+
+from jeeves.agents import runner as agents
+from jeeves.agents.models import AgentRun
+from jeeves.approvals import service as approvals
+from jeeves.core.principal import principal
+from jeeves.core.urn import URN
+from jeeves.skills.models import SkillRun
+from jeeves.skills.runner import run_skill
+
+from . import service
+from .models import Task
+
+
+def _claim(task_id: int) -> Task | None:
+    """Move a queued task to running. Returns ``None`` if someone else already did."""
+    with transaction.atomic():
+        task = Task.objects.select_for_update().filter(pk=task_id).first()
+        if task is None or task.status != Task.Status.QUEUED:
+            return None
+        if task.autonomous and service.is_paused():
+            task.status = Task.Status.HELD
+            task.save(update_fields=["status", "updated_at"])
+            return None
+        task.status = Task.Status.RUNNING
+        task.attempts += 1
+        task.started_at = task.started_at or timezone.now()
+        task.save()
+    return task
+
+
+def _auto_approve(_task: Task) -> bool:
+    return not service.is_paused()
+
+
+def run_task(task_id: int) -> None:
+    task = _claim(task_id)
+    if task is None:
+        return
+    if task.kind == Task.Kind.SKILL:
+        _run_skill_task(task)
+    else:
+        _start_agent_task(task)
+
+
+def _run_skill_task(task: Task) -> None:
+    try:
+        run = run_skill(
+            task.name,
+            task.inputs,
+            on_behalf_of=task.on_behalf_of,
+            task_urn=str(task.urn),
+            contexts=task.contexts,
+            source_urn=task.origin_urn,
+            auto_approve=_auto_approve(task),
+        )
+    except TimeoutException:
+        # Escapes ``except Exception`` (SystemExit subclass). Leave a terminal state.
+        SkillRun.objects.filter(task_urn=str(task.urn), status=SkillRun.Status.RUNNING).update(
+            status=SkillRun.Status.ERROR, error_type="timeout", finished_at=timezone.now()
+        )
+        service.finish_task(task, status=Task.Status.FAILED, error_type="timeout")
+        raise
+    task.run_urn = str(run.urn)
+    service.finish_task(
+        task,
+        status=Task.Status.FAILED if run.status == SkillRun.Status.ERROR else Task.Status.DONE,
+        result_status=run.status,
+        error_type=run.error_type if run.status == SkillRun.Status.ERROR else "",
+    )
+
+
+def _start_agent_task(task: Task) -> None:
+    run = agents.start(
+        task.name,
+        task.inputs,
+        on_behalf_of=task.on_behalf_of,
+        task_urn=str(task.urn),
+        contexts=task.contexts,
+    )
+    task.run_urn = str(run.urn)
+    task.save(update_fields=["run_urn", "updated_at"])
+    _after_agent_job(task, run)
+
+
+def _after_agent_job(task: Task, run: AgentRun) -> None:
+    if run.phase == AgentRun.Phase.DONE:
+        failed = run.status == AgentRun.Status.ERROR
+        service.finish_task(
+            task,
+            status=Task.Status.FAILED if failed else Task.Status.DONE,
+            result_status=run.status,
+            error_type=run.error_type if failed else "",
+        )
+    else:
+        service._enqueue(service.JOB_AGENT_STEP, run.pk)
+
+
+def agent_step(agent_run_id: int) -> None:
+    """One step of an agent: a decision or a skill run, then queue the next job."""
+    run = AgentRun.objects.filter(pk=agent_run_id).first()
+    if run is None or run.phase == AgentRun.Phase.DONE:
+        return
+    task = Task.objects.get(pk=int(URN.parse(run.task_urn).id))
+    if task.status == Task.Status.CANCELLED:
+        agents.fail(run, "cancelled")
+        return
+    if task.status != Task.Status.RUNNING:
+        return
+    if task.autonomous and service.is_paused():
+        task.status = Task.Status.HELD
+        task.save(update_fields=["status", "updated_at"])
+        return
+    try:
+        if run.phase == AgentRun.Phase.DECIDE:
+            run = agents.decide(run)
+        else:
+            run = agents.run_step(run, auto_approve=_auto_approve(task))
+    except TimeoutException:
+        # Terminal, never restarted: the step may have written.
+        agents.fail(run, "timeout")
+        service.finish_task(task, status=Task.Status.FAILED, error_type="timeout")
+        raise
+    task.refresh_from_db()
+    if task.status == Task.Status.CANCELLED and run.phase != AgentRun.Phase.DONE:
+        agents.fail(run, "cancelled")
+        return
+    _after_agent_job(task, run)
+
+
+def fire_schedule(agent_name: str) -> None:
+    """Scheduled trigger of an agent (django-q schedule, see ``sync_schedules``)."""
+    service.submit(
+        Task.Kind.AGENT,
+        agent_name,
+        {"scheduled_at": timezone.now().isoformat()},
+        on_behalf_of=principal(),
+        origin=Task.Origin.SCHEDULE,
+        origin_urn=f"jeeves:schedule:{agent_name}",
+    )
+
+
+def recover() -> None:
+    service.recover()
+
+
+def expire_proposals() -> None:
+    approvals.expire_due()

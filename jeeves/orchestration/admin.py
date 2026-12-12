@@ -1,0 +1,29 @@
+from django.contrib import admin
+
+from .models import Autonomy, Event, Task
+
+
+@admin.register(Task)
+class TaskAdmin(admin.ModelAdmin):
+    list_display = ("id", "kind", "name", "origin", "status", "result_status", "created_at")
+    list_filter = ("kind", "origin", "status")
+    readonly_fields = [f.name for f in Task._meta.fields]
+
+    def has_add_permission(self, request):
+        return False
+
+
+@admin.register(Event)
+class EventAdmin(admin.ModelAdmin):
+    list_display = ("id", "source", "type", "external_id", "received_at")
+    list_filter = ("source", "type")
+    readonly_fields = [f.name for f in Event._meta.fields]
+
+    def has_add_permission(self, request):
+        return False
+
+
+@admin.register(Autonomy)
+class AutonomyAdmin(admin.ModelAdmin):
+    list_display = ("paused", "changed_at", "changed_by")
+    readonly_fields = ("paused", "changed_at", "changed_by")

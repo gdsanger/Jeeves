@@ -98,3 +98,13 @@ class ActionExecution(models.Model):
 
     def __str__(self) -> str:
         return f"{self.name} {self.status}"
+
+    # An action that started may have changed something, even if it then failed.
+    MAY_HAVE_WRITTEN = (Status.RUNNING, Status.OK, Status.ERROR)
+
+    @classmethod
+    def wrote(cls, proposal_ids) -> bool:
+        """Whether any action of these proposals may have written (used by recovery)."""
+        return cls.objects.filter(
+            proposal_id__in=list(proposal_ids), status__in=cls.MAY_HAVE_WRITTEN
+        ).exists()

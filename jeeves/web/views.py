@@ -13,12 +13,16 @@ from django.utils import timezone
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
 from django.views.decorators.http import require_POST
-from django_q.tasks import async_task
 
+from jeeves.agents.definition import all_agent_folders
+from jeeves.agents.definition import lint as lint_agent
+from jeeves.agents.models import AgentRun
 from jeeves.ai.gateway import month_to_date_eur
 from jeeves.approvals import service as approvals
 from jeeves.approvals.models import Proposal
 from jeeves.connections.models import Tool
+from jeeves.orchestration import service as orchestration
+from jeeves.orchestration.models import Autonomy, Task
 from jeeves.rules.models import Rule
 from jeeves.skills.definition import all_skill_folders, lint
 from jeeves.skills.models import SkillRun
@@ -169,23 +173,21 @@ def proposal_correct(request, pk: int):
     return redirect("web:proposal", pk=pk)
 
 
+def _read(path) -> str:
+    return path.read_text(encoding="utf-8") if path.is_file() else ""
+
+
 @login_required
 def studio(request):
-    skills = []
-    for folder in all_skill_folders():
-
-        def read(name, folder=folder):
-            path = folder / name
-            return path.read_text(encoding="utf-8") if path.is_file() else ""
-
-        skills.append(
-            {
-                "name": folder.name,
-                "problems": lint(folder),
-                "skill_md": read("SKILL.md"),
-                "jeeves_yaml": read("jeeves.yaml"),
-            }
-        )
+    skills = [
+        {
+            "name": folder.name,
+            "problems": lint(folder),
+            "skill_md": _read(folder / "SKILL.md"),
+            "jeeves_yaml": _read(folder / "jeeves.yaml"),
+        }
+        for folder in all_skill_folders()
+    ]
     tools = Tool.objects.select_related("connection")
     return render(
         request,
@@ -193,6 +195,7 @@ def studio(request):
         {
             "nav": "studio",
             "skills": skills,
+            "agents": _agents_raw(),
             "rules": Rule.objects.all(),
             "tools": tools,
             "unclassified": tools.filter(classification=Tool.Classification.UNCLASSIFIED).count(),
@@ -220,6 +223,14 @@ def upload(request):
             }.get(exc.reason, str(exc)),
         )
         return redirect("web:home")
+    orchestration.accept_event(
+        source="upload",
+        external_id=f"{stored.sha256}:{timezone.now().isoformat()}",
+        type="upload.received",
+        on_behalf_of=request.user,
+        object_urn=str(stored.urn),
+        payload={"filename": stored.original_name, "content_type": stored.content_type},
+    )
     skill = form.cleaned_data.get("skill")
     if skill:
         inputs = {
@@ -228,13 +239,13 @@ def upload(request):
             "filename": stored.original_name,
             "content_type": stored.content_type,
         }
-        async_task(
-            "jeeves.skills.tasks.run_skill_task",
+        orchestration.submit(
+            Task.Kind.SKILL,
             skill,
             inputs,
-            request.user.pk,
-            str(stored.urn),
-            timeout=settings.LLM_TASK_TIMEOUT_MAX,
+            on_behalf_of=request.user,
+            origin=Task.Origin.USER,
+            origin_urn=str(stored.urn),
         )
         messages.success(request, _("Datei abgelegt, %(skill)s läuft.") % {"skill": skill})
     elif created:
@@ -256,3 +267,62 @@ def download(request, pk: int):
     )
     response["X-Content-Type-Options"] = "nosniff"
     return response
+
+
+def _agents_raw():
+    agents = []
+    for folder in all_agent_folders():
+        agents.append(
+            {
+                "name": folder.name,
+                "problems": lint_agent(folder),
+                "agent_md": _read(folder / "AGENT.md"),
+                "agent_yaml": _read(folder / "agent.yaml"),
+            }
+        )
+    return agents
+
+
+@login_required
+def control_room(request):
+    tasks = Task.objects.filter(on_behalf_of=request.user)[:50]
+    agent_runs = {
+        str(run.urn): run
+        for run in AgentRun.objects.filter(
+            task_urn__in=[str(t.urn) for t in tasks if t.kind == Task.Kind.AGENT]
+        )
+    }
+    rows = [{"task": t, "agent_run": agent_runs.get(t.run_urn)} for t in tasks]
+    return render(
+        request,
+        "web/control_room.html",
+        {
+            "nav": "control",
+            "autonomy": Autonomy.current(),
+            "rows": rows,
+            "open_count": Task.objects.filter(
+                on_behalf_of=request.user, status__in=Task.OPEN
+            ).count(),
+        },
+    )
+
+
+@login_required
+@require_POST
+def autonomy_toggle(request):
+    if request.POST.get("paused") == "1":
+        orchestration.pause(by_user=request.user)
+        messages.success(request, _("Not-Aus: autonome Arbeit ist angehalten."))
+    else:
+        orchestration.resume(by_user=request.user)
+        messages.success(request, _("Jeeves arbeitet wieder selbstständig."))
+    return redirect("web:control_room")
+
+
+@login_required
+@require_POST
+def task_cancel(request, pk: int):
+    task = get_object_or_404(Task, pk=pk, on_behalf_of=request.user)
+    orchestration.cancel(task, by_user=request.user)
+    messages.success(request, _("Auftrag abgebrochen."))
+    return redirect("web:control_room")

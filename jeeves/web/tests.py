@@ -13,6 +13,7 @@ from jeeves.approvals.models import Proposal
 from jeeves.connections.catalogue import ToolSpec, classify_tool, sync_tools
 from jeeves.connections.mcp_client import ToolResult
 from jeeves.connections.models import Connection, Tool
+from jeeves.orchestration.models import Autonomy, Event, Task
 from jeeves.storage.models import Upload
 
 ACTION = {"name": "a", "connection": "agira", "tool": "t", "arguments": {"x": 1}, "target_args": []}
@@ -153,24 +154,29 @@ class WebTests(TestCase):
         folder = Path(self.tmp.name) / "skills" / "ablage"
         folder.mkdir(parents=True)
         f = SimpleUploadedFile("brief.txt", b"Hallo", "text/plain")
-        with mock.patch("jeeves.web.views.async_task") as task:
+        with (
+            mock.patch("jeeves.orchestration.service.async_task") as job,
+            self.captureOnCommitCallbacks(execute=True),
+        ):
             response = self.client.post(
                 reverse("web:upload"),
                 {"file": f, "instruction": "Bitte ablegen", "skill": "ablage"},
                 follow=True,
             )
         self.assertContains(response, "läuft")
-        args, kwargs = task.call_args
-        self.assertEqual(args[0], "jeeves.skills.tasks.run_skill_task")
-        self.assertEqual(args[2]["instruction"], "Bitte ablegen")
+        task = Task.objects.get()
+        self.assertEqual((task.kind, task.name, task.origin), ("skill", "ablage", "user"))
+        self.assertEqual(task.inputs["instruction"], "Bitte ablegen")
+        args, kwargs = job.call_args
+        self.assertEqual(args, ("jeeves.orchestration.jobs.run_task", task.pk))
         self.assertIn("timeout", kwargs)
+        self.assertTrue(Event.objects.filter(type="upload.received").exists())
 
     def test_skill_without_instruction_is_refused(self):
         (Path(self.tmp.name) / "skills" / "ablage").mkdir(parents=True)
         f = SimpleUploadedFile("brief.txt", b"Hallo", "text/plain")
-        with mock.patch("jeeves.web.views.async_task") as task:
-            self.client.post(reverse("web:upload"), {"file": f, "skill": "ablage"})
-        task.assert_not_called()
+        self.client.post(reverse("web:upload"), {"file": f, "skill": "ablage"})
+        self.assertFalse(Task.objects.exists())
         self.assertFalse(Upload.objects.exists())
 
     @override_settings(JEEVES_UPLOAD_MAX_BYTES=3)
@@ -179,3 +185,26 @@ class WebTests(TestCase):
         response = self.client.post(reverse("web:upload"), {"file": f}, follow=True)
         self.assertContains(response, "zu groß")
         self.assertFalse(Upload.objects.exists())
+
+    def test_control_room_lists_tasks_and_toggles_the_emergency_stop(self):
+        task = Task.objects.create(
+            kind="skill", name="ablage", origin="user", status="queued", on_behalf_of=self.user
+        )
+        response = self.client.get(reverse("web:control_room"))
+        self.assertContains(response, "ablage")
+        self.assertContains(response, "Not-Aus")
+        self.client.post(reverse("web:autonomy_toggle"), {"paused": "1"})
+        self.assertTrue(Autonomy.current().paused)
+        with mock.patch("jeeves.orchestration.service.async_task"):
+            self.client.post(reverse("web:autonomy_toggle"), {"paused": "0"})
+        self.assertFalse(Autonomy.current().paused)
+        self.client.post(reverse("web:task_cancel", args=[task.pk]))
+        task.refresh_from_db()
+        self.assertEqual(task.status, "cancelled")
+
+    def test_foreign_task_cannot_be_cancelled(self):
+        task = Task.objects.create(
+            kind="skill", name="x", origin="user", status="queued", on_behalf_of=self.other
+        )
+        response = self.client.post(reverse("web:task_cancel", args=[task.pk]))
+        self.assertEqual(response.status_code, 404)
