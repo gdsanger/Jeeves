@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 
-from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.http import FileResponse, Http404
@@ -17,12 +16,12 @@ from django.views.decorators.http import require_POST
 from jeeves.agents.definition import all_agent_folders
 from jeeves.agents.definition import lint as lint_agent
 from jeeves.agents.models import AgentRun
-from jeeves.ai.gateway import month_to_date_eur
 from jeeves.approvals import service as approvals
 from jeeves.approvals.models import Proposal
 from jeeves.connections.models import Tool
+from jeeves.orchestration import dashboard
 from jeeves.orchestration import service as orchestration
-from jeeves.orchestration.models import Autonomy, Task
+from jeeves.orchestration.models import Autonomy, Suggestion, Task
 from jeeves.rules.models import Rule
 from jeeves.skills.definition import all_skill_folders, lint
 from jeeves.skills.models import SkillRun
@@ -55,20 +54,44 @@ def _own_proposals(request):
 @login_required
 def home(request):
     open_qs = _own_proposals(request).filter(status__in=Proposal.OPEN)
+    suggestions = orchestration.offered_suggestions(request.user)
+    open_proposals = list(open_qs[:4])
     return render(
         request,
         "web/home.html",
         {
             "nav": "home",
             "greeting": _greeting(),
+            "core": dashboard.core(request.user),
             "open_count": open_qs.count(),
-            "open_proposals": open_qs[:5],
-            "runs": SkillRun.objects.filter(on_behalf_of=request.user)[:6],
-            "month_cost": month_to_date_eur(),
-            "budget": settings.JEEVES_AI_MONTHLY_BUDGET_EUR,
+            "open_proposals": open_proposals,
+            "now": _now_item(suggestions, open_qs),
+            "running": dashboard.running(request.user),
+            "due_soon": dashboard.due_soon(request.user),
+            "systems": dashboard.systems(),
+            "quick_actions": orchestration.quick_actions(),
+            "suggestions": suggestions,
             "upload_form": UploadForm(),
         },
     )
+
+
+def _now_item(suggestions, open_qs):
+    """The one next sensible step: the best suggestion, else the oldest open proposal."""
+    if suggestions:
+        return {"suggestion": suggestions[0]}
+    oldest = open_qs.order_by("created_at").first()
+    return {"proposal": oldest} if oldest else None
+
+
+@login_required
+def live_core(request):
+    return render(request, "web/_core.html", {"core": dashboard.core(request.user)})
+
+
+@login_required
+def live_running(request):
+    return render(request, "web/_running.html", {"running": dashboard.running(request.user)})
 
 
 @login_required
@@ -248,10 +271,14 @@ def upload(request):
             origin_urn=str(stored.urn),
         )
         messages.success(request, _("Datei abgelegt, %(skill)s läuft.") % {"skill": skill})
-    elif created:
-        messages.success(request, _("Datei abgelegt."))
     else:
-        messages.success(request, _("Diese Datei war schon da."))
+        offered = orchestration.offer_for_upload(stored, by_user=request.user)
+        if offered:
+            messages.success(request, _("Datei abgelegt. Darf ich vorschlagen …"))
+        elif created:
+            messages.success(request, _("Datei abgelegt."))
+        else:
+            messages.success(request, _("Diese Datei war schon da."))
     return redirect("web:home")
 
 
@@ -316,7 +343,8 @@ def autonomy_toggle(request):
     else:
         orchestration.resume(by_user=request.user)
         messages.success(request, _("Jeeves arbeitet wieder selbstständig."))
-    return redirect("web:control_room")
+    target = request.POST.get("next")
+    return redirect("web:home" if target == "home" else "web:control_room")
 
 
 @login_required
@@ -326,3 +354,48 @@ def task_cancel(request, pk: int):
     orchestration.cancel(task, by_user=request.user)
     messages.success(request, _("Auftrag abgebrochen."))
     return redirect("web:control_room")
+
+
+def _offer_problem(request, exc: orchestration.OfferError) -> None:
+    messages.error(
+        request,
+        {
+            "not_offered": _("Das steht nicht mehr zur Auswahl."),
+            "unknown": _("Das gibt es nicht (mehr)."),
+        }.get(exc.reason, str(exc)),
+    )
+
+
+@login_required
+@require_POST
+def quick_action(request):
+    try:
+        orchestration.run_quick_action(
+            request.POST.get("kind", ""), request.POST.get("name", ""), by_user=request.user
+        )
+    except orchestration.OfferError as exc:
+        _offer_problem(request, exc)
+    else:
+        messages.success(request, _("Sehr wohl, ich kümmere mich darum."))
+    return redirect("web:home")
+
+
+@login_required
+@require_POST
+def suggestion_accept(request, pk: int):
+    suggestion = get_object_or_404(Suggestion, pk=pk, on_behalf_of=request.user)
+    try:
+        orchestration.accept_suggestion(suggestion, by_user=request.user)
+    except orchestration.OfferError as exc:
+        _offer_problem(request, exc)
+    else:
+        messages.success(request, _("Sehr wohl: %(label)s.") % {"label": suggestion.label})
+    return redirect("web:home")
+
+
+@login_required
+@require_POST
+def suggestions_dismiss(request, pk: int):
+    suggestion = get_object_or_404(Suggestion, pk=pk, on_behalf_of=request.user)
+    orchestration.dismiss_suggestions(suggestion.source_urn, by_user=request.user)
+    return redirect("web:home")

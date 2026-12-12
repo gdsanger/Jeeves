@@ -314,3 +314,34 @@ class RunnerTests(TempSkills):
         self.assertEqual((run.status, run.error_type), ("error", "no_price"))
         self.assertFalse(Proposal.objects.exists())
         self.assertEqual(SkillRun.objects.get().finished_at is not None, True)
+
+
+class OfferLinterTests(TempSkills):
+    def meta(self, **extra):
+        return {
+            "category": "C",
+            "model": {"provider": "fake", "model": "m"},
+            "input_schema": {"type": "object", "required": ["x"]},
+            "result_schema": RESULT_SCHEMA,
+            **extra,
+        }
+
+    def test_suggestion_and_quick_action_need_a_label(self):
+        problems = " ".join(
+            lint(write_skill(self.root, meta=self.meta(suggest_for=["upload"], quick_action=True)))
+        )
+        self.assertIn("label is required", problems)
+        self.assertIn("must not require any", problems)
+
+    def test_unknown_offer_values(self):
+        problems = " ".join(
+            lint(write_skill(self.root, meta=self.meta(label="", suggest_for=["mail"])))
+        )
+        self.assertIn("label must be", problems)
+        self.assertIn("suggest_for must be", problems)
+
+    def test_valid_offer_loads(self):
+        meta = self.meta(label="Als Beleg ablegen", suggest_for=["upload"])
+        write_skill(self.root, meta=meta)
+        skill = load("triage")
+        self.assertEqual((skill.label, skill.suggest_for), ("Als Beleg ablegen", ("upload",)))

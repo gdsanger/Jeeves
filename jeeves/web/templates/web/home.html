@@ -1,23 +1,89 @@
 {% extends "web/base.html" %}{% load i18n %}
+{% block main_class %}dashboard{% endblock %}
 {% block content %}
-<p class="serif muted" style="font-size:16px;margin:0">{{ greeting }}, <b style="color:var(--text)">{{ user.get_short_name|default:user.username }}</b>.</p>
-<div class="grid">
-  <section class="card {% if open_count %}needs{% endif %}">
+<p class="greet serif">{{ greeting }}, <b>{{ user.get_short_name|default:user.username }}</b>.{% if not open_count and not core.working %} {% translate "Es ist alles vorbereitet." %}{% endif %}</p>
+
+<section class="col">
+  <div class="card {% if open_count %}needs{% endif %}">
     <h2>{% translate "Braucht dich" %}<span class="count">{{ open_count }}</span></h2>
     {% for proposal in open_proposals %}{% include "web/_proposal_item.html" with proposal=proposal only %}
     {% empty %}<p class="muted">{% translate "Nichts offen. Alles erledigt." %}</p>{% endfor %}
-    {% if open_count > open_proposals|length %}<p><a href="{% url 'web:inbox' %}">{% translate "Alle anzeigen" %}</a></p>{% endif %}
-  </section>
-  <section class="card">
-    <h2>{% translate "Datei mit Anweisung" %}</h2>
-    {% include "web/_upload_form.html" %}
-  </section>
-  <section class="card">
-    <h2>{% translate "Letzte Läufe" %}</h2>
-    {% for run in runs %}<div class="item"><span class="t">{{ run.title|default:run.skill }}</span>
-      <div class="s"><span class="status-{{ run.status }}">{{ run.get_status_display }}</span> · {{ run.skill }} · {{ run.started_at|date:"d.m. H:i" }}{% if run.cost_eur %} · {{ run.cost_eur|floatformat:4 }} €{% endif %}</div></div>
-    {% empty %}<p class="muted">{% translate "Noch keine Läufe." %}</p>{% endfor %}
-    <p class="muted small">{% translate "KI-Kosten diesen Monat" %}: {{ month_cost|floatformat:2 }} € {% translate "von" %} {{ budget }} €</p>
-  </section>
+    {% if open_count > open_proposals|length %}<p class="small"><a href="{% url 'web:inbox' %}">{% blocktranslate with n=open_count %}Alle {{ n }} anzeigen{% endblocktranslate %}</a></p>{% endif %}
+  </div>
+  <div class="card agenda">
+    <h2>{% translate "Heute & morgen" %}</h2>
+    {% for proposal in due_soon %}
+    <div class="a"><span class="time">{{ proposal.expires_at|date:"D H:i" }}</span><span><a href="{% url 'web:proposal' proposal.pk %}">{{ proposal.title }}</a> <span class="muted small">{% translate "läuft ab" %}</span></span></div>
+    {% empty %}<p class="muted">{% translate "Nichts läuft heute oder morgen ab." %}</p>{% endfor %}
+    <p class="muted small">{% translate "Termine und Fälligkeiten aus Kalender und Fachanwendungen folgen mit deren Anbindung." %}</p>
+  </div>
+</section>
+
+<section class="col">
+  {% include "web/_core.html" %}
+  <div class="card now">
+    <h2>{% translate "Jetzt gerade" %}</h2>
+    {% if now.suggestion %}{% with s=now.suggestion %}
+      <div class="big serif">{{ s.label }}</div>
+      <div class="why">{% if s.reason %}{{ s.reason }}{% else %}{% translate "Für deine zuletzt abgelegte Datei." %}{% endif %}</div>
+      <div class="btns">
+        <form method="post" action="{% url 'web:suggestion_accept' s.pk %}">{% csrf_token %}<button class="btn ok">{% translate "Ja, bitte" %}</button></form>
+        <form method="post" action="{% url 'web:suggestions_dismiss' s.pk %}">{% csrf_token %}<button class="btn no">{% translate "Nicht jetzt" %}</button></form>
+      </div>
+    {% endwith %}{% elif now.proposal %}{% with p=now.proposal %}
+      <div class="big serif">{{ p.title }}</div>
+      <div class="why">{{ p.summary|truncatechars:180 }}</div>
+      <div class="btns"><a class="btn ok" href="{% url 'web:proposal' p.pk %}">{% translate "Ansehen und entscheiden" %}</a></div>
+    {% endwith %}{% else %}
+      <p class="muted">{% translate "Im Moment gibt es nichts, was ich dir vorschlagen würde." %}</p>
+    {% endif %}
+  </div>
+  <div class="card">
+    <h2>{% translate "Schnellaktionen" %}</h2>
+    <div class="quick">
+      {% for qa in quick_actions %}
+      <form method="post" action="{% url 'web:quick_action' %}" class="inline">{% csrf_token %}<input type="hidden" name="kind" value="{{ qa.kind }}"><input type="hidden" name="name" value="{{ qa.name }}"><button class="btn">{{ qa.label }}</button></form>
+      {% empty %}<p class="muted small">{% translate "Noch keine. Skills und Agenten mit „quick_action: true“ erscheinen hier." %}</p>{% endfor %}
+    </div>
+  </div>
+</section>
+
+<section class="col">
+  {% include "web/_running.html" %}
+  <div class="card">
+    <h2>{% translate "Systeme" %}</h2>
+    <div class="sys">
+      <div><span class="dot {{ systems.ai }}"></span>{% translate "KI (Claude)" %}</div>
+      {% for c in systems.connections %}<div><span class="dot {{ c.state }}"></span>{{ c.name }}</div>{% endfor %}
+    </div>
+    <p class="muted small">{% translate "Grün: zuletzt erfolgreich · Gelb: letzter Aufruf fehlgeschlagen · Grau: in 24 Stunden nicht benutzt" %}</p>
+    <div class="costs">
+      <div><b>{{ systems.cost_today|floatformat:2 }} €</b><span>{% translate "KI-Kosten heute" %}</span></div>
+      <div><b>{{ systems.cost_month|floatformat:2 }} €</b><span>{% blocktranslate with budget=systems.budget %}diesen Monat · Budget {{ budget }} €{% endblocktranslate %}</span></div>
+    </div>
+  </div>
+</section>
+
+<div class="dock">
+  <div class="dock-inner">
+    {% if suggestions %}
+    <div class="assist">
+      <div class="lead serif">{% translate "Darf ich vorschlagen …" %}</div>
+      {% for s in suggestions %}
+      <form method="post" action="{% url 'web:suggestion_accept' s.pk %}" class="sug">{% csrf_token %}
+        <button><span class="n">{% blocktranslate with n=forloop.counter %}VORSCHLAG {{ n }}{% endblocktranslate %}</span><span class="x">{{ s.label }}</span><span class="y">{% if s.reason %}{{ s.reason }}{% else %}{{ s.inputs.filename }}{% endif %}</span></button>
+      </form>
+      {% endfor %}
+      <form method="post" action="{% url 'web:suggestions_dismiss' suggestions.0.pk %}" class="inline" style="align-self:center">{% csrf_token %}<button class="btn no">{% translate "Keiner davon" %}</button></form>
+    </div>
+    {% endif %}
+    <form method="post" action="{% url 'web:upload' %}" enctype="multipart/form-data" class="bar-in">{% csrf_token %}
+      {{ upload_form.file }}
+      <input type="text" name="instruction" maxlength="4000" placeholder="{% translate 'Was soll ich damit tun? Ohne Anweisung schlage ich dir etwas vor …' %}">
+      {{ upload_form.skill }}
+      <button class="ib">{% translate "Übergeben" %}</button>
+    </form>
+    <div class="hint">{% translate "Mit Anweisung und Skill: ich lege los. Nur die Datei: ich schlage dir bis zu drei Möglichkeiten vor." %}</div>
+  </div>
 </div>
 {% endblock %}

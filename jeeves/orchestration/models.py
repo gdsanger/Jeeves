@@ -54,6 +54,10 @@ class Task(models.Model):
         FAILED = "failed", _("Fehlgeschlagen")
         CANCELLED = "cancelled", _("Abgebrochen")
 
+    class Followup(models.TextChoices):
+        NONE = "", _("–")
+        RANK_SUGGESTIONS = "rank_suggestions", _("Vorschläge sortieren")
+
     OPEN = (Status.QUEUED, Status.RUNNING, Status.HELD)
 
     kind = models.CharField(_("Art"), max_length=10, choices=Kind.choices)
@@ -67,6 +71,7 @@ class Task(models.Model):
     error_type = models.CharField(max_length=100, blank=True)
     run_urn = models.CharField(_("Lauf"), max_length=200, blank=True)
     attempts = models.PositiveSmallIntegerField(default=0)
+    followup = models.CharField(max_length=20, choices=Followup.choices, blank=True, default="")
     on_behalf_of = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
     )
@@ -114,3 +119,50 @@ class Autonomy(models.Model):
     def current(cls) -> Autonomy:
         obj, _ = cls.objects.get_or_create(pk=1)
         return obj
+
+
+class Suggestion(models.Model):
+    """An action Jeeves offers, e.g. after an upload without instruction (ADR 0027).
+
+    Candidates come from skills that declare ``suggest_for``; a ranking skill only orders them.
+    A click turns a suggestion into a user task; nothing runs before that.
+    """
+
+    class Status(models.TextChoices):
+        OFFERED = "offered", _("Angeboten")
+        ACCEPTED = "accepted", _("Angenommen")
+        DISMISSED = "dismissed", _("Verworfen")
+
+    source_urn = models.CharField(_("Anlass"), max_length=200, db_index=True)
+    kind = models.CharField(_("Art"), max_length=10, choices=Task.Kind.choices)
+    name = models.CharField(_("Skill/Agent"), max_length=64)
+    label = models.CharField(_("Vorschlag"), max_length=80)
+    reason = models.CharField(_("Begründung"), max_length=200, blank=True)
+    inputs = models.JSONField(_("Eingaben"), default=dict)
+    rank = models.PositiveSmallIntegerField(default=0)
+    status = models.CharField(
+        _("Status"), max_length=10, choices=Status.choices, default=Status.OFFERED
+    )
+    task_urn = models.CharField(_("Auftrag"), max_length=200, blank=True)
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = _("Vorschlag (Angebot)")
+        verbose_name_plural = _("Vorschläge (Angebote)")
+        ordering = ["rank", "pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["source_urn", "name"], name="suggestion_once_per_source"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return self.label
+
+    @property
+    def urn(self) -> URN:
+        return URN("jeeves", "suggestion", str(self.pk))

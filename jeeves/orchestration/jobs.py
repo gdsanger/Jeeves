@@ -68,6 +68,8 @@ def _run_skill_task(task: Task) -> None:
         service.finish_task(task, status=Task.Status.FAILED, error_type="timeout")
         raise
     task.run_urn = str(run.urn)
+    if task.followup == Task.Followup.RANK_SUGGESTIONS and run.status == SkillRun.Status.OK:
+        service.apply_ranking(task.origin_urn, run.result)
     service.finish_task(
         task,
         status=Task.Status.FAILED if run.status == SkillRun.Status.ERROR else Task.Status.DONE,

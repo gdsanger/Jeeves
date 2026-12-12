@@ -49,7 +49,7 @@ below it, never above. Checked by `lint-imports`.
 - **K1** Connections: AI gateway, Microsoft 365 (read), MCP client (ADR 0016-0019, done)
 - **K2** Skills, runs, rules, approvals (ADR 0022-0023); inbox, studio raw view, upload with
   instruction (ADR 0024) (done)
-- **K3** Agents and orchestration (ADR 0025-0026), control room with emergency stop; then dashboard
-  and AI-first upload with three suggestions
+- **K3** Agents and orchestration (ADR 0025-0026), control room with emergency stop, dashboard,
+  quick actions and AI-first upload with three suggestions (ADR 0027)
 - **K4** Context: index, relations, Outline as first source; experience memory
 - **K5** First real flow: central mail intake

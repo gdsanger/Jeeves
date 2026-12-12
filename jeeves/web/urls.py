@@ -6,6 +6,11 @@ app_name = "web"
 
 urlpatterns = [
     path("", views.home, name="home"),
+    path("teile/kern/", views.live_core, name="live_core"),
+    path("teile/laeuft/", views.live_running, name="live_running"),
+    path("schnellaktion/", views.quick_action, name="quick_action"),
+    path("vorschlaege/<int:pk>/annehmen/", views.suggestion_accept, name="suggestion_accept"),
+    path("vorschlaege/<int:pk>/verwerfen/", views.suggestions_dismiss, name="suggestions_dismiss"),
     path("eingang/", views.inbox, name="inbox"),
     path("eingang/<int:pk>/", views.proposal_detail, name="proposal"),
     path("eingang/<int:pk>/freigeben/", views.proposal_approve, name="proposal_approve"),

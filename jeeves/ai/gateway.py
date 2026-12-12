@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import time
 from dataclasses import dataclass
+from datetime import timedelta
 from decimal import Decimal
 
 from django.conf import settings
@@ -41,6 +42,8 @@ __all__ = [
     "complete_structured",
     "embed",
     "month_to_date_eur",
+    "today_eur",
+    "health",
 ]
 
 
@@ -106,6 +109,25 @@ def month_to_date_eur() -> Decimal:
     )
     total = AiCall.objects.filter(created_at__gte=start).aggregate(s=Sum("cost_eur"))["s"]
     return total or Decimal(0)
+
+
+def today_eur() -> Decimal:
+    """Booked costs of today in Europe/Berlin."""
+    today = timezone.localdate()
+    start = timezone.make_aware(
+        timezone.datetime(today.year, today.month, today.day), timezone.get_current_timezone()
+    )
+    total = AiCall.objects.filter(created_at__gte=start).aggregate(s=Sum("cost_eur"))["s"]
+    return total or Decimal(0)
+
+
+def health(hours: int = 24) -> str:
+    """``ok``, ``warn`` (last call in the window failed) or ``idle`` (no call in the window)."""
+    since = timezone.now() - timedelta(hours=hours)
+    last = AiCall.objects.filter(created_at__gte=since).order_by("-created_at").first()
+    if last is None:
+        return "idle"
+    return "ok" if last.status in (AiCall.Status.OK, AiCall.Status.REFUSED) else "warn"
 
 
 def _book(
