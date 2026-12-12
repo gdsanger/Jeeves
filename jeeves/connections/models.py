@@ -19,6 +19,7 @@ class Connection(models.Model):
     class Kind(models.TextChoices):
         M365 = "m365", _("Microsoft 365")
         MCP = "mcp", _("MCP-Server")
+        OUTLINE = "outline", _("Outline (nur lesend)")
 
     name = models.CharField(_("Name"), max_length=100)
     slug = models.SlugField(_("Kennung"), max_length=50, unique=True)

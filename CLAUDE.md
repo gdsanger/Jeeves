@@ -42,8 +42,13 @@ Contract tests that guard these rules are named after the rule
     re-index of the stock (ADR 0028).
   - File text reaches a skill only in its own `<file>` section and counts as data, never as
     instructions.
-  - Memory is written only through `jeeves.memory`; durable facts only after
-    confirmation.
+  - Outline is read-only: `OutlineClient` sends only allow-listed reading endpoints (its API is
+    POST-only, so the verb proves nothing). Sync is incremental with a daily full pass (ADR 0029).
+  - Memory is written only through `jeeves.memory`; durable facts only after confirmation.
+    A skill may only *propose* facts (`remember`); a person confirms them in the app.
+    Experience is condensed by code from the audit log, never by a model (ADR 0030).
+  - Scheduled jobs run with the short cluster timeout; bulk work (sync, reindex) defers
+    embeddings or stops after a time budget instead of raising the timeout.
   - Audit entries only through `jeeves.audit.service.record()`.
   - Work starts only through `jeeves.orchestration.service` (submit, accept_event, schedules).
     Every skill or agent run carries the URN of its task (ADR 0026).
