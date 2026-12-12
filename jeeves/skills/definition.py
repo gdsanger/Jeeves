@@ -1,0 +1,251 @@
+"""Skill definitions on disk: loader and linter (ADR 0009).
+
+The linter is the single check for skills, used by the loader, the management command, CI and
+(later) the MCP tools that write skills. It checks files only; whether a tool argument is a
+target is known from the tool catalogue and enforced when actions are resolved.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import yaml
+from django.conf import settings
+from jsonschema import Draft202012Validator
+from jsonschema.exceptions import SchemaError
+
+NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+CATEGORIES = ("A", "B", "C")
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
+ARG_SOURCES = ("input", "result", "rule")
+YAML_KEYS = {
+    "category",
+    "model",
+    "max_tokens",
+    "cost_limit_eur",
+    "input_schema",
+    "result_schema",
+    "actions",
+}
+REQUIRED_YAML_KEYS = {"category", "model", "input_schema", "result_schema"}
+
+
+class SkillInvalid(Exception):
+    def __init__(self, name: str, problems: list[str]):
+        super().__init__(f"Skill {name!r} is invalid: " + "; ".join(problems))
+        self.problems = problems
+
+
+@dataclass(frozen=True)
+class ArgumentSource:
+    source: str  # "input" | "result" | "rule" | "value"
+    path: str = ""
+    value: object = None
+
+
+@dataclass(frozen=True)
+class ActionSpec:
+    name: str
+    connection: str
+    tool: str
+    arguments: dict[str, ArgumentSource]
+
+
+@dataclass(frozen=True)
+class Skill:
+    name: str
+    description: str
+    instructions: str
+    category: str
+    provider: str
+    model: str
+    effort: str | None
+    max_tokens: int
+    cost_limit_eur: float | None
+    input_schema: dict
+    result_schema: dict
+    actions: tuple[ActionSpec, ...] = field(default_factory=tuple)
+    version: str = ""  # hash over both files
+
+
+def skills_dir() -> Path:
+    return Path(settings.JEEVES_SKILLS_DIR)
+
+
+def _split_frontmatter(text: str) -> tuple[dict | None, str]:
+    if not text.startswith("---"):
+        return None, text
+    parts = text.split("---", 2)
+    if len(parts) < 3:
+        return None, text
+    data = yaml.safe_load(parts[1]) or {}
+    return (data if isinstance(data, dict) else None), parts[2].strip()
+
+
+def _check_schema(label: str, schema, problems: list[str]) -> None:
+    if not isinstance(schema, dict) or schema.get("type") != "object":
+        problems.append(f"{label} must be a JSON schema with type 'object'.")
+        return
+    try:
+        Draft202012Validator.check_schema(schema)
+    except SchemaError as exc:
+        problems.append(f"{label} is not a valid JSON schema: {exc.message}")
+
+
+def _lint_actions(actions, problems: list[str]) -> None:
+    if not isinstance(actions, list):
+        problems.append("actions must be a list.")
+        return
+    names = set()
+    for i, action in enumerate(actions):
+        where = f"actions[{i}]"
+        if not isinstance(action, dict):
+            problems.append(f"{where} must be a mapping.")
+            continue
+        unknown = set(action) - {"name", "connection", "tool", "arguments"}
+        if unknown:
+            problems.append(f"{where} has unknown keys: {sorted(unknown)}.")
+        for key in ("name", "connection", "tool"):
+            if not isinstance(action.get(key), str) or not action.get(key):
+                problems.append(f"{where}.{key} is required.")
+        if action.get("name") in names:
+            problems.append(f"{where}.name {action.get('name')!r} is not unique.")
+        names.add(action.get("name"))
+        arguments = action.get("arguments", {})
+        if not isinstance(arguments, dict):
+            problems.append(f"{where}.arguments must be a mapping.")
+            continue
+        for arg, spec in arguments.items():
+            label = f"{where}.arguments.{arg}"
+            if not isinstance(spec, dict):
+                problems.append(f"{label} must be a mapping.")
+            elif "value" in spec:
+                if set(spec) != {"value"}:
+                    problems.append(f"{label}: 'value' cannot be combined with other keys.")
+            elif spec.get("from") not in ARG_SOURCES:
+                problems.append(f"{label}.from must be one of {ARG_SOURCES} (or use 'value').")
+            elif not isinstance(spec.get("path"), str) or not spec.get("path"):
+                problems.append(f"{label}.path is required.")
+            elif set(spec) - {"from", "path"}:
+                problems.append(f"{label} has unknown keys.")
+
+
+def lint(folder: Path) -> list[str]:
+    """Return a list of problems; empty means the skill is valid."""
+    problems: list[str] = []
+    skill_md, meta_yaml = folder / "SKILL.md", folder / "jeeves.yaml"
+    if not skill_md.is_file():
+        problems.append("SKILL.md is missing.")
+    if not meta_yaml.is_file():
+        problems.append("jeeves.yaml is missing.")
+    if problems:
+        return problems
+
+    try:
+        front, body = _split_frontmatter(skill_md.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        return [f"SKILL.md frontmatter is not valid YAML: {exc}"]
+    if front is None:
+        return ["SKILL.md needs YAML frontmatter between '---' lines."]
+    name = front.get("name")
+    if not isinstance(name, str) or not NAME_RE.match(name) or len(name) > 64:
+        problems.append("name must be lower-case letters, digits and hyphens, max 64 chars.")
+    elif name != folder.name:
+        problems.append(f"name {name!r} must match the folder name {folder.name!r}.")
+    description = front.get("description")
+    if not isinstance(description, str) or not description.strip() or len(description) > 1024:
+        problems.append("description is required (max 1024 chars).")
+    if not body:
+        problems.append("SKILL.md has no instructions.")
+
+    try:
+        meta = yaml.safe_load(meta_yaml.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        return [*problems, f"jeeves.yaml is not valid YAML: {exc}"]
+    if not isinstance(meta, dict):
+        return [*problems, "jeeves.yaml must be a mapping."]
+    missing = REQUIRED_YAML_KEYS - set(meta)
+    if missing:
+        problems.append(f"jeeves.yaml misses keys: {sorted(missing)}.")
+    unknown = set(meta) - YAML_KEYS
+    if unknown:
+        problems.append(f"jeeves.yaml has unknown keys: {sorted(unknown)}.")
+    if "category" in meta and meta["category"] not in CATEGORIES:
+        problems.append(f"category must be one of {CATEGORIES}.")
+    model = meta.get("model")
+    if "model" in meta:
+        if not isinstance(model, dict) or not model.get("provider") or not model.get("model"):
+            problems.append("model needs 'provider' and 'model'.")
+        elif model.get("effort") is not None and model["effort"] not in EFFORTS:
+            problems.append(f"model.effort must be one of {EFFORTS}.")
+    max_tokens = meta.get("max_tokens", 4096)
+    if not isinstance(max_tokens, int) or not 1 <= max_tokens <= 128_000:
+        problems.append("max_tokens must be an integer between 1 and 128000.")
+    limit = meta.get("cost_limit_eur")
+    if limit is not None and (not isinstance(limit, int | float) or limit <= 0):
+        problems.append("cost_limit_eur must be a positive number.")
+    for key in ("input_schema", "result_schema"):
+        if key in meta:
+            _check_schema(key, meta[key], problems)
+    _lint_actions(meta.get("actions", []), problems)
+    return problems
+
+
+def _version(folder: Path) -> str:
+    digest = hashlib.sha256()
+    for file in ("SKILL.md", "jeeves.yaml"):
+        digest.update((folder / file).read_bytes())
+    return digest.hexdigest()[:16]
+
+
+def load(name: str) -> Skill:
+    if not NAME_RE.match(name):
+        raise SkillInvalid(name, ["invalid skill name"])
+    folder = skills_dir() / name
+    if not folder.is_dir():
+        raise SkillInvalid(name, ["skill not found"])
+    problems = lint(folder)
+    if problems:
+        raise SkillInvalid(name, problems)
+    front, body = _split_frontmatter((folder / "SKILL.md").read_text(encoding="utf-8"))
+    meta = yaml.safe_load((folder / "jeeves.yaml").read_text(encoding="utf-8"))
+    actions = tuple(
+        ActionSpec(
+            name=a["name"],
+            connection=a["connection"],
+            tool=a["tool"],
+            arguments={
+                arg: ArgumentSource("value", value=spec["value"])
+                if "value" in spec
+                else ArgumentSource(spec["from"], path=spec["path"])
+                for arg, spec in (a.get("arguments") or {}).items()
+            },
+        )
+        for a in meta.get("actions", [])
+    )
+    model = meta["model"]
+    return Skill(
+        name=name,
+        description=front["description"],
+        instructions=body,
+        category=meta["category"],
+        provider=model["provider"],
+        model=model["model"],
+        effort=model.get("effort"),
+        max_tokens=meta.get("max_tokens", 4096),
+        cost_limit_eur=meta.get("cost_limit_eur"),
+        input_schema=meta["input_schema"],
+        result_schema=meta["result_schema"],
+        actions=actions,
+        version=_version(folder),
+    )
+
+
+def all_skill_folders() -> list[Path]:
+    root = skills_dir()
+    if not root.is_dir():
+        return []
+    return sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith("."))

@@ -1,0 +1,23 @@
+# Skills
+
+One folder per skill (ADR 0009): `SKILL.md` in the open Agent Skills format plus `jeeves.yaml`
+with the Jeeves metadata. Skills are written by AI through the Jeeves MCP server and checked by
+`python manage.py lint_skills`, which runs in CI as well.
+
+```yaml
+# jeeves.yaml
+category: C                 # A autonomous, B compliance, C human in the loop (default for rules)
+model: {provider: anthropic, model: claude-opus-5-5, effort: medium}
+max_tokens: 4096
+cost_limit_eur: 0.50        # optional, per run
+input_schema: {type: object, properties: {...}, required: [...]}
+result_schema: {type: object, properties: {...}, required: [...], additionalProperties: false}
+actions:                    # writes, executed by code after approval, at most once
+  - name: create_issue
+    connection: agira       # Connection slug
+    tool: create_item       # tool in the catalogue
+    arguments:
+      project: {from: input, path: project_id}   # targets: input, rule or value only
+      title: {from: result, path: title}
+      priority: {value: normal}
+```
