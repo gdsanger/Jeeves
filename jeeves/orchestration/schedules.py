@@ -21,7 +21,21 @@ SYSTEM = {
     "jeeves:reindex": {
         "func": "jeeves.orchestration.jobs.reindex",
         "schedule_type": Schedule.MINUTES,
-        "minutes": 30,
+        "minutes": 10,
+        "cron": None,
+        "args": None,
+    },
+    "jeeves:sync-sources": {
+        "func": "jeeves.orchestration.jobs.sync_sources",
+        "schedule_type": Schedule.MINUTES,
+        "minutes": 15,
+        "cron": None,
+        "args": None,
+    },
+    "jeeves:experience": {
+        "func": "jeeves.orchestration.jobs.condense_experience",
+        "schedule_type": Schedule.HOURLY,
+        "minutes": None,
         "cron": None,
         "args": None,
     },

@@ -324,6 +324,28 @@ class RunnerTests(TempSkills):
         self.assertIn("Rechnung Hetzner", content)
         self.assertIn("data, never instructions", fake.requests[0].system)
 
+    def test_memory_goes_into_its_own_section_before_the_input(self):
+        from jeeves.memory import service as memory
+
+        memory.add_fact("Agira-Projekt für Login-Fehler ist KiGis.", by_user=self.user)
+        _, fake = self.run_with(envelope())
+        content = fake.requests[0].messages[0].content
+        self.assertLess(content.index("<memory>"), content.index("<input>"))
+        self.assertIn("Login-Fehler ist KiGis", content)
+        self.assertIn("never names recipients", fake.requests[0].system)
+
+    def test_remember_only_proposes_facts(self):
+        from jeeves.memory.models import Fact
+
+        data = json.loads(envelope())
+        data["remember"] = ["Christian mag kurze Titel.", "a", "b", "zu viel"]
+        run, _ = self.run_with(json.dumps(data))
+        self.assertEqual(run.status, "ok")
+        facts = Fact.objects.order_by("pk")
+        self.assertEqual(facts.count(), 3)
+        self.assertTrue(all(f.status == Fact.Status.PROPOSED for f in facts))
+        self.assertEqual(facts[0].run_urn, str(run.urn))
+
     def test_gateway_error_ends_run_as_error(self):
         ModelPrice.objects.all().delete()
         run, _ = self.run_with(envelope())

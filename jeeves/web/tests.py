@@ -305,3 +305,39 @@ class ContextPageTests(TestCase):
         response = self.client.get("/kontext/", {"q": "Kaution"})
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Mietvertrag")
+
+
+class MemoryPageTests(TestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user("christian", password="pw")
+        self.client.force_login(self.user)
+
+    def test_add_confirm_and_retire(self):
+        from jeeves.memory import service as memory
+        from jeeves.memory.models import Fact
+
+        response = self.client.post(
+            "/gedaechtnis/neu/", {"text": "Steuerberater ist Frau X.", "contexts": "Privat, "}
+        )
+        self.assertRedirects(response, "/gedaechtnis/")
+        fact = Fact.objects.get()
+        self.assertEqual((fact.status, fact.contexts), (Fact.Status.CONFIRMED, ["privat"]))
+        [proposed] = memory.propose_facts(
+            ["Mag kurze Titel."], run_urn="jeeves:run:1", on_behalf_of=self.user
+        )
+        self.assertContains(self.client.get("/gedaechtnis/"), "Mag kurze Titel.")
+        self.client.post(f"/gedaechtnis/{proposed.pk}/confirm/")
+        self.client.post(f"/gedaechtnis/{fact.pk}/retire/")
+        proposed.refresh_from_db()
+        fact.refresh_from_db()
+        self.assertEqual(proposed.status, Fact.Status.CONFIRMED)
+        self.assertEqual(fact.status, Fact.Status.RETIRED)
+
+    def test_unknown_decision_and_foreign_fact_are_404(self):
+        from jeeves.memory import service as memory
+
+        other = get_user_model().objects.create_user("fremd")
+        [fact] = memory.propose_facts(["A"], run_urn="jeeves:run:1", on_behalf_of=other)
+        self.assertEqual(self.client.post(f"/gedaechtnis/{fact.pk}/confirm/").status_code, 404)
+        self.assertEqual(self.client.post(f"/gedaechtnis/{fact.pk}/delete/").status_code, 404)
+        self.assertEqual(self.client.get(f"/gedaechtnis/{fact.pk}/confirm/").status_code, 405)

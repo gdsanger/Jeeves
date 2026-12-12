@@ -178,10 +178,23 @@ def correct(proposal: Proposal, *, by_user, action_index: int, arguments: dict) 
 
 
 def expire_due(now=None) -> int:
+    """Expire open proposals past their date. Each one is audited, so experience can count it."""
     now = now or timezone.now()
-    return Proposal.objects.filter(
-        status__in=Proposal.OPEN, expires_at__isnull=False, expires_at__lte=now
-    ).update(status=Proposal.Status.EXPIRED)
+    with transaction.atomic():
+        due = list(
+            Proposal.objects.select_for_update()
+            .filter(status__in=Proposal.OPEN, expires_at__isnull=False, expires_at__lte=now)
+            .only("pk", "skill", "on_behalf_of_id")
+        )
+        Proposal.objects.filter(pk__in=[p.pk for p in due]).update(status=Proposal.Status.EXPIRED)
+    for proposal in due:
+        audit.record(
+            action="approvals.expired",
+            on_behalf_of=proposal.on_behalf_of,
+            object_urn=proposal.urn,
+            skill=proposal.skill,
+        )
+    return len(due)
 
 
 def execute(proposal: Proposal, *, client_factory=None) -> Proposal:

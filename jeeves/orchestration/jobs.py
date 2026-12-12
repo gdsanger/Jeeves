@@ -12,6 +12,7 @@ from jeeves.approvals import service as approvals
 from jeeves.context import service as context
 from jeeves.core.principal import principal
 from jeeves.core.urn import URN
+from jeeves.memory import service as memory
 from jeeves.skills.models import SkillRun
 from jeeves.skills.runner import run_skill
 from jeeves.storage.models import Upload
@@ -166,3 +167,11 @@ def index_upload(upload_id: int) -> None:
 
 def reindex() -> None:
     context.reindex_pending()
+
+
+def sync_sources() -> None:
+    context.sync_sources()
+
+
+def condense_experience() -> None:
+    memory.condense_experience()

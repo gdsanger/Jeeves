@@ -52,5 +52,5 @@ below it, never above. Checked by `lint-imports`.
 - **K3** Agents and orchestration (ADR 0025-0026), control room with emergency stop, dashboard,
   quick actions and AI-first upload with three suggestions (ADR 0027)
 - **K4** Context: index with hybrid search and file text for skills (ADR 0028); Outline as
-  first source; experience memory
+  first source (ADR 0029); memory with confirmed facts and experience (ADR 0030)
 - **K5** First real flow: central mail intake
