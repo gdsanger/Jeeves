@@ -1,0 +1,47 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{{ proposal.title }} · Jeeves{% endblock %}
+{% block content %}
+<section class="card {% if proposal.status in open_states %}needs{% endif %}">
+  <h2>{% translate "Vorschlag" %} <span class="tag cat-{{ proposal.category }}">{{ proposal.category }}</span></h2>
+  <div class="item">
+    <div class="t" style="font-size:17px">{{ proposal.title }}</div>
+    <div class="s">{{ proposal.summary }}</div>
+    <span class="tag status-{{ proposal.status }}">{{ proposal.get_status_display }}</span>
+    {% for ctx in proposal.contexts %}<span class="tag ctx">{{ ctx }}</span>{% endfor %}
+    <span class="muted small">{{ proposal.skill }} · {{ proposal.run_urn }} · {% translate "läuft ab" %} {{ proposal.expires_at|date:"d.m.Y H:i" }}</span>
+  </div>
+  {% if run %}<details><summary class="muted">{% translate "Ergebnis des Skills" %}</summary><pre>{{ run_result }}</pre></details>{% endif %}
+</section>
+
+<section class="card">
+  <h2>{% translate "Aktionen" %}</h2>
+  {% for action in actions %}
+  <div class="item">
+    <div class="t">{{ action.name }} <span class="muted small">{{ action.connection }}/{{ action.tool }}</span></div>
+    {% if action.target_args %}<div class="s">{% translate "Ziel" %}: {% for t in action.target_args %}<span class="tag ctx">{{ t }}</span>{% endfor %}</div>{% endif %}
+    <pre>{{ action.arguments_json }}</pre>
+    {% if action.execution %}<span class="tag status-{{ action.execution.status }}">{{ action.execution.get_status_display }}</span> <span class="muted small">{{ action.execution.error_type }}</span>{% endif %}
+    {% if proposal.status == "pending" %}
+    <details><summary class="muted small">{% translate "Korrigieren" %}</summary>
+      <form method="post" action="{% url 'web:proposal_correct' proposal.pk %}">{% csrf_token %}
+        <input type="hidden" name="action_index" value="{{ forloop.counter0 }}">
+        <textarea name="arguments">{{ action.arguments_json }}</textarea>
+        <p><button class="btn">{% translate "Korrektur speichern" %}</button></p>
+      </form>
+    </details>
+    {% endif %}
+  </div>
+  {% empty %}<p class="muted">{% translate "Keine Aktionen. Bitte prüfen und erledigen." %}</p>{% endfor %}
+</section>
+
+{% if proposal.status in open_states %}
+<section class="card">
+  <form method="post" class="btns">{% csrf_token %}
+    <input type="hidden" name="fingerprint" value="{{ proposal.fingerprint }}">
+    <input type="text" name="note" placeholder="{% translate 'Notiz (optional)' %}" style="max-width:360px">
+    {% if proposal.status == "pending" %}<button class="btn ok" formaction="{% url 'web:proposal_approve' proposal.pk %}">{% translate "Freigeben" %}</button>{% endif %}
+    <button class="btn no" formaction="{% url 'web:proposal_reject' proposal.pk %}">{% if proposal.status == "unclear" %}{% translate "Erledigt" %}{% else %}{% translate "Ablehnen" %}{% endif %}</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

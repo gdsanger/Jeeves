@@ -27,3 +27,4 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0021](0021-embeddings-via-ollama-on-the-linux-box.md) | Embeddings via Ollama on the Linux box | Accepted |
 | [0022](0022-skill-runs-envelope-and-declared-actions.md) | Skill runs, result envelope and declared actions | Accepted |
 | [0023](0023-rules-engine-and-approvals.md) | Rules engine and approvals | Accepted |
+| [0024](0024-first-app-screens-inbox-studio-upload.md) | First app screens: inbox, studio raw view, upload with instruction | Accepted |

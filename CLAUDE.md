@@ -34,8 +34,9 @@ Contract tests that guard these rules are named after the rule
     (ADR 0018).
   - Microsoft 365 is read-only for now: the Graph client has GET only. The first
     mailbox sync is a baseline, old mail is never processed (ADR 0019).
-  - Uploads only through `jeeves.storage`; binary data never in PostgreSQL;
-    files are delivered through authenticated views, never via storage URLs.
+  - Uploads only through `jeeves.storage.service.store` (content-addressed, ADR
+    0024); binary data never in PostgreSQL; files are delivered through
+    authenticated views with `nosniff`, never via storage URLs.
   - Chunks are queried only through `jeeves.context`.
   - Memory is written only through `jeeves.memory`; durable facts only after
     confirmation.

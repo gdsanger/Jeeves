@@ -1,0 +1,28 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{% translate "Studio" %} · Jeeves{% endblock %}
+{% block content %}
+<p class="muted">{% translate "Rohansicht. Skills entstehen und ändern sich über die KI (Jeeves-MCP), Regeln und Werkzeuge vorerst über die Verwaltung." %} <a href="{% url 'admin:index' %}">{% translate "Verwaltung" %}</a></p>
+<section class="card">
+  <h2>{% translate "Skills" %}<span class="count">{{ skills|length }}</span></h2>
+  {% for skill in skills %}
+  <div class="item">
+    <div class="t">{{ skill.name }} {% if skill.problems %}<span class="tag cat-C">{% translate "ungültig" %}</span>{% endif %}</div>
+    {% for p in skill.problems %}<div class="s status-error">{{ p }}</div>{% endfor %}
+    <details><summary class="muted small">SKILL.md</summary><pre>{{ skill.skill_md }}</pre></details>
+    <details><summary class="muted small">jeeves.yaml</summary><pre>{{ skill.jeeves_yaml }}</pre></details>
+  </div>
+  {% empty %}<p class="muted">{% translate "Noch keine Skills." %}</p>{% endfor %}
+</section>
+<section class="card">
+  <h2>{% translate "Regeln" %}<span class="count">{{ rules|length }}</span></h2>
+  <table><tr><th>{% translate "Name" %}</th><th>{% translate "Skill" %}</th><th>{% translate "Bedingungen" %}</th><th>{% translate "Wirkung" %}</th></tr>
+  {% for rule in rules %}<tr class="{% if not rule.enabled %}muted{% endif %}"><td>{{ rule.priority }} · {{ rule.name }}</td><td>{{ rule.skill }}</td><td><code>{{ rule.conditions }}</code></td><td><code>{{ rule.effect }}</code></td></tr>
+  {% empty %}<tr><td colspan="4" class="muted">{% translate "Keine Regeln." %}</td></tr>{% endfor %}</table>
+</section>
+<section class="card">
+  <h2>{% translate "Werkzeuge" %}<span class="count">{{ unclassified }}</span></h2>
+  <table><tr><th>{% translate "Werkzeug" %}</th><th>{% translate "Einstufung" %}</th><th>{% translate "Ziel-Argumente" %}</th></tr>
+  {% for tool in tools %}<tr><td>{{ tool.connection.slug }}/{{ tool.name }}{% if tool.removed_at %} <span class="tag">{% translate "entfernt" %}</span>{% endif %}</td><td class="{% if tool.classification == 'unclassified' %}status-pending{% endif %}">{{ tool.get_classification_display }}</td><td>{{ tool.target_args|join:", " }}</td></tr>
+  {% empty %}<tr><td colspan="3" class="muted">{% translate "Keine Werkzeuge." %}</td></tr>{% endfor %}</table>
+</section>
+{% endblock %}

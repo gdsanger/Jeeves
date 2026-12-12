@@ -1,0 +1,14 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{% translate "Anmelden" %} · Jeeves{% endblock %}
+{% block content %}
+<div class="card login">
+  <h2>{% translate "Anmelden" %}</h2>
+  {% if form.errors %}<div class="msg error">{% translate "Benutzername oder Passwort stimmt nicht." %}</div>{% endif %}
+  <form method="post">{% csrf_token %}
+    <label for="id_username">{% translate "Benutzername" %}</label>{{ form.username }}
+    <label for="id_password">{% translate "Passwort" %}</label>{{ form.password }}
+    <input type="hidden" name="next" value="{{ next }}">
+    <p><button class="btn primary">{% translate "Anmelden" %}</button></p>
+  </form>
+</div>
+{% endblock %}

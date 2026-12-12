@@ -1,0 +1,51 @@
+/* Jeeves app: dark, brass accents (see the approved dashboard draft). */
+:root{
+  --ink:#0f1218;--panel:#171b24;--panel2:#1d2230;--line:#2a3142;
+  --text:#e8e4da;--muted:#9a9688;--brass:#c9a25a;--brass2:#e6c784;
+  --teal:#5fb3a8;--coral:#e07a5f;--green:#7fb77e;--amber:#e0b25f;--red:#d0605a;--r:16px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:radial-gradient(1200px 700px at 50% 30%,#1a2030 0%,var(--ink) 60%);color:var(--text);
+  font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif;min-height:100vh}
+a{color:var(--brass2)}
+.serif{font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif}
+header{display:flex;align-items:center;gap:18px;padding:14px 28px;border-bottom:1px solid var(--line);
+  background:linear-gradient(180deg,rgba(201,162,90,.06),transparent);flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none}
+.brand h1{margin:0;font-size:22px;letter-spacing:.06em;color:var(--brass2);font-weight:600}
+nav{display:flex;gap:4px}
+nav a{color:var(--muted);text-decoration:none;padding:6px 12px;border-radius:9px}
+nav a:hover,nav a.on{color:var(--text);background:var(--panel)}
+.spacer{flex:1}
+main{max-width:1200px;margin:0 auto;padding:22px 28px 60px;display:flex;flex-direction:column;gap:20px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:20px;align-items:start}
+.card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:var(--r);padding:16px 18px}
+.card h2{margin:0 0 12px;font-size:13px;text-transform:uppercase;letter-spacing:.14em;color:var(--brass);font-weight:600;display:flex;gap:8px;align-items:center}
+.card h2 .count{margin-left:auto;background:rgba(224,122,95,.18);color:var(--coral);border-radius:999px;padding:1px 9px;font-size:12px;letter-spacing:0}
+.needs{border-color:rgba(224,122,95,.45)}
+.item{padding:11px 0;border-top:1px solid var(--line)}.item:first-of-type{border-top:0;padding-top:2px}
+.item .t{font-weight:500}.item .s{color:var(--muted);font-size:12.5px;margin:2px 0 6px}
+.item a.t{color:var(--text);text-decoration:none}.item a.t:hover{color:var(--brass2)}
+.tag{font-size:11px;padding:1px 7px;border-radius:6px;border:1px solid var(--line);color:var(--muted);margin-right:4px;display:inline-block}
+.tag.ctx{border-color:rgba(201,162,90,.4);color:var(--brass2)}
+.tag.cat-C{border-color:rgba(224,122,95,.5);color:var(--coral)}.tag.cat-B{border-color:rgba(224,178,95,.5);color:var(--amber)}.tag.cat-A{border-color:rgba(127,183,126,.5);color:var(--green)}
+.btns{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.btn{border:1px solid var(--line);background:var(--panel);color:var(--text);padding:7px 13px;border-radius:9px;cursor:pointer;font-size:13px;text-decoration:none;display:inline-block}
+.btn:hover{border-color:var(--brass)}
+.btn.ok{border-color:rgba(127,183,126,.55);color:#bfe0be}.btn.no{color:var(--muted)}
+.btn.primary{background:var(--brass);color:#1a1408;border:0;font-weight:700}
+.muted{color:var(--muted)}.small{font-size:12px}
+.msg{padding:9px 14px;border-radius:10px;border:1px solid var(--brass);background:var(--panel2)}
+.msg.error{border-color:var(--red);color:#f1b3ae}
+pre,textarea,code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}
+pre{background:var(--ink);border:1px solid var(--line);border-radius:10px;padding:12px;overflow:auto;white-space:pre-wrap;margin:6px 0}
+input[type=text],input[type=password],textarea,select{width:100%;background:var(--ink);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:9px 11px;font:inherit}
+textarea{min-height:90px}
+input[type=file]{color:var(--muted)}
+label{display:block;color:var(--muted);font-size:12.5px;margin:10px 0 4px}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:7px 8px;border-top:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:500;font-size:12px;text-transform:uppercase;letter-spacing:.08em;border-top:0}
+.status-pending,.status-unclear{color:var(--coral)}.status-executed,.status-ok{color:var(--green)}.status-failed,.status-error{color:var(--red)}
+.login{max-width:380px;margin:12vh auto}
+@media (max-width:700px){header{padding:12px 16px}main{padding:16px}}

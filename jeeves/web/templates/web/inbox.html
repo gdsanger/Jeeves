@@ -1,0 +1,14 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{% translate "Eingang" %} · Jeeves{% endblock %}
+{% block content %}
+<section class="card {% if open_proposals %}needs{% endif %}">
+  <h2>{% translate "Offen" %}<span class="count">{{ open_proposals|length }}</span></h2>
+  {% for proposal in open_proposals %}{% include "web/_proposal_item.html" with proposal=proposal only %}
+  {% empty %}<p class="muted">{% translate "Nichts offen." %}</p>{% endfor %}
+</section>
+<section class="card">
+  <h2>{% translate "Zuletzt entschieden" %}</h2>
+  {% for proposal in recent %}{% include "web/_proposal_item.html" with proposal=proposal only %}
+  {% empty %}<p class="muted">{% translate "Noch nichts." %}</p>{% endfor %}
+</section>
+{% endblock %}
