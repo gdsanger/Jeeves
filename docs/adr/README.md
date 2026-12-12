@@ -24,3 +24,4 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0018](0018-tool-catalogue-blocked-until-classified.md) | Tool catalogue, blocked until classified, daily write limit | Accepted |
 | [0019](0019-microsoft-365-read-only-delta-from-now.md) | Microsoft 365 read-only, delta sync "from now on" | Accepted |
 | [0020](0020-django-6.md) | Django 6.1 | Accepted |
+| [0021](0021-embeddings-via-ollama-on-the-linux-box.md) | Embeddings via Ollama on the Linux box | Accepted |
