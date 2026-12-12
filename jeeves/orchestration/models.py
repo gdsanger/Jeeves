@@ -1,0 +1,116 @@
+"""Events, tasks and the autonomy switch (ADR 0026)."""
+
+from __future__ import annotations
+
+from django.conf import settings
+from django.db import models
+from django.utils.translation import gettext_lazy as _
+
+from jeeves.core.urn import URN
+
+
+class Event(models.Model):
+    """Something happened. ``(source, external_id)`` makes accepting it idempotent."""
+
+    source = models.CharField(_("Quelle"), max_length=64)
+    external_id = models.CharField(max_length=200)
+    type = models.CharField(_("Typ"), max_length=100, db_index=True)
+    occurred_at = models.DateTimeField(_("Zeitpunkt"))
+    object_urn = models.CharField(_("Objekt"), max_length=200, blank=True)
+    payload = models.JSONField(default=dict, blank=True)
+    received_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("Ereignis")
+        verbose_name_plural = _("Ereignisse")
+        ordering = ["-received_at"]
+        constraints = [models.UniqueConstraint(fields=["source", "external_id"], name="event_once")]
+
+    def __str__(self) -> str:
+        return f"{self.source}/{self.type} {self.external_id}"
+
+    @property
+    def urn(self) -> URN:
+        return URN("jeeves", "event", str(self.pk))
+
+
+class Task(models.Model):
+    """Something Jeeves is to do. Every skill or agent run has a task as its origin."""
+
+    class Kind(models.TextChoices):
+        SKILL = "skill", _("Skill")
+        AGENT = "agent", _("Agent")
+
+    class Origin(models.TextChoices):
+        USER = "user", _("Christian")
+        EVENT = "event", _("Ereignis")
+        SCHEDULE = "schedule", _("Zeitplan")
+
+    class Status(models.TextChoices):
+        QUEUED = "queued", _("Wartet")
+        RUNNING = "running", _("Läuft")
+        HELD = "held", _("Angehalten")
+        DONE = "done", _("Erledigt")
+        FAILED = "failed", _("Fehlgeschlagen")
+        CANCELLED = "cancelled", _("Abgebrochen")
+
+    OPEN = (Status.QUEUED, Status.RUNNING, Status.HELD)
+
+    kind = models.CharField(_("Art"), max_length=10, choices=Kind.choices)
+    name = models.CharField(_("Skill/Agent"), max_length=64)
+    inputs = models.JSONField(_("Eingaben"), default=dict)
+    origin = models.CharField(_("Ursprung"), max_length=10, choices=Origin.choices)
+    origin_urn = models.CharField(_("Auslöser"), max_length=200, blank=True)
+    contexts = models.JSONField(_("Kontexte"), default=list, blank=True)
+    status = models.CharField(_("Status"), max_length=10, choices=Status.choices)
+    result_status = models.CharField(_("Ergebnis"), max_length=10, blank=True)
+    error_type = models.CharField(max_length=100, blank=True)
+    run_urn = models.CharField(_("Lauf"), max_length=200, blank=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = _("Auftrag")
+        verbose_name_plural = _("Aufträge")
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["status", "updated_at"])]
+
+    def __str__(self) -> str:
+        return f"{self.kind}:{self.name} #{self.pk} {self.status}"
+
+    @property
+    def urn(self) -> URN:
+        return URN("jeeves", "task", str(self.pk))
+
+    @property
+    def autonomous(self) -> bool:
+        return self.origin != self.Origin.USER
+
+
+class Autonomy(models.Model):
+    """Emergency stop. While paused, tasks not started by the user are held and category A
+    proposals stay pending instead of being approved by rule."""
+
+    paused = models.BooleanField(_("Angehalten"), default=False)
+    changed_at = models.DateTimeField(null=True, blank=True)
+    changed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+
+    class Meta:
+        verbose_name = _("Autonomie")
+        verbose_name_plural = _("Autonomie")
+
+    def __str__(self) -> str:
+        return "paused" if self.paused else "running"
+
+    @classmethod
+    def current(cls) -> Autonomy:
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj

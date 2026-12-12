@@ -95,7 +95,20 @@ def _path(source: dict, path: str):
     return value
 
 
-def resolve_action(spec: ActionSpec, *, inputs: dict, result: dict, targets: dict) -> dict:
+def resolve_action(
+    spec: ActionSpec,
+    *,
+    inputs: dict,
+    result: dict,
+    targets: dict,
+    trusted_inputs: dict | None = None,
+) -> dict:
+    """Resolve one declared action.
+
+    ``trusted_inputs`` is set when the inputs were chosen by a model (an agent calling a skill).
+    Target arguments sourced from ``input`` are then read from the trusted inputs (the task's
+    own inputs) only, so a model can never choose a target (ADR 0025).
+    """
     tool = Tool.objects.filter(connection__slug=spec.connection, name=spec.tool).first()
     if tool is None:
         raise ActionResolutionError(
@@ -112,7 +125,16 @@ def resolve_action(spec: ActionSpec, *, inputs: dict, result: dict, targets: dic
         if source.source == "value":
             arguments[arg] = source.value
         elif source.source == "input":
-            arguments[arg] = _path(inputs, source.path)
+            if arg in target_args and trusted_inputs is not None:
+                try:
+                    arguments[arg] = _path(trusted_inputs, source.path)
+                except ActionResolutionError as exc:
+                    raise ActionResolutionError(
+                        f"Target argument {arg!r} is not among the task's own inputs.",
+                        reason="target_from_model_output",
+                    ) from exc
+            else:
+                arguments[arg] = _path(inputs, source.path)
         elif source.source == "result":
             arguments[arg] = _path(result, source.path)
         elif source.source == "rule":
@@ -159,10 +181,21 @@ def run_skill(
     inputs: dict,
     *,
     on_behalf_of,
+    task_urn: str,
     contexts=(),
     source_urn: str = "",
+    trusted_inputs: dict | None = None,
+    auto_approve: bool = True,
 ) -> SkillRun:
+    """Run a skill. Only ``jeeves.orchestration`` and ``jeeves.agents`` call this.
+
+    ``task_urn`` is mandatory: every run has a task as its origin. ``auto_approve=False``
+    (emergency stop) leaves category A proposals pending instead of approving them by rule.
+    """
+    if not task_urn:
+        raise ValueError("Every run needs the task it belongs to.")
     run = SkillRun.objects.create(
+        task_urn=str(task_urn),
         skill=name,
         status=SkillRun.Status.RUNNING,
         inputs=inputs,
@@ -221,7 +254,13 @@ def run_skill(
 
     try:
         actions = [
-            resolve_action(spec, inputs=inputs, result=envelope["result"], targets=decision.targets)
+            resolve_action(
+                spec,
+                inputs=inputs,
+                result=envelope["result"],
+                targets=decision.targets,
+                trusted_inputs=trusted_inputs,
+            )
             for spec in skill.actions
         ]
     except ActionResolutionError as exc:
@@ -252,7 +291,7 @@ def run_skill(
         contexts=decision.contexts,
     )
     run = _finish(run, proposal_urn=str(proposal.urn), **fields)
-    if decision.category == "A":
+    if decision.category == "A" and auto_approve:
         approvals.approve_by_rule(proposal)
     return run
 

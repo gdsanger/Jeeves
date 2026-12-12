@@ -1,0 +1,57 @@
+"""django-q schedules: system jobs plus agents with ``triggers.schedule`` (ADR 0026).
+
+No cron jobs on the host (ADR 0002); ``manage.py sync_schedules`` runs on deploy.
+"""
+
+from __future__ import annotations
+
+from django_q.models import Schedule
+
+from jeeves.agents.definition import valid_agents
+
+PREFIX = "jeeves:"
+SYSTEM = {
+    "jeeves:recover": {
+        "func": "jeeves.orchestration.jobs.recover",
+        "schedule_type": Schedule.MINUTES,
+        "minutes": 5,
+        "cron": None,
+        "args": None,
+    },
+    "jeeves:expire-proposals": {
+        "func": "jeeves.orchestration.jobs.expire_proposals",
+        "schedule_type": Schedule.HOURLY,
+        "minutes": None,
+        "cron": None,
+        "args": None,
+    },
+}
+
+
+def wanted() -> dict[str, dict]:
+    schedules = dict(SYSTEM)
+    for agent in valid_agents():
+        if agent.schedule:
+            schedules[f"{PREFIX}agent:{agent.name}"] = {
+                "func": "jeeves.orchestration.jobs.fire_schedule",
+                "schedule_type": Schedule.CRON,
+                "minutes": None,
+                "cron": agent.schedule,
+                "args": repr(agent.name),
+            }
+    return schedules
+
+
+def sync() -> tuple[int, int, int]:
+    created = updated = 0
+    target = wanted()
+    for name, fields in target.items():
+        _, was_created = Schedule.objects.update_or_create(
+            name=name, defaults={**fields, "repeats": -1}
+        )
+        created += was_created
+        updated += not was_created
+    removed, _ = (
+        Schedule.objects.filter(name__startswith=PREFIX).exclude(name__in=list(target)).delete()
+    )
+    return created, updated, removed

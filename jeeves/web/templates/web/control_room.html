@@ -1,0 +1,34 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{% translate "Leitstand" %} · Jeeves{% endblock %}
+{% block content %}
+<section class="card {% if autonomy.paused %}needs{% endif %}">
+  <h2>{% translate "Autonomie" %}</h2>
+  <div class="btns">
+    {% if autonomy.paused %}
+      <span class="status-error">{% translate "Not-Aus aktiv: autonome Aufträge warten, Kategorie A wird nicht automatisch freigegeben." %}</span>
+      <form method="post" action="{% url 'web:autonomy_toggle' %}">{% csrf_token %}<input type="hidden" name="paused" value="0"><button class="btn ok">{% translate "Wieder freigeben" %}</button></form>
+    {% else %}
+      <span class="status-ok">{% translate "Jeeves arbeitet selbstständig nach den Regeln." %}</span>
+      <form method="post" action="{% url 'web:autonomy_toggle' %}">{% csrf_token %}<input type="hidden" name="paused" value="1"><button class="btn primary">{% translate "Not-Aus" %}</button></form>
+    {% endif %}
+  </div>
+  {% if autonomy.changed_at %}<p class="muted small">{% blocktranslate with when=autonomy.changed_at|date:"d.m.Y H:i" %}Zuletzt geändert am {{ when }}.{% endblocktranslate %}</p>{% endif %}
+</section>
+<section class="card">
+  <h2>{% translate "Aufträge" %}<span class="count">{{ open_count }}</span></h2>
+  <table>
+    <tr><th>#</th><th>{% translate "Was" %}</th><th>{% translate "Ursprung" %}</th><th>{% translate "Status" %}</th><th>{% translate "Schritte" %}</th><th>{% translate "Zeit" %}</th><th></th></tr>
+    {% for row in rows %}{% with task=row.task run=row.agent_run %}
+    <tr>
+      <td>{{ task.pk }}</td>
+      <td>{{ task.get_kind_display }} <strong>{{ task.name }}</strong></td>
+      <td>{{ task.get_origin_display }}</td>
+      <td class="status-{{ task.result_status|default:task.status }}">{{ task.get_status_display }}{% if task.error_type %} · <span class="small">{{ task.error_type }}</span>{% endif %}</td>
+      <td>{% if run %}{{ run.steps|length }}{% if run.has_written %} <span class="tag cat-B">{% translate "hat geschrieben" %}</span>{% endif %}{% else %}–{% endif %}</td>
+      <td class="small">{{ task.created_at|date:"d.m. H:i" }}</td>
+      <td>{% if task.status in "queued running held" %}<form method="post" action="{% url 'web:task_cancel' task.pk %}">{% csrf_token %}<button class="btn no">{% translate "Abbrechen" %}</button></form>{% endif %}</td>
+    </tr>
+    {% endwith %}{% empty %}<tr><td colspan="7" class="muted">{% translate "Noch keine Aufträge." %}</td></tr>{% endfor %}
+  </table>
+</section>
+{% endblock %}

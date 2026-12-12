@@ -41,6 +41,8 @@ Contract tests that guard these rules are named after the rule
   - Memory is written only through `jeeves.memory`; durable facts only after
     confirmation.
   - Audit entries only through `jeeves.audit.service.record()`.
+  - Work starts only through `jeeves.orchestration.service` (submit, accept_event, schedules).
+    Every skill or agent run carries the URN of its task (ADR 0026).
 - `api`, `mcp_server` and `web` contain no business logic; they call services.
 
 ## Agents judge, code applies
@@ -56,7 +58,11 @@ Contract tests that guard these rules are named after the rule
   Memory influences proposals and tone, never approvals or targets.
 - Approving happens only in the app, never via MCP or chat. An approval holds a
   fingerprint of the proposal; if the target changed, it is stale and does nothing.
-- An agent that has already written is never restarted automatically.
+- An agent that has already written is never restarted automatically. Agents never write;
+  they choose skills. Inputs chosen by an agent's model never set targets: target arguments
+  come from the task's own inputs (ADR 0025).
+- Emergency stop: while paused, autonomous tasks are held and category A is not approved by
+  rule. Only the app switches it.
 - Rules: most restrictive matching category wins; a run that is not `ok` is
   always C; a rule is validated against its schema before it is stored (ADR 0023).
 - Every executed action has exactly one `ActionExecution` row (unique per
@@ -81,6 +87,7 @@ Contract tests that guard these rules are named after the rule
 ## Background jobs
 
 - django-q2 only, no cron jobs.
+- One model call per job; agents run one step per job (ADR 0025).
 - LLM jobs pass their own timeout via `async_task(..., timeout=...)`, never
   globally, and never above `LLM_TASK_TIMEOUT_MAX`.
 - Nesting: HTTP timeout × attempts < task timeout < `Q_CLUSTER["retry"]`, else a
@@ -91,7 +98,8 @@ Contract tests that guard these rules are named after the rule
 
 ## Skills
 
-- Format: folder with `SKILL.md` (Agent Skills) plus `jeeves.yaml`. Skills are
+- Format: folder with `SKILL.md` (Agent Skills) plus `jeeves.yaml`. Agents: folder with
+  `AGENT.md` plus `agent.yaml`, checked by `manage.py lint_agents` (ADR 0025). Skills are
   built by AI through the Jeeves MCP server and validated by one linter
   everywhere (`jeeves.skills.definition.lint`, `manage.py lint_skills`, CI).
   No dedicated skill editor UI. Run contract: ADR 0022.
@@ -102,7 +110,7 @@ Contract tests that guard these rules are named after the rule
 - PostgreSQL with pgvector only; SQLite is not a substitute.
 - Before every commit: `ruff format .`, `ruff check .`, `lint-imports`,
   `python manage.py makemigrations --check --dry-run`, `python manage.py lint_skills`,
-  `python manage.py test`.
+  `python manage.py lint_agents`, `python manage.py test`.
 - Every change comes with tests. Contract tests for these rules are never removed.
 
 ## Maintenance rule

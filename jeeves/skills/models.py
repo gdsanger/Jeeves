@@ -30,6 +30,7 @@ class SkillRun(models.Model):
     rule_ids = models.JSONField(default=list, blank=True)
     proposal_urn = models.CharField(max_length=200, blank=True)
     source_urn = models.CharField(_("Auslöser"), max_length=200, blank=True)
+    task_urn = models.CharField(_("Auftrag"), max_length=200, db_index=True)
     cost_eur = models.DecimalField(max_digits=12, decimal_places=6, default=0)
     on_behalf_of = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"

@@ -203,6 +203,7 @@ class RunnerTests(TempSkills):
                 "triage",
                 inputs or {"text": "Login geht nicht", "project_id": "agira-7"},
                 on_behalf_of=self.user,
+                task_urn=kw.pop("task_urn", "jeeves:task:1"),
                 **kw,
             )
         return run, fake
@@ -278,33 +279,38 @@ class RunnerTests(TempSkills):
         self.run_with(envelope())
         self.assertEqual(Proposal.objects.get().actions[0]["arguments"]["project"], "agira-25")
 
+    def test_run_records_its_task(self):
+        run, _ = self.run_with(envelope(), task_urn="jeeves:task:42")
+        self.assertEqual(run.task_urn, "jeeves:task:42")
+
+    def test_run_without_task_is_refused(self):
+        with self.assertRaises(ValueError):
+            self.run_with(envelope(), task_urn="")
+
+    def test_model_chosen_inputs_cannot_set_targets(self):
+        # An agent passes inputs chosen by a model; targets come from the task's own inputs.
+        run, _ = self.run_with(
+            envelope(),
+            inputs={"text": "x", "project_id": "agira-666"},
+            trusted_inputs={"project_id": "agira-7"},
+        )
+        self.assertEqual(Proposal.objects.get().actions[0]["arguments"]["project"], "agira-7")
+        Proposal.objects.all().delete()
+        run, _ = self.run_with(
+            envelope(), inputs={"text": "x", "project_id": "agira-666"}, trusted_inputs={}
+        )
+        self.assertEqual((run.status, run.error_type), ("error", "target_from_model_output"))
+
+    def test_emergency_stop_keeps_category_a_pending(self):
+        Rule.objects.create(name="alles A", effect={"category": "A"})
+        run, _ = self.run_with(envelope(), auto_approve=False)
+        self.assertEqual(run.category, "A")
+        self.assertEqual(Proposal.objects.get().status, Proposal.Status.PENDING)
+        self.assertFalse(ActionExecution.objects.exists())
+
     def test_gateway_error_ends_run_as_error(self):
         ModelPrice.objects.all().delete()
         run, _ = self.run_with(envelope())
         self.assertEqual((run.status, run.error_type), ("error", "no_price"))
         self.assertFalse(Proposal.objects.exists())
         self.assertEqual(SkillRun.objects.get().finished_at is not None, True)
-
-
-class RunSkillTaskTimeoutTests(TestCase):
-    """A job that times out leaves a terminal state (CLAUDE.md, background jobs)."""
-
-    def test_timeout_marks_running_run_as_error(self):
-        from unittest import mock
-
-        from django_q.exceptions import TimeoutException
-
-        from jeeves.skills import tasks
-
-        user = get_user_model().objects.create_user("christian")
-
-        def hang(name, inputs, *, on_behalf_of, source_urn):
-            SkillRun.objects.create(
-                skill=name, status="running", source_urn=source_urn, on_behalf_of=on_behalf_of
-            )
-            raise TimeoutException("timeout")
-
-        with mock.patch.object(tasks, "run_skill", hang), self.assertRaises(TimeoutException):
-            tasks.run_skill_task("triage", {}, user.pk, "jeeves:upload:1")
-        run = SkillRun.objects.get()
-        self.assertEqual((run.status, run.error_type), ("error", "timeout"))

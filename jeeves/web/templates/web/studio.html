@@ -14,6 +14,17 @@
   {% empty %}<p class="muted">{% translate "Noch keine Skills." %}</p>{% endfor %}
 </section>
 <section class="card">
+  <h2>{% translate "Agenten" %}<span class="count">{{ agents|length }}</span></h2>
+  {% for agent in agents %}
+  <div class="item">
+    <div class="t">{{ agent.name }} {% if agent.problems %}<span class="tag cat-C">{% translate "ungültig" %}</span>{% endif %}</div>
+    {% for p in agent.problems %}<div class="s status-error">{{ p }}</div>{% endfor %}
+    <details><summary class="muted small">AGENT.md</summary><pre>{{ agent.agent_md }}</pre></details>
+    <details><summary class="muted small">agent.yaml</summary><pre>{{ agent.agent_yaml }}</pre></details>
+  </div>
+  {% empty %}<p class="muted">{% translate "Noch keine Agenten." %}</p>{% endfor %}
+</section>
+<section class="card">
   <h2>{% translate "Regeln" %}<span class="count">{{ rules|length }}</span></h2>
   <table><tr><th>{% translate "Name" %}</th><th>{% translate "Skill" %}</th><th>{% translate "Bedingungen" %}</th><th>{% translate "Wirkung" %}</th></tr>
   {% for rule in rules %}<tr class="{% if not rule.enabled %}muted{% endif %}"><td>{{ rule.priority }} · {{ rule.name }}</td><td>{{ rule.skill }}</td><td><code>{{ rule.conditions }}</code></td><td><code>{{ rule.effect }}</code></td></tr>
