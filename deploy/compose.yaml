@@ -1,0 +1,99 @@
+# Production stack on the always-on Linux box (ADR 0031). Started by deploy/deploy.sh:
+#   docker compose -f deploy/compose.yaml --env-file /etc/jeeves/jeeves.env up -d
+# The env file feeds both the ${...} substitution below and the containers (env_file).
+# Secrets live only in that file on the box, never in the repository.
+name: jeeves
+
+x-app: &app
+  image: jeeves-app:${JEEVES_REVISION:-latest}
+  build:
+    context: ..
+    args:
+      JEEVES_REVISION: ${JEEVES_REVISION:-unknown}
+  env_file: ${JEEVES_ENV_FILE:-/etc/jeeves/jeeves.env}
+  environment:
+    DATABASE_URL: postgres://${POSTGRES_USER:-jeeves}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD missing}@db:5432/${POSTGRES_DB:-jeeves}
+    JEEVES_EMBEDDINGS_BASE_URL: ${JEEVES_EMBEDDINGS_BASE_URL:-http://ollama:11434/v1}
+    JEEVES_BEHIND_TLS_PROXY: ${JEEVES_BEHIND_TLS_PROXY:-true}
+  restart: unless-stopped
+  # Uploads when no S3 bucket is configured (development fallback); with S3 it stays empty.
+  volumes:
+    - media:/app/media
+  logging:
+    driver: local
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-jeeves}
+      POSTGRES_USER: ${POSTGRES_USER:-jeeves}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD missing}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-jeeves} -d ${POSTGRES_DB:-jeeves}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # BGE-M3 embeddings only (ADR 0021). Not published; reachable inside the stack as ollama:11434.
+  ollama:
+    image: ollama/ollama:${OLLAMA_VERSION:-latest}
+    restart: unless-stopped
+    volumes:
+      - ollama:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  # One-shot per deployment: migrations and django-q schedules before web and worker start.
+  migrate:
+    <<: *app
+    restart: "no"
+    command: >
+      sh -c "python manage.py migrate --noinput &&
+             python manage.py sync_schedules &&
+             python manage.py check --deploy"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    <<: *app
+    ports:
+      # Loopback only: the reverse proxy on the box terminates TLS (see deploy/Caddyfile.example).
+      - "${JEEVES_WEB_BIND:-127.0.0.1:8010}:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request as r; r.urlopen(r.Request('http://localhost:8000/anmelden/', headers={'X-Forwarded-Proto': 'https'}), timeout=4)"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  worker:
+    <<: *app
+    command: ["python", "manage.py", "qcluster"]
+    # django-q finishes or hands back running jobs on SIGTERM; interrupted tasks are
+    # recovered by the orchestrator (ADR 0026), agents that already wrote are not restarted.
+    stop_grace_period: 90s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      ollama:
+        condition: service_started
+
+volumes:
+  pgdata:
+  ollama:
+  media:

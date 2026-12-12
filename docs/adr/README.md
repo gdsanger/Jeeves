@@ -34,3 +34,4 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0028](0028-context-index-hybrid-search-and-file-text.md) | Context index, hybrid search and file text for skills | Accepted |
 | [0029](0029-outline-as-first-context-source.md) | Outline as the first context source | Accepted |
 | [0030](0030-memory-confirmed-facts-and-experience.md) | Memory: confirmed facts and experience from the audit log | Accepted |
+| [0031](0031-docker-on-the-linux-box-deployed-after-merge.md) | Docker on the Linux box, deployed after every merge to main | Accepted |

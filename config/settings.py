@@ -51,6 +51,8 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    # Serves collected static files in the container (no separate file server, ADR 0031).
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.locale.LocaleMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -109,6 +111,14 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
+# The container image collects static files at build time and serves them with WhiteNoise
+# (hashed names, long cache headers). Development and tests keep the plain backend, which
+# needs no manifest.
+STATICFILES_BACKEND = env(
+    "JEEVES_STATICFILES_BACKEND",
+    default="django.contrib.staticfiles.storage.StaticFilesStorage",
+)
+
 # Object storage: shared S3 of KiGis with a dedicated bucket/prefix (ADR 0014).
 # Binary data never goes into PostgreSQL.
 JEEVES_S3_BUCKET = env("JEEVES_S3_BUCKET", default="")
@@ -126,7 +136,7 @@ if JEEVES_S3_BUCKET:
                 "file_overwrite": False,
             },
         },
-        "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+        "staticfiles": {"BACKEND": STATICFILES_BACKEND},
     }
 else:
     STORAGES = {
@@ -134,7 +144,7 @@ else:
             "BACKEND": "django.core.files.storage.FileSystemStorage",
             "OPTIONS": {"location": BASE_DIR / "media"},
         },
-        "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+        "staticfiles": {"BACKEND": STATICFILES_BACKEND},
     }
 
 # Background jobs: django-q2, no cron jobs (ADR 0002).
@@ -197,6 +207,13 @@ JEEVES_TASK_MAX_ATTEMPTS = 2
 # Uploads larger than this are refused.
 JEEVES_UPLOAD_MAX_BYTES = 25 * 1024 * 1024
 DATA_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
+
+# Behind a reverse proxy that terminates TLS (Caddy, nginx) on the Linux box (ADR 0031).
+CSRF_TRUSTED_ORIGINS = env.list("DJANGO_CSRF_TRUSTED_ORIGINS", default=[])
+if env.bool("JEEVES_BEHIND_TLS_PROXY", default=False):
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
 
 LOGIN_URL = "login"
 LOGIN_REDIRECT_URL = "web:home"
