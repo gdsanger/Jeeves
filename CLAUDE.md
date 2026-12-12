@@ -1,0 +1,97 @@
+# CLAUDE.md
+
+Jeeves is the personal assistant core ("Layer 2") and its app. This file lists
+the **invariants** no ticket should renegotiate, and only those. Why a rule
+exists is stated here; how it is implemented lives in docstrings. Decisions and
+their background: [`docs/adr/`](docs/adr/README.md). Building blocks and layers:
+[`docs/architecture.md`](docs/architecture.md).
+
+Contract tests that guard these rules are named after the rule
+(`jeeves/core/test_contracts.py`, `jeeves/audit/tests.py`). They are never removed.
+
+## Language
+
+- Code, identifiers, commits, PR texts and repository docs: English.
+- UI: German. Every user-facing string is marked for gettext (`gettext_lazy`,
+  `{% translate %}`). Only `de` is shipped.
+
+## Layers and single entry points
+
+- Dependency direction is enforced by import-linter (`pyproject.toml`):
+  `web | api | mcp_server` → `orchestration` → `agents` → `skills` →
+  `rules | approvals | context | memory` → `ai | connections | storage` →
+  `audit` → `core`. Nothing imports upwards.
+- Every building block has **one** entry point; its package docstring states the
+  invariant. In short:
+  - Model calls only through `jeeves.ai` (except the agent runner for Agent SDK /
+    Claude Code).
+  - External services only through a `Connection` in `jeeves.connections`;
+    new or changed tools are blocked until classified.
+  - Uploads only through `jeeves.storage`; binary data never in PostgreSQL;
+    files are delivered through authenticated views, never via storage URLs.
+  - Chunks are queried only through `jeeves.context`.
+  - Memory is written only through `jeeves.memory`; durable facts only after
+    confirmation.
+  - Audit entries only through `jeeves.audit.service.record()`.
+- `api`, `mcp_server` and `web` contain no business logic; they call services.
+
+## Agents judge, code applies
+
+- A skill never writes. It returns a result envelope
+  (`status: ok | unclear | error`, `result`, `confidence`, `reasoning`).
+  A parser never raises; anything it cannot read becomes `unclear` and goes to
+  a human.
+- Writes are **declared actions** executed by code, at most once, with a status
+  per action. Targets (recipient, object id, project) come from inputs, rules or
+  fixed values, **never from model output**.
+- Approval category and targets are decided by `jeeves.rules`, never by a prompt.
+  Memory influences proposals and tone, never approvals or targets.
+- Approving happens only in the app, never via MCP or chat. An approval holds a
+  fingerprint of the proposal; if the target changed, it is stale and does nothing.
+- An agent that has already written is never restarted automatically.
+
+## Audit log
+
+- Append-only. Model, queryset and a database trigger refuse UPDATE, DELETE and
+  TRUNCATE. Consequence for tests: use `TestCase`, not `TransactionTestCase`
+  (its flush truncates tables and is refused by the trigger).
+- Every entry records the principal; autonomous runs are
+  "Jeeves im Auftrag von <user>".
+- Entries hold metadata only: no mail bodies, prompts or results. The same
+  applies to logs.
+
+## Identifiers and time
+
+- Entities are addressed as URN `<system>:<type>:<id>` (`jeeves.core.urn`).
+- Store in UTC; business logic and display in Europe/Berlin
+  (`timezone.localdate()`), due-date logic in one place.
+
+## Background jobs
+
+- django-q2 only, no cron jobs.
+- LLM jobs pass their own timeout via `async_task(..., timeout=...)`, never
+  globally, and never above `LLM_TASK_TIMEOUT_MAX`.
+- Nesting: HTTP timeout × attempts < task timeout < `Q_CLUSTER["retry"]`, else a
+  task is re-queued while still running (double execution, double cost).
+- A job that times out sets a terminal error state on the existing status field.
+- django-q raises `TimeoutException`, a `SystemExit` subclass that escapes
+  `except Exception`.
+
+## Skills
+
+- Format: folder with `SKILL.md` (Agent Skills) plus `jeeves.yaml`. Skills are
+  built by AI through the Jeeves MCP server and validated by one linter
+  everywhere. No dedicated skill editor UI.
+- Provider and model are chosen in the skill. No LiteLLM for now.
+
+## Tests and tooling
+
+- PostgreSQL with pgvector only; SQLite is not a substitute.
+- Before every commit: `ruff format .`, `ruff check .`, `lint-imports`,
+  `python manage.py makemigrations --check --dry-run`, `python manage.py test`.
+- Every change comes with tests. Contract tests for these rules are never removed.
+
+## Maintenance rule
+
+Whoever makes or changes a decision of this class updates this file (and adds an
+ADR) **in the same PR**.

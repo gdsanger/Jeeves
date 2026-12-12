@@ -1,0 +1,10 @@
+django<6,>=5.2
+psycopg[binary]>=3.2
+pgvector>=0.3
+django-q2>=1.7
+django-storages[s3]>=1.14
+django-environ>=0.11
+
+[dev]
+ruff>=0.6
+import-linter>=2.1

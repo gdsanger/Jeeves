@@ -1,0 +1,46 @@
+[project]
+name = "jeeves"
+version = "0.1.0"
+description = "Personal assistant core (Layer 2) and app"
+requires-python = ">=3.12"
+dependencies = [
+    "django>=5.2,<6",
+    "psycopg[binary]>=3.2",
+    "pgvector>=0.3",
+    "django-q2>=1.7",
+    "django-storages[s3]>=1.14",
+    "django-environ>=0.11",
+]
+
+[project.optional-dependencies]
+dev = ["ruff>=0.6", "import-linter>=2.1"]
+
+[tool.setuptools]
+packages = []
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["**/migrations/*.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "DJ"]
+
+# Dependency direction between building blocks (see docs/architecture.md).
+# Higher layers may import lower layers, never the other way round.
+[tool.importlinter]
+root_package = "jeeves"
+
+[[tool.importlinter.contracts]]
+name = "Building blocks follow the layer order"
+type = "layers"
+layers = [
+    "jeeves.web | jeeves.api | jeeves.mcp_server",
+    "jeeves.orchestration",
+    "jeeves.agents",
+    "jeeves.skills",
+    "jeeves.rules | jeeves.approvals | jeeves.context | jeeves.memory",
+    "jeeves.ai | jeeves.connections | jeeves.storage",
+    "jeeves.audit",
+    "jeeves.core",
+]

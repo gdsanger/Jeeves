@@ -1,0 +1,7 @@
+README.md
+pyproject.toml
+jeeves.egg-info/PKG-INFO
+jeeves.egg-info/SOURCES.txt
+jeeves.egg-info/dependency_links.txt
+jeeves.egg-info/requires.txt
+jeeves.egg-info/top_level.txt
