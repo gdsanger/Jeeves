@@ -133,6 +133,10 @@ class SeededPricesTests(TestCase):
         )
         self.assertIn("claude-opus-5-5", models)
 
+    def test_self_hosted_bge_m3_is_free(self):
+        price = ModelPrice.objects.get(provider="embeddings", model="bge-m3")
+        self.assertEqual(price.cost(input_tokens=1_000_000), 0)
+
 
 class AnthropicAdapterTests(TestCase):
     def request(self, **kw):
