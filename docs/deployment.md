@@ -1,7 +1,7 @@
 # Deployment on the Linux box
 
 Jeeves runs as a Docker Compose stack on the always-on Linux box and is updated
-automatically after every merge to `main` (ADR 0029). Flow:
+automatically after every merge to `main` (ADR 0031). Flow:
 
 1. A PR is merged into `main`; the `CI` workflow runs (tests plus image build).
 2. On green CI, the `Deploy` workflow connects to the box over SSH. The key may only run

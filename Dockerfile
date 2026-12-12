@@ -1,5 +1,5 @@
 # Jeeves application image: web (Gunicorn + Uvicorn workers, ASGI) and django-q2 worker.
-# Built on the Linux box by deploy/deploy.sh; see docs/deployment.md and ADR 0029.
+# Built on the Linux box by deploy/deploy.sh; see docs/deployment.md and ADR 0031.
 FROM python:3.13-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \

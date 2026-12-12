@@ -194,6 +194,118 @@ class IndexTests(TestCase):
         self.assertEqual(service.text_for("jeeves:note:404"), "")
 
 
+class FakeOutline:
+    base_url = "https://out.example"
+
+    def __init__(self, docs, error=None):
+        self.docs = docs
+        self.error = error
+        self.listed = 0
+
+    def documents(self, *, collection_id=""):
+        if self.error:
+            raise self.error
+        for doc in sorted(self.docs, key=lambda d: d["updatedAt"], reverse=True):
+            if collection_id and doc["collectionId"] != collection_id:
+                continue
+            self.listed += 1
+            yield doc
+
+    def document_text(self, document_id):
+        return "nachgeladen"
+
+
+def doc(i, updated, text="Text", collection="c1"):
+    return {
+        "id": f"d{i}",
+        "title": f"Dok {i}",
+        "text": text,
+        "url": f"/doc/d{i}",
+        "collectionId": collection,
+        "updatedAt": updated,
+    }
+
+
+class OutlineSyncTests(TestCase):
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+
+        from jeeves.connections.models import Connection
+
+        get_user_model().objects.create_user("christian")
+        self.conn = Connection.objects.create(
+            name="Outline",
+            slug="outline",
+            kind="outline",
+            config={"url": "https://out.example", "contexts": ["perculasoft"]},
+        )
+
+    def sync(self, docs, **kw):
+        from jeeves.context import outline
+
+        client = kw.pop("client", None) or FakeOutline(docs)
+        return outline.sync(self.conn, client=client, **kw), client
+
+    def test_first_sync_indexes_everything_for_keywords_and_defers_embeddings(self):
+        state, _ = self.sync([doc(1, "2026-12-01T10:00:00Z"), doc(2, "2026-12-02T10:00:00Z")])
+        source = Source.objects.get(urn="outline:document:d1")
+        self.assertEqual(source.status, Source.Status.KEYWORDS_ONLY)
+        self.assertEqual(source.error_type, "embedding_pending")
+        self.assertEqual(source.contexts, ["perculasoft"])
+        self.assertEqual(source.metadata["url"], "https://out.example/doc/d1")
+        self.assertEqual(state.documents, 2)
+        self.assertEqual(state.cursor.isoformat(), "2026-12-02T10:00:00+00:00")
+        self.assertFalse(AiCall.objects.exists())
+        self.assertEqual([h.source_urn for h in service.search("Text")][:1] != [], True)
+
+    def test_incremental_sync_stops_at_the_cursor(self):
+        docs = [doc(1, "2026-12-01T10:00:00Z"), doc(2, "2026-12-02T10:00:00Z")]
+        self.sync(docs)
+        docs.append(doc(3, "2026-12-03T10:00:00Z", text="Neu"))
+        state, client = self.sync(docs)
+        self.assertEqual(client.listed, 2)  # d3, then d2 hits the cursor
+        self.assertTrue(Source.objects.filter(urn="outline:document:d3").exists())
+        self.assertEqual(state.cursor.isoformat(), "2026-12-03T10:00:00+00:00")
+
+    def test_full_sync_removes_documents_that_are_gone(self):
+        self.sync([doc(1, "2026-12-01T10:00:00Z"), doc(2, "2026-12-02T10:00:00Z")])
+        Source.objects.create(urn="jeeves:note:9", kind="note", title="fremd")
+        state, _ = self.sync([doc(2, "2026-12-02T10:00:00Z")], full=True)
+        self.assertFalse(Source.objects.filter(urn="outline:document:d1").exists())
+        self.assertTrue(Source.objects.filter(urn="jeeves:note:9").exists())
+        self.assertEqual(state.documents, 1)
+
+    def test_configured_collections_limit_the_sync(self):
+        self.conn.config = {**self.conn.config, "collections": ["c2"]}
+        self.conn.save()
+        self.sync([doc(1, "2026-12-01T10:00:00Z"), doc(2, "2026-12-02T10:00:00Z", collection="c2")])
+        self.assertEqual(
+            list(Source.objects.values_list("urn", flat=True)), ["outline:document:d2"]
+        )
+
+    def test_missing_text_is_fetched(self):
+        d = doc(1, "2026-12-01T10:00:00Z")
+        d["text"] = None
+        self.sync([d])
+        self.assertIn("nachgeladen", service.text_for("outline:document:d1"))
+
+    def test_error_is_recorded_and_nothing_is_removed(self):
+        from jeeves.audit.models import AuditEntry
+        from jeeves.connections.outline import OutlineError
+
+        self.sync([doc(1, "2026-12-01T10:00:00Z")])
+        broken = FakeOutline([], error=OutlineError("down", reason="unreachable"))
+        state, _ = self.sync([], client=broken, full=True)
+        self.assertEqual(state.error_type, "unreachable")
+        self.assertTrue(Source.objects.filter(urn="outline:document:d1").exists())
+        entry = AuditEntry.objects.filter(action="context.outline_synced").first()
+        self.assertEqual(entry.outcome, AuditEntry.Outcome.FAILED)
+
+    def test_reindex_respects_its_time_budget(self):
+        self.sync([doc(1, "2026-12-01T10:00:00Z")])
+        self.assertEqual(service.reindex_pending(budget_seconds=0), 0)
+
+
 class ChunksOnlyThroughContextContract(SimpleTestCase):
     """No code outside ``jeeves.context`` touches ``Chunk`` (CLAUDE.md, single entry points)."""
 

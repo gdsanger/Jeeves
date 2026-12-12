@@ -51,7 +51,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
-    # Serves collected static files in the container (no separate file server, ADR 0029).
+    # Serves collected static files in the container (no separate file server, ADR 0031).
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.locale.LocaleMiddleware",
@@ -180,6 +180,11 @@ JEEVES_EMBEDDINGS_API_KEY = env("JEEVES_EMBEDDINGS_API_KEY", default="")
 JEEVES_EMBEDDINGS_MODEL = env("JEEVES_EMBEDDINGS_MODEL", default="bge-m3")
 # Most characters of a source's text handed to a skill (ADR 0028).
 JEEVES_CONTEXT_TEXT_MAX_CHARS = 60_000
+JEEVES_OUTLINE_FULL_SYNC_HOURS = 24
+# Scheduled jobs run with the short cluster timeout; reindexing stops well before it.
+JEEVES_REINDEX_BUDGET_SECONDS = 60
+JEEVES_EXPERIENCE_WINDOW_DAYS = 90
+JEEVES_MEMORY_MAX_FACTS_IN_PROMPT = 30
 JEEVES_AI_MONTHLY_BUDGET_EUR = env.str("JEEVES_AI_MONTHLY_BUDGET_EUR", default="50")
 # Provider prices in USD are converted with this rate. Maintained by hand.
 JEEVES_USD_EUR_RATE = env.str("JEEVES_USD_EUR_RATE", default="0.86")
@@ -203,7 +208,7 @@ JEEVES_TASK_MAX_ATTEMPTS = 2
 JEEVES_UPLOAD_MAX_BYTES = 25 * 1024 * 1024
 DATA_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
 
-# Behind a reverse proxy that terminates TLS (Caddy, nginx) on the Linux box (ADR 0029).
+# Behind a reverse proxy that terminates TLS (Caddy, nginx) on the Linux box (ADR 0031).
 CSRF_TRUSTED_ORIGINS = env.list("DJANGO_CSRF_TRUSTED_ORIGINS", default=[])
 if env.bool("JEEVES_BEHIND_TLS_PROXY", default=False):
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")

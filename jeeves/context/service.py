@@ -9,6 +9,7 @@ full-text search (German) by reciprocal rank fusion.
 from __future__ import annotations
 
 import hashlib
+import time
 from dataclasses import dataclass
 
 from django.conf import settings
@@ -68,8 +69,12 @@ def index_text(
     text: str,
     contexts=(),
     metadata: dict | None = None,
+    embed: bool = True,
 ) -> Source:
-    """Index (or re-index) one source. Unchanged text with the current model is skipped."""
+    """Index (or re-index) one source. Unchanged text with the current model is skipped.
+
+    ``embed=False`` stores the chunks for keyword search only and leaves the embeddings to
+    ``reindex_pending``; bulk sources use it so a sync job stays short."""
     URN.parse(str(urn))
     text = (text or "").strip()
     content_hash = hashlib.sha256(text.encode()).hexdigest()
@@ -81,13 +86,18 @@ def index_text(
         and source.status == Source.Status.INDEXED
         and source.embedding_model == model
     ):
-        if title != source.title or list(contexts) != source.contexts:
+        if (title[:300], list(contexts), metadata or {}) != (
+            source.title,
+            source.contexts,
+            source.metadata,
+        ):
             source.title, source.contexts = title[:300], list(contexts)
-            source.save(update_fields=["title", "contexts", "updated_at"])
+            source.metadata = metadata or {}
+            source.save(update_fields=["title", "contexts", "metadata", "updated_at"])
         return source
 
     pieces = chunk_text(text) if text else []
-    vectors = _embed(pieces) if pieces else []
+    vectors = (_embed(pieces) if embed else None) if pieces else []
     with transaction.atomic():
         source, _ = Source.objects.update_or_create(
             urn=str(urn),
@@ -104,7 +114,11 @@ def index_text(
                     if vectors is not None
                     else Source.Status.KEYWORDS_ONLY
                 ),
-                "error_type": "" if vectors is not None else "embedding_failed",
+                "error_type": ""
+                if vectors is not None
+                else "embedding_failed"
+                if embed
+                else "embedding_pending",
                 "embedding_model": model if pieces and vectors is not None else "",
                 "indexed_at": timezone.now(),
             },
@@ -245,14 +259,21 @@ def _contexts_filter(contexts: list[str]) -> Q:
     return condition
 
 
-def reindex_pending(limit: int = 50) -> int:
-    """Embed sources stored without embeddings or with an older model. Returns the count."""
+def reindex_pending(limit: int = 50, budget_seconds: float | None = None) -> int:
+    """Embed sources stored without embeddings or with an older model. Returns the count.
+
+    Stops after ``limit`` sources or once the time budget is spent, so the scheduled job stays
+    well inside the cluster timeout; the next run continues."""
     model = settings.JEEVES_EMBEDDINGS_MODEL
+    budget = settings.JEEVES_REINDEX_BUDGET_SECONDS if budget_seconds is None else budget_seconds
+    deadline = time.monotonic() + budget
     pending = Source.objects.filter(status=Source.Status.KEYWORDS_ONLY) | Source.objects.filter(
         status=Source.Status.INDEXED
     ).exclude(embedding_model=model)
     done = 0
-    for source in pending.distinct()[:limit]:
+    for source in pending.distinct().order_by("updated_at")[:limit]:
+        if time.monotonic() >= deadline:
+            break
         chunks = list(source.chunks.order_by("index"))
         vectors = _embed([c.text for c in chunks])
         if vectors is None:
@@ -269,3 +290,16 @@ def reindex_pending(limit: int = 50) -> int:
             source.save(update_fields=["status", "error_type", "embedding_model", "updated_at"])
         done += 1
     return done
+
+
+def sync_sources(*, full: bool = False) -> int:
+    """Sync every enabled source connection (today: Outline). Returns the number synced."""
+    from jeeves.connections.models import Connection
+
+    from . import outline
+
+    count = 0
+    for connection in Connection.objects.filter(enabled=True, kind=Connection.Kind.OUTLINE):
+        outline.sync(connection, full=full)
+        count += 1
+    return count

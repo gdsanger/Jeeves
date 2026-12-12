@@ -20,7 +20,9 @@ from jeeves.approvals import service as approvals
 from jeeves.approvals.models import Proposal
 from jeeves.connections.models import Tool
 from jeeves.context import service as context
-from jeeves.context.models import Source
+from jeeves.context.models import Source, SyncState
+from jeeves.memory import service as memory
+from jeeves.memory.models import Experience, Fact
 from jeeves.orchestration import dashboard
 from jeeves.orchestration import service as orchestration
 from jeeves.orchestration.models import Autonomy, Suggestion, Task
@@ -416,5 +418,52 @@ def context_search(request):
             "query": query,
             "hits": hits,
             "sources": Source.objects.all()[:30],
+            "syncs": SyncState.objects.select_related("connection"),
         },
     )
+
+
+@login_required
+def memory_page(request):
+    return render(
+        request,
+        "web/memory.html",
+        {
+            "nav": "memory",
+            "proposed": Fact.objects.filter(status=Fact.Status.PROPOSED),
+            "confirmed": Fact.objects.filter(status=Fact.Status.CONFIRMED).order_by("-decided_at"),
+            "experiences": Experience.objects.all(),
+        },
+    )
+
+
+def _labels(raw: str) -> list[str]:
+    return sorted({part.strip().lower() for part in raw.split(",") if part.strip()})[:10]
+
+
+@login_required
+@require_POST
+def fact_add(request):
+    try:
+        memory.add_fact(
+            request.POST.get("text", ""),
+            by_user=request.user,
+            contexts=_labels(request.POST.get("contexts", "")),
+        )
+        messages.success(request, _("Fakt gespeichert."))
+    except memory.MemoryError:
+        messages.error(request, _("Bitte einen Fakt eintragen."))
+    return redirect("web:memory")
+
+
+@login_required
+@require_POST
+def fact_decide(request, pk: int, decision: str):
+    if decision not in ("confirm", "reject", "retire"):
+        raise Http404
+    fact = get_object_or_404(Fact, pk=pk, on_behalf_of=request.user)
+    try:
+        memory.decide(fact, decision, by_user=request.user)
+    except memory.MemoryError:
+        messages.error(request, _("Dieser Fakt wurde bereits entschieden."))
+    return redirect("web:memory")

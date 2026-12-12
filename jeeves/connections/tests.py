@@ -285,3 +285,68 @@ class M365ReadOnlyContract(TestCase):
     def test_graph_client_has_no_write_methods(self):
         for name in ("post", "put", "patch", "delete", "send"):
             self.assertFalse(hasattr(m365.GraphClient, name), name)
+
+
+@override_settings(JEEVES_ENCRYPTION_KEYS=[KEY])
+class OutlineClientTests(TestCase):
+    def conn(self, url="https://out.example"):
+        from jeeves.connections.models import Connection
+
+        c = Connection(name="Outline", slug="outline", kind="outline", config={"url": url})
+        c.set_secret("tok")
+        return c
+
+    def make(self, handler, url="https://out.example"):
+        import httpx
+
+        from jeeves.connections.outline import OutlineClient
+
+        return OutlineClient(
+            self.conn(url), http=httpx.Client(transport=httpx.MockTransport(handler))
+        )
+
+    def test_only_reading_endpoints_are_sent(self):
+        from jeeves.connections.outline import OutlineError
+
+        sent = []
+        client = self.make(lambda r: sent.append(r) or httpx.Response(200, json={}))
+        for endpoint in ("documents.update", "documents.delete", "documents.create"):
+            with self.assertRaises(OutlineError) as ctx:
+                client.post(endpoint, {})
+            self.assertEqual(ctx.exception.reason, "not_read_only")
+        self.assertEqual(sent, [])
+
+    def test_https_is_required(self):
+        from jeeves.connections.outline import OutlineError
+
+        with self.assertRaises(OutlineError):
+            self.make(lambda r: None, url="http://out.example")
+
+    def test_documents_are_paged_with_bearer_token(self):
+        import json
+
+        import httpx
+
+        from jeeves.connections import outline
+
+        seen = []
+
+        def handler(request):
+            body = json.loads(request.content)
+            seen.append((request.url.path, request.headers["Authorization"], body["offset"]))
+            size = outline.PAGE_SIZE if body["offset"] == 0 else 1
+            return httpx.Response(200, json={"data": [{"id": str(i)} for i in range(size)]})
+
+        docs = list(self.make(handler).documents())
+        self.assertEqual(len(docs), outline.PAGE_SIZE + 1)
+        self.assertEqual(seen[0][:2], ("/api/documents.list", "Bearer tok"))
+        self.assertEqual([s[2] for s in seen], [0, outline.PAGE_SIZE])
+
+    def test_http_errors_become_outline_errors(self):
+        import httpx
+
+        from jeeves.connections.outline import OutlineError
+
+        with self.assertRaises(OutlineError) as ctx:
+            self.make(lambda r: httpx.Response(401)).post("auth.info")
+        self.assertEqual((ctx.exception.status, ctx.exception.reason), (401, "http_error"))

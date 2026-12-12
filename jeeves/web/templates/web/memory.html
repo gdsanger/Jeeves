@@ -1,0 +1,37 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{% translate "Gedächtnis" %} · Jeeves{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>{% translate "Zu bestätigen" %}<span class="count">{{ proposed|length }}</span></h2>
+  <p class="muted small">{% translate "Vorschläge aus Läufen. Erst nach deiner Bestätigung nutzt Jeeves sie." %}</p>
+  {% for fact in proposed %}
+  <div class="item">
+    <div class="t">{{ fact.text }}{% for c in fact.contexts %} <span class="tag">{{ c }}</span>{% endfor %}</div>
+    <div class="s muted small">{{ fact.created_at|date:"d.m. H:i" }} · {{ fact.run_urn }}</div>
+    <div class="btns">
+      <form method="post" action="{% url 'web:fact_decide' fact.pk 'confirm' %}">{% csrf_token %}<button class="btn primary">{% translate "Bestätigen" %}</button></form>
+      <form method="post" action="{% url 'web:fact_decide' fact.pk 'reject' %}">{% csrf_token %}<button class="btn">{% translate "Verwerfen" %}</button></form>
+    </div>
+  </div>
+  {% empty %}<p class="muted">{% translate "Nichts offen." %}</p>{% endfor %}
+</section>
+<section class="card">
+  <h2>{% translate "Was Jeeves weiß" %}<span class="count">{{ confirmed|length }}</span></h2>
+  <form method="post" action="{% url 'web:fact_add' %}" class="btns">{% csrf_token %}
+    <input type="text" name="text" maxlength="300" placeholder="{% translate 'Neuer Fakt, z. B. „Rechnungen der Perculasoft gehen an KiGis.“' %}" style="flex:3">
+    <input type="text" name="contexts" placeholder="{% translate 'Kontexte, mit Komma' %}" style="flex:1">
+    <button class="btn primary">{% translate "Merken" %}</button>
+  </form>
+  <table><tr><th>{% translate "Fakt" %}</th><th>{% translate "Kontexte" %}</th><th>{% translate "Seit" %}</th><th></th></tr>
+  {% for fact in confirmed %}<tr><td>{{ fact.text }}</td><td>{% for c in fact.contexts %}<span class="tag">{{ c }}</span> {% empty %}<span class="muted small">{% translate "alle" %}</span>{% endfor %}</td><td class="small">{{ fact.decided_at|date:"d.m.Y" }}</td>
+  <td><form method="post" action="{% url 'web:fact_decide' fact.pk 'retire' %}">{% csrf_token %}<button class="btn small">{% translate "Nicht mehr gültig" %}</button></form></td></tr>
+  {% empty %}<tr><td colspan="4" class="muted">{% translate "Noch keine Fakten." %}</td></tr>{% endfor %}</table>
+</section>
+<section class="card">
+  <h2>{% translate "Erfahrung" %}</h2>
+  <p class="muted small">{% translate "Aus dem Protokoll verdichtet, ohne KI. Stündlich neu." %}</p>
+  <table><tr><th>{% translate "Skill" %}</th><th>{% translate "Zusammenfassung" %}</th><th>{% translate "Stand" %}</th></tr>
+  {% for e in experiences %}<tr><td>{{ e.skill }}</td><td>{{ e.summary }}</td><td class="small">{{ e.updated_at|date:"d.m. H:i" }}</td></tr>
+  {% empty %}<tr><td colspan="3" class="muted">{% translate "Noch keine Erfahrung gesammelt." %}</td></tr>{% endfor %}</table>
+</section>
+{% endblock %}

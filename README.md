@@ -32,4 +32,4 @@ Background worker: `python manage.py qcluster`.
 ## Deployment
 
 Docker Compose on the Linux box, deployed automatically after every merge to `main`:
-see [docs/deployment.md](docs/deployment.md) and ADR 0029.
+see [docs/deployment.md](docs/deployment.md) and ADR 0031.

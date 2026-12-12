@@ -13,6 +13,13 @@
     {% empty %}<p class="muted">{% translate "Nichts gefunden." %}</p>{% endfor %}
   {% endif %}
 </section>
+{% if syncs %}
+<section class="card">
+  <h2>{% translate "Abgleich" %}</h2>
+  <table><tr><th>{% translate "Verbindung" %}</th><th>{% translate "Dokumente" %}</th><th>{% translate "Letzter Abgleich" %}</th><th>{% translate "Vollabgleich" %}</th></tr>
+  {% for sync in syncs %}<tr><td>{{ sync.connection.name }}</td><td>{{ sync.documents }}</td><td class="{% if sync.error_type %}status-error{% else %}status-ok{% endif %}">{{ sync.last_sync_at|date:"d.m. H:i"|default:"–" }}{% if sync.error_type %} · <span class="small">{{ sync.error_type }}</span>{% endif %}</td><td class="small">{{ sync.last_full_at|date:"d.m. H:i"|default:"–" }}</td></tr>{% endfor %}</table>
+</section>
+{% endif %}
 <section class="card">
   <h2>{% translate "Quellen" %}<span class="count">{{ sources|length }}</span></h2>
   <table><tr><th>{% translate "Titel" %}</th><th>{% translate "Art" %}</th><th>{% translate "Status" %}</th><th>{% translate "Indiziert" %}</th></tr>

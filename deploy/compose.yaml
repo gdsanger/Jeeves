@@ -1,4 +1,4 @@
-# Production stack on the always-on Linux box (ADR 0029). Started by deploy/deploy.sh:
+# Production stack on the always-on Linux box (ADR 0031). Started by deploy/deploy.sh:
 #   docker compose -f deploy/compose.yaml --env-file /etc/jeeves/jeeves.env up -d
 # The env file feeds both the ${...} substitution below and the containers (env_file).
 # Secrets live only in that file on the box, never in the repository.

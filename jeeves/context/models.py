@@ -65,3 +65,23 @@ class Chunk(models.Model):
 
     def __str__(self) -> str:
         return f"{self.source_id}#{self.index}"
+
+
+class SyncState(models.Model):
+    """Where the incremental sync of one source connection stands (ADR 0029)."""
+
+    connection = models.OneToOneField(
+        "jeeves_connections.Connection", on_delete=models.CASCADE, related_name="sync_state"
+    )
+    cursor = models.DateTimeField(_("Stand bis"), null=True, blank=True)
+    last_sync_at = models.DateTimeField(_("Letzter Abgleich"), null=True, blank=True)
+    last_full_at = models.DateTimeField(_("Letzter Vollabgleich"), null=True, blank=True)
+    documents = models.PositiveIntegerField(_("Dokumente"), default=0)
+    error_type = models.CharField(_("Fehler"), max_length=100, blank=True)
+
+    class Meta:
+        verbose_name = _("Abgleich")
+        verbose_name_plural = _("Abgleiche")
+
+    def __str__(self) -> str:
+        return str(self.connection)
