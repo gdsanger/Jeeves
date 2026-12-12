@@ -35,3 +35,14 @@ jobs:
       - run: python manage.py lint_skills
       - run: python manage.py lint_agents
       - run: python manage.py test
+
+  image:
+    # The box builds the same Dockerfile on every deployment; break it here, not there.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --build-arg JEEVES_REVISION=${{ github.sha }} -t jeeves-app:ci .
+      - name: Compose file is valid
+        run: |
+          printf 'POSTGRES_PASSWORD=ci\n' > /tmp/ci.env
+          JEEVES_ENV_FILE=/tmp/ci.env docker compose -f deploy/compose.yaml --env-file /tmp/ci.env config --quiet

@@ -32,3 +32,4 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0026](0026-orchestrator-tasks-events-schedules-emergency-stop.md) | Orchestrator: tasks, events, schedules, emergency stop, recovery | Accepted |
 | [0027](0027-dashboard-quick-actions-and-upload-suggestions.md) | Dashboard, quick actions and upload suggestions | Accepted |
 | [0028](0028-context-index-hybrid-search-and-file-text.md) | Context index, hybrid search and file text for skills | Accepted |
+| [0029](0029-docker-on-the-linux-box-deployed-after-merge.md) | Docker on the Linux box, deployed after every merge to main | Accepted |

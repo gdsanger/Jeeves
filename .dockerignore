@@ -1,0 +1,13 @@
+.git
+.github
+.venv
+**/__pycache__
+*.pyc
+.env
+.env.*
+media/
+staticfiles/
+.ruff_cache/
+.import_linter_cache/
+*.egg-info/
+deploy/*.env

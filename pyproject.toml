@@ -18,10 +18,12 @@ dependencies = [
     "jsonschema>=4.23",
     "croniter>=2",
     "pypdf>=5",
+    "whitenoise>=6.8",
 ]
 
 [project.optional-dependencies]
 dev = ["ruff>=0.6", "import-linter>=2.1"]
+prod = ["gunicorn>=23", "uvicorn-worker>=0.3"]
 
 [tool.setuptools]
 packages = []

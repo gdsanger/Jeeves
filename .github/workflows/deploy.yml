@@ -1,0 +1,111 @@
+name: Deploy
+
+# Deploys to the Linux box over SSH after a green CI run on main (i.e. after a merge).
+# Can be started by hand (Actions → Deploy → Run workflow), e.g. to roll back to a tag or commit.
+# Setup on the box and the required secrets: docs/deployment.md.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch, tag or commit SHA (default: main)"
+        required: false
+        default: main
+
+# Never two deployments at once; a waiting one is replaced by a newer one.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    # Only after a successful CI run of a push to main, not for pull request runs.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    # Building the image on the box takes a few minutes on the first run.
+    timeout-minutes: 30
+    steps:
+      - name: Determine target revision
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          TESTED: ${{ github.event.workflow_run.head_sha }}
+          INPUT: ${{ inputs.ref }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            REF="${INPUT:-main}"
+          else
+            # Deploy the tested commit, not just "main": an untested merge may already follow it.
+            # If main has moved on, the CI run of the newer commit takes over the deployment.
+            CURRENT=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+            if [ "$CURRENT" != "$TESTED" ]; then
+              echo "main is now at $CURRENT, tested was $TESTED: skipped."
+              echo "ref=" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            REF="$TESTED"
+          fi
+          if ! [[ "$REF" =~ ^[A-Za-z0-9._/-]{1,100}$ ]]; then
+            echo "::error::Invalid ref: $REF"; exit 1
+          fi
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+          echo "Deploying $REF"
+
+      - name: Set up SSH
+        if: steps.target.outputs.ref != ''
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          if [ -z "$SSH_KEY" ] || [ -z "$KNOWN_HOSTS" ]; then
+            echo "::error::Secrets DEPLOY_SSH_KEY and DEPLOY_KNOWN_HOSTS are missing (docs/deployment.md)."
+            exit 1
+          fi
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Deploy on the box
+        if: steps.target.outputs.ref != ''
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          PORT: ${{ secrets.DEPLOY_PORT }}
+          REF: ${{ steps.target.outputs.ref }}
+        run: |
+          # authorized_keys on the box forces jeeves-deploy-ssh (command=...);
+          # only the ref is passed, the script rejects anything else.
+          ssh -i ~/.ssh/deploy_key -p "${PORT:-22}" \
+            -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=20 \
+            -o ServerAliveInterval=30 \
+            "$DEPLOY_USER@$HOST" "$REF"
+
+      - name: Check reachability
+        if: steps.target.outputs.ref != '' && vars.DEPLOY_URL != ''
+        env:
+          URL: ${{ vars.DEPLOY_URL }}
+        run: |
+          for i in 1 2 3 4 5 6; do
+            CODE=$(curl -sS -o /dev/null -w '%{http_code}' "$URL" || echo 000)
+            echo "Attempt $i: HTTP $CODE"
+            if [ "$CODE" -ge 200 ] && [ "$CODE" -lt 400 ]; then exit 0; fi
+            sleep 5
+          done
+          echo "::error::$URL does not answer correctly."
+          exit 1
+
+      - name: Clean up
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
