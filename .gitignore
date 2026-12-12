@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+db.sqlite3
+media/
+staticfiles/
+.ruff_cache/
+.import_linter_cache/
+*.mo
+*.egg-info/

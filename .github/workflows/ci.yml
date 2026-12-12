@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: jeeves
+          POSTGRES_PASSWORD: jeeves
+          POSTGRES_DB: jeeves
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U jeeves"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://jeeves:jeeves@localhost:5432/jeeves
+      DJANGO_SECRET_KEY: ci-only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -e ".[dev]"
+      - run: ruff format --check .
+      - run: ruff check .
+      - run: lint-imports
+      - run: python manage.py makemigrations --check --dry-run
+      - run: python manage.py test
