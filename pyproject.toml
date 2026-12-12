@@ -17,6 +17,7 @@ dependencies = [
     "pyyaml>=6",
     "jsonschema>=4.23",
     "croniter>=2",
+    "pypdf>=5",
 ]
 
 [project.optional-dependencies]

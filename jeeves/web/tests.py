@@ -282,3 +282,26 @@ class WebTests(TestCase):
             reverse("web:quick_action"), {"kind": "skill", "name": "nope"}, follow=True
         )
         self.assertContains(response, "gibt es nicht")
+
+
+class ContextPageTests(TestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user("christian", password="pw")
+
+    def test_requires_login(self):
+        response = self.client.get("/kontext/")
+        self.assertEqual(response.status_code, 302)
+
+    def test_search_shows_hits_from_the_context_service(self):
+        from jeeves.context import service as context
+
+        context.index_text(
+            urn="outline:document:1",
+            kind="outline",
+            title="Mietvertrag",
+            text="Kaution drei Monate.",
+        )
+        self.client.force_login(self.user)
+        response = self.client.get("/kontext/", {"q": "Kaution"})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Mietvertrag")

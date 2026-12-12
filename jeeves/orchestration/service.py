@@ -31,6 +31,7 @@ SUGGESTIONS_SHOWN = 3
 
 JOB_RUN_TASK = "jeeves.orchestration.jobs.run_task"
 JOB_AGENT_STEP = "jeeves.orchestration.jobs.agent_step"
+JOB_INDEX_UPLOAD = "jeeves.orchestration.jobs.index_upload"
 
 
 def _enqueue(func: str, *args) -> None:
@@ -383,6 +384,7 @@ def offer_for_upload(upload, *, by_user) -> list[Suggestion]:
                 Task.Kind.SKILL,
                 ranking_skill,
                 {
+                    "upload_urn": source,
                     "filename": upload.original_name,
                     "content_type": upload.content_type,
                     "size": upload.size,
@@ -476,3 +478,8 @@ def dismiss_suggestions(source_urn: str, *, by_user) -> int:
     return Suggestion.objects.filter(
         source_urn=source_urn, on_behalf_of=by_user, status=Suggestion.Status.OFFERED
     ).update(status=Suggestion.Status.DISMISSED, decided_at=timezone.now())
+
+
+def index_upload(upload) -> None:
+    """Queue text extraction and indexing of an upload (ADR 0028)."""
+    _enqueue(JOB_INDEX_UPLOAD, upload.pk)

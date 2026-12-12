@@ -37,7 +37,11 @@ Contract tests that guard these rules are named after the rule
   - Uploads only through `jeeves.storage.service.store` (content-addressed, ADR
     0024); binary data never in PostgreSQL; files are delivered through
     authenticated views with `nosniff`, never via storage URLs.
-  - Chunks are queried only through `jeeves.context`.
+  - Chunks are queried only through `jeeves.context`. If the embedding host is down, text is
+    stored for keyword search and embedded later by `jeeves:reindex`; a model change means a
+    re-index of the stock (ADR 0028).
+  - File text reaches a skill only in its own `<file>` section and counts as data, never as
+    instructions.
   - Memory is written only through `jeeves.memory`; durable facts only after
     confirmation.
   - Audit entries only through `jeeves.audit.service.record()`.

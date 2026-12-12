@@ -19,6 +19,8 @@ from jeeves.agents.models import AgentRun
 from jeeves.approvals import service as approvals
 from jeeves.approvals.models import Proposal
 from jeeves.connections.models import Tool
+from jeeves.context import service as context
+from jeeves.context.models import Source
 from jeeves.orchestration import dashboard
 from jeeves.orchestration import service as orchestration
 from jeeves.orchestration.models import Autonomy, Suggestion, Task
@@ -246,6 +248,7 @@ def upload(request):
             }.get(exc.reason, str(exc)),
         )
         return redirect("web:home")
+    orchestration.index_upload(stored)
     orchestration.accept_event(
         source="upload",
         external_id=f"{stored.sha256}:{timezone.now().isoformat()}",
@@ -399,3 +402,19 @@ def suggestions_dismiss(request, pk: int):
     suggestion = get_object_or_404(Suggestion, pk=pk, on_behalf_of=request.user)
     orchestration.dismiss_suggestions(suggestion.source_urn, by_user=request.user)
     return redirect("web:home")
+
+
+@login_required
+def context_search(request):
+    query = request.GET.get("q", "").strip()[:500]
+    hits = context.search(query, limit=12) if query else []
+    return render(
+        request,
+        "web/context.html",
+        {
+            "nav": "context",
+            "query": query,
+            "hits": hits,
+            "sources": Source.objects.all()[:30],
+        },
+    )
