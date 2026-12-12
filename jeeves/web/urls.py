@@ -17,6 +17,7 @@ urlpatterns = [
     path("eingang/<int:pk>/ablehnen/", views.proposal_reject, name="proposal_reject"),
     path("eingang/<int:pk>/korrigieren/", views.proposal_correct, name="proposal_correct"),
     path("studio/", views.studio, name="studio"),
+    path("kontext/", views.context_search, name="context"),
     path("leitstand/", views.control_room, name="control_room"),
     path("leitstand/autonomie/", views.autonomy_toggle, name="autonomy_toggle"),
     path("leitstand/auftraege/<int:pk>/abbrechen/", views.task_cancel, name="task_cancel"),

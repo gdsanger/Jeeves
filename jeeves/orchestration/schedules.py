@@ -18,6 +18,13 @@ SYSTEM = {
         "cron": None,
         "args": None,
     },
+    "jeeves:reindex": {
+        "func": "jeeves.orchestration.jobs.reindex",
+        "schedule_type": Schedule.MINUTES,
+        "minutes": 30,
+        "cron": None,
+        "args": None,
+    },
     "jeeves:expire-proposals": {
         "func": "jeeves.orchestration.jobs.expire_proposals",
         "schedule_type": Schedule.HOURLY,

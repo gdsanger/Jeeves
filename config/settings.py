@@ -44,6 +44,7 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    "django.contrib.postgres",
     "django_q",
     *JEEVES_APPS,
 ]
@@ -165,6 +166,10 @@ JEEVES_ENCRYPTION_KEYS = env.list("JEEVES_ENCRYPTION_KEYS", default=[])
 ANTHROPIC_API_KEY = env("ANTHROPIC_API_KEY", default="")
 JEEVES_EMBEDDINGS_BASE_URL = env("JEEVES_EMBEDDINGS_BASE_URL", default="")
 JEEVES_EMBEDDINGS_API_KEY = env("JEEVES_EMBEDDINGS_API_KEY", default="")
+# Embedding model in the price table (provider "embeddings", ADR 0021). A change means re-index.
+JEEVES_EMBEDDINGS_MODEL = env("JEEVES_EMBEDDINGS_MODEL", default="bge-m3")
+# Most characters of a source's text handed to a skill (ADR 0028).
+JEEVES_CONTEXT_TEXT_MAX_CHARS = 60_000
 JEEVES_AI_MONTHLY_BUDGET_EUR = env.str("JEEVES_AI_MONTHLY_BUDGET_EUR", default="50")
 # Provider prices in USD are converted with this rate. Maintained by hand.
 JEEVES_USD_EUR_RATE = env.str("JEEVES_USD_EUR_RATE", default="0.86")

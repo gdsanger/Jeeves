@@ -9,10 +9,12 @@ from django_q.exceptions import TimeoutException
 from jeeves.agents import runner as agents
 from jeeves.agents.models import AgentRun
 from jeeves.approvals import service as approvals
+from jeeves.context import service as context
 from jeeves.core.principal import principal
 from jeeves.core.urn import URN
 from jeeves.skills.models import SkillRun
 from jeeves.skills.runner import run_skill
+from jeeves.storage.models import Upload
 
 from . import service
 from .models import Task
@@ -154,3 +156,13 @@ def recover() -> None:
 
 def expire_proposals() -> None:
     approvals.expire_due()
+
+
+def index_upload(upload_id: int) -> None:
+    upload = Upload.objects.filter(pk=upload_id).first()
+    if upload is not None:
+        context.index_upload(upload)
+
+
+def reindex() -> None:
+    context.reindex_pending()

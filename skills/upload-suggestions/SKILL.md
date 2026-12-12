@@ -5,8 +5,8 @@ description: Orders the skills that offer themselves for an uploaded file, most 
 A person dropped a file into Jeeves without saying what should happen. Several skills offer
 themselves for it. Order them by how well they fit this file, most fitting first.
 
-Judge only from what you are given: file name, content type, size and each candidate's label
-and description. Do not invent skills: rank only the candidates listed, each at most once.
+Judge only from what you are given: the file's text (if attached), file name, content type,
+size and each candidate's label and description. Do not invent skills: rank only the candidates listed, each at most once.
 For each, give a reason in German, one short sentence (max. 120 characters), addressed to the
 person informally ("du"), e.g. "Der Dateiname sieht nach einer Rechnung aus."
 

@@ -1,0 +1,271 @@
+"""The context service: the only way to write or query the index (ADR 0028).
+
+Text is chunked, embedded with BGE-M3 through the AI gateway and stored with the embedding
+model. If the embedding host is unreachable, chunks are still stored and found by keywords;
+``reindex_pending`` embeds them later. Search combines vector similarity and PostgreSQL
+full-text search (German) by reciprocal rank fusion.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from dataclasses import dataclass
+
+from django.conf import settings
+from django.contrib.postgres.search import SearchQuery, SearchRank, SearchVector
+from django.db import transaction
+from django.db.models import Q
+from django.utils import timezone
+from pgvector.django import CosineDistance
+
+from jeeves.ai import gateway
+from jeeves.core.urn import URN
+from jeeves.storage.models import Upload
+
+from .chunking import chunk_text
+from .extraction import ExtractionError, extract
+from .models import Chunk, Source
+
+EMBED_BATCH = 32
+RRF_K = 60
+
+
+@dataclass(frozen=True)
+class Hit:
+    source_urn: str
+    title: str
+    kind: str
+    chunk_index: int
+    text: str
+    score: float
+
+
+def _choice() -> gateway.ModelChoice:
+    return gateway.ModelChoice("embeddings", settings.JEEVES_EMBEDDINGS_MODEL)
+
+
+def _embed(texts: list[str], *, run_urn=None) -> list[list[float]] | None:
+    """Embed texts in batches; ``None`` if the gateway refuses or the host fails."""
+    vectors = []
+    try:
+        for start in range(0, len(texts), EMBED_BATCH):
+            result = gateway.embed(
+                _choice(), texts[start : start + EMBED_BATCH], skill="context", run_urn=run_urn
+            )
+            vectors.extend(result.vectors)
+    except gateway.GatewayError:
+        return None
+    if len(vectors) != len(texts):
+        return None
+    return vectors
+
+
+def index_text(
+    urn: str,
+    *,
+    kind: str,
+    title: str,
+    text: str,
+    contexts=(),
+    metadata: dict | None = None,
+) -> Source:
+    """Index (or re-index) one source. Unchanged text with the current model is skipped."""
+    URN.parse(str(urn))
+    text = (text or "").strip()
+    content_hash = hashlib.sha256(text.encode()).hexdigest()
+    model = settings.JEEVES_EMBEDDINGS_MODEL
+    source = Source.objects.filter(urn=str(urn)).first()
+    if (
+        source is not None
+        and source.content_hash == content_hash
+        and source.status == Source.Status.INDEXED
+        and source.embedding_model == model
+    ):
+        if title != source.title or list(contexts) != source.contexts:
+            source.title, source.contexts = title[:300], list(contexts)
+            source.save(update_fields=["title", "contexts", "updated_at"])
+        return source
+
+    pieces = chunk_text(text) if text else []
+    vectors = _embed(pieces) if pieces else []
+    with transaction.atomic():
+        source, _ = Source.objects.update_or_create(
+            urn=str(urn),
+            defaults={
+                "kind": kind,
+                "title": title[:300],
+                "contexts": list(contexts),
+                "metadata": metadata or {},
+                "content_hash": content_hash,
+                "status": (
+                    Source.Status.EMPTY
+                    if not pieces
+                    else Source.Status.INDEXED
+                    if vectors is not None
+                    else Source.Status.KEYWORDS_ONLY
+                ),
+                "error_type": "" if vectors is not None else "embedding_failed",
+                "embedding_model": model if pieces and vectors is not None else "",
+                "indexed_at": timezone.now(),
+            },
+        )
+        source.chunks.all().delete()
+        Chunk.objects.bulk_create(
+            Chunk(
+                source=source,
+                index=i,
+                text=piece,
+                embedding=vectors[i] if vectors else None,
+                embedding_model=model if vectors else "",
+            )
+            for i, piece in enumerate(pieces)
+        )
+    return source
+
+
+def remove(urn: str) -> None:
+    Source.objects.filter(urn=str(urn)).delete()
+
+
+def _upload_from_urn(urn: str) -> Upload | None:
+    parsed = URN.parse(str(urn))
+    if (parsed.system, parsed.type) != ("jeeves", "upload") or not parsed.id.isdigit():
+        return None
+    return Upload.objects.filter(pk=int(parsed.id)).first()
+
+
+def _read_upload_text(upload: Upload) -> str:
+    with upload.file.open("rb") as handle:
+        data = handle.read()
+    return extract(data, upload.content_type, upload.original_name)
+
+
+def index_upload(upload: Upload) -> Source:
+    """Extract and index an upload. A file without readable text becomes ``empty``."""
+    try:
+        text = _read_upload_text(upload)
+        error = ""
+    except (ExtractionError, OSError) as exc:
+        text, error = "", getattr(exc, "reason", "read_failed")
+    source = index_text(
+        str(upload.urn),
+        kind="upload",
+        title=upload.original_name,
+        text=text,
+        metadata={"content_type": upload.content_type, "size": upload.size},
+    )
+    if error:
+        source.status, source.error_type = Source.Status.FAILED, error
+        source.save(update_fields=["status", "error_type", "updated_at"])
+    return source
+
+
+def text_for(urn: str, *, max_chars: int | None = None) -> str:
+    """Full text of a source, from the index or, for an upload not indexed yet, read now."""
+    source = Source.objects.filter(urn=str(urn)).first()
+    if source is not None and source.status in (Source.Status.INDEXED, Source.Status.KEYWORDS_ONLY):
+        text = _join(list(source.chunks.values_list("text", flat=True)))
+    else:
+        upload = _upload_from_urn(urn)
+        if upload is None:
+            return ""
+        try:
+            text = _read_upload_text(upload)
+        except (ExtractionError, OSError):
+            return ""
+    limit = max_chars or settings.JEEVES_CONTEXT_TEXT_MAX_CHARS
+    return text if len(text) <= limit else text[:limit] + "\n\n[…]"
+
+
+def _join(chunks: list[str]) -> str:
+    """Rebuild text from overlapping chunks (good enough for prompts: overlap may repeat)."""
+    return "\n\n".join(chunks)
+
+
+def search(
+    query: str,
+    *,
+    contexts: list[str] | None = None,
+    kinds: list[str] | None = None,
+    limit: int = 8,
+    run_urn=None,
+) -> list[Hit]:
+    """Hybrid search. Without embeddings (host down) it falls back to keywords only."""
+    query = (query or "").strip()
+    if not query:
+        return []
+    base = Chunk.objects.select_related("source")
+    if kinds:
+        base = base.filter(source__kind__in=kinds)
+    if contexts:
+        base = base.filter(_contexts_filter(contexts))
+    pool = limit * 4
+
+    ranked: dict[int, float] = {}
+    chunks: dict[int, Chunk] = {}
+    vectors = _embed([query], run_urn=run_urn)
+    if vectors:
+        by_vector = (
+            base.filter(embedding__isnull=False, embedding_model=settings.JEEVES_EMBEDDINGS_MODEL)
+            .annotate(distance=CosineDistance("embedding", vectors[0]))
+            .order_by("distance")[:pool]
+        )
+        for rank, chunk in enumerate(by_vector):
+            chunks[chunk.pk] = chunk
+            ranked[chunk.pk] = ranked.get(chunk.pk, 0) + 1 / (RRF_K + rank + 1)
+    ts_query = SearchQuery(query, config="german", search_type="websearch")
+    by_text = (
+        base.annotate(rank=SearchRank(SearchVector("text", config="german"), ts_query))
+        .filter(rank__gt=0)
+        .order_by("-rank")[:pool]
+    )
+    for rank, chunk in enumerate(by_text):
+        chunks[chunk.pk] = chunk
+        ranked[chunk.pk] = ranked.get(chunk.pk, 0) + 1 / (RRF_K + rank + 1)
+
+    best = sorted(ranked.items(), key=lambda item: item[1], reverse=True)[:limit]
+    return [
+        Hit(
+            source_urn=chunks[pk].source.urn,
+            title=chunks[pk].source.title,
+            kind=chunks[pk].source.kind,
+            chunk_index=chunks[pk].index,
+            text=chunks[pk].text,
+            score=score,
+        )
+        for pk, score in best
+    ]
+
+
+def _contexts_filter(contexts: list[str]) -> Q:
+    """A source matches if it carries any of the contexts."""
+    condition = Q()
+    for ctx in contexts:
+        condition |= Q(source__contexts__contains=[ctx])
+    return condition
+
+
+def reindex_pending(limit: int = 50) -> int:
+    """Embed sources stored without embeddings or with an older model. Returns the count."""
+    model = settings.JEEVES_EMBEDDINGS_MODEL
+    pending = Source.objects.filter(status=Source.Status.KEYWORDS_ONLY) | Source.objects.filter(
+        status=Source.Status.INDEXED
+    ).exclude(embedding_model=model)
+    done = 0
+    for source in pending.distinct()[:limit]:
+        chunks = list(source.chunks.order_by("index"))
+        vectors = _embed([c.text for c in chunks])
+        if vectors is None:
+            break
+        with transaction.atomic():
+            for chunk, vector in zip(chunks, vectors, strict=True):
+                chunk.embedding, chunk.embedding_model = vector, model
+            Chunk.objects.bulk_update(chunks, ["embedding", "embedding_model"])
+            source.status, source.error_type, source.embedding_model = (
+                Source.Status.INDEXED,
+                "",
+                model,
+            )
+            source.save(update_fields=["status", "error_type", "embedding_model", "updated_at"])
+        done += 1
+    return done
