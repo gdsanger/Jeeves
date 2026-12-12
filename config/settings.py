@@ -151,9 +151,34 @@ Q_CLUSTER = {
     "catch_up": False,
 }
 
+# Principal: Jeeves serves a single user (ADR 0003). Autonomous runs act
+# "on behalf of" this account.
+JEEVES_PRINCIPAL_USERNAME = env("JEEVES_PRINCIPAL_USERNAME", default="christian")
+
+# Secrets of connections are encrypted with Fernet (ADR 0017). Comma-separated
+# list: the first key encrypts, all keys decrypt (rotation).
+JEEVES_ENCRYPTION_KEYS = env.list("JEEVES_ENCRYPTION_KEYS", default=[])
+
+# AI gateway (ADR 0016). API keys live in the environment, not in the database:
+# jeeves.ai must not import jeeves.connections (same layer).
+ANTHROPIC_API_KEY = env("ANTHROPIC_API_KEY", default="")
+JEEVES_EMBEDDINGS_BASE_URL = env("JEEVES_EMBEDDINGS_BASE_URL", default="")
+JEEVES_EMBEDDINGS_API_KEY = env("JEEVES_EMBEDDINGS_API_KEY", default="")
+JEEVES_AI_MONTHLY_BUDGET_EUR = env.str("JEEVES_AI_MONTHLY_BUDGET_EUR", default="50")
+# Provider prices in USD are converted with this rate. Maintained by hand.
+JEEVES_USD_EUR_RATE = env.str("JEEVES_USD_EUR_RATE", default="0.86")
+# HTTP timeout x attempts must stay below LLM_TASK_TIMEOUT_MAX (contract test).
+JEEVES_AI_HTTP_TIMEOUT = 540
+JEEVES_AI_MAX_RETRIES = 2
+
+# Microsoft Graph / MCP HTTP timeout in seconds.
+JEEVES_CONNECTION_HTTP_TIMEOUT = 60
+
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
     "handlers": {"console": {"class": "logging.StreamHandler"}},
     "root": {"handlers": ["console"], "level": "INFO"},
+    # httpx logs full URLs at INFO (mailbox addresses, delta tokens).
+    "loggers": {"httpx": {"level": "WARNING"}, "httpcore": {"level": "WARNING"}},
 }

@@ -1,0 +1,287 @@
+import httpx
+from cryptography.fernet import Fernet
+from django.contrib.auth import get_user_model
+from django.test import TestCase, override_settings
+from mcp.client._memory import InMemoryTransport
+from mcp.server.mcpserver import MCPServer
+
+from jeeves.audit.models import AuditEntry
+from jeeves.connections import m365
+from jeeves.connections.catalogue import ToolSpec, classify_tool, sync_tools
+from jeeves.connections.mcp_client import McpClient, McpError, ToolResult
+from jeeves.connections.models import Connection, Mailbox, Tool, ToolInvocation
+from jeeves.connections.tools import ToolRefused, call_tool, sync_connection_tools
+
+KEY = Fernet.generate_key().decode()
+SCHEMA = {"type": "object", "properties": {"project": {"type": "string"}}}
+
+
+class FakeClient:
+    def __init__(self, result=None, error=None):
+        self.result = result or ToolResult(is_error=False, texts=["ok"])
+        self.error = error
+        self.calls = []
+
+    def call_tool(self, name, arguments):
+        self.calls.append((name, arguments))
+        if self.error:
+            raise self.error
+        return self.result
+
+
+@override_settings(JEEVES_ENCRYPTION_KEYS=[KEY])
+class Base(TestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user("christian")
+        self.conn = Connection.objects.create(
+            name="Agira", slug="agira", kind=Connection.Kind.MCP, config={"url": "https://x/mcp"}
+        )
+
+
+class SecretTests(Base):
+    def test_secret_is_stored_encrypted(self):
+        self.conn.set_secret("token-123")
+        self.conn.save()
+        self.conn.refresh_from_db()
+        self.assertNotIn("token-123", self.conn.secret_encrypted)
+        self.assertEqual(self.conn.get_secret(), "token-123")
+
+
+class CatalogueTests(Base):
+    def test_new_tools_start_unclassified(self):
+        report = sync_tools(
+            self.conn, [ToolSpec("list_items", "Liste", SCHEMA)], on_behalf_of=self.user
+        )
+        self.assertEqual(report.new, ["list_items"])
+        tool = Tool.objects.get()
+        self.assertEqual(tool.classification, Tool.Classification.UNCLASSIFIED)
+        self.assertFalse(tool.is_callable)
+        self.assertTrue(AuditEntry.objects.filter(action="connections.tools_synced").exists())
+
+    def test_changed_description_resets_classification(self):
+        sync_tools(self.conn, [ToolSpec("t", "alt", SCHEMA)], on_behalf_of=self.user)
+        classify_tool(Tool.objects.get(), "read", by_user=self.user)
+        sync_tools(self.conn, [ToolSpec("t", "alt", SCHEMA)], on_behalf_of=self.user)
+        self.assertEqual(Tool.objects.get().classification, "read")
+        report = sync_tools(self.conn, [ToolSpec("t", "neu", SCHEMA)], on_behalf_of=self.user)
+        self.assertEqual(report.changed, ["t"])
+        self.assertEqual(Tool.objects.get().classification, "unclassified")
+
+    def test_missing_tool_is_marked_removed_and_reappearing_is_reblocked(self):
+        sync_tools(self.conn, [ToolSpec("t", "", SCHEMA)], on_behalf_of=self.user)
+        classify_tool(Tool.objects.get(), "read", by_user=self.user)
+        report = sync_tools(self.conn, [], on_behalf_of=self.user)
+        self.assertEqual(report.removed, ["t"])
+        self.assertFalse(Tool.objects.get().is_callable)
+        sync_tools(self.conn, [ToolSpec("t", "", SCHEMA)], on_behalf_of=self.user)
+        self.assertEqual(Tool.objects.get().classification, "unclassified")
+
+    def test_target_args_must_exist_in_schema(self):
+        sync_tools(self.conn, [ToolSpec("t", "", SCHEMA)], on_behalf_of=self.user)
+        tool = Tool.objects.get()
+        with self.assertRaises(ValueError):
+            classify_tool(tool, "write", by_user=self.user, target_args=["recipient"])
+        classify_tool(tool, "write", by_user=self.user, target_args=["project"])
+        self.assertEqual(Tool.objects.get().target_args, ["project"])
+
+
+class GateTests(Base):
+    def tool(self, classification):
+        sync_tools(self.conn, [ToolSpec("t", "", SCHEMA)], on_behalf_of=self.user)
+        return classify_tool(Tool.objects.get(), classification, by_user=self.user)
+
+    def test_unclassified_and_blocked_tools_are_refused(self):
+        sync_tools(self.conn, [ToolSpec("t", "", SCHEMA)], on_behalf_of=self.user)
+        client = FakeClient()
+        with self.assertRaises(ToolRefused) as ctx:
+            call_tool(self.conn, "t", {}, on_behalf_of=self.user, client=client)
+        self.assertEqual(ctx.exception.reason, "unclassified")
+        classify_tool(Tool.objects.get(), "blocked", by_user=self.user)
+        with self.assertRaises(ToolRefused):
+            call_tool(self.conn, "t", {}, on_behalf_of=self.user, client=client)
+        self.assertEqual(client.calls, [])
+        # Refusals are recorded even though the call raised.
+        self.assertEqual(ToolInvocation.objects.filter(status="refused").count(), 2)
+        self.assertEqual(AuditEntry.objects.filter(action="connections.tool_refused").count(), 2)
+
+    def test_unknown_tool_and_disabled_connection_are_refused(self):
+        with self.assertRaises(ToolRefused):
+            call_tool(self.conn, "nope", {}, on_behalf_of=self.user, client=FakeClient())
+        self.tool("read")
+        self.conn.enabled = False
+        self.conn.save()
+        with self.assertRaises(ToolRefused) as ctx:
+            call_tool(self.conn, "t", {}, on_behalf_of=self.user, client=FakeClient())
+        self.assertEqual(ctx.exception.reason, "connection_disabled")
+
+    def test_read_tool_is_called_and_recorded(self):
+        self.tool("read")
+        client = FakeClient()
+        result = call_tool(self.conn, "t", {"project": "x"}, on_behalf_of=self.user, client=client)
+        self.assertEqual(result.texts, ["ok"])
+        self.assertEqual(client.calls, [("t", {"project": "x"})])
+        inv = ToolInvocation.objects.get()
+        self.assertEqual((inv.status, inv.is_write), ("ok", False))
+
+    def test_daily_write_limit_counts_failed_attempts(self):
+        self.tool("write")
+        self.conn.daily_write_limit = 2
+        self.conn.save()
+        call_tool(self.conn, "t", {}, on_behalf_of=self.user, client=FakeClient())
+        with self.assertRaises(McpError):
+            call_tool(
+                self.conn, "t", {}, on_behalf_of=self.user, client=FakeClient(error=McpError("x"))
+            )
+        client = FakeClient()
+        with self.assertRaises(ToolRefused) as ctx:
+            call_tool(self.conn, "t", {}, on_behalf_of=self.user, client=client)
+        self.assertEqual(ctx.exception.reason, "daily_write_limit")
+        self.assertEqual(client.calls, [])
+
+    def test_tool_error_result_is_recorded_as_error(self):
+        self.tool("read")
+        client = FakeClient(result=ToolResult(is_error=True, texts=["kaputt"]))
+        result = call_tool(self.conn, "t", {}, on_behalf_of=self.user, client=client)
+        self.assertTrue(result.is_error)
+        self.assertEqual(ToolInvocation.objects.get().error_type, "tool_error")
+
+
+def demo_server():
+    server = MCPServer("demo")
+
+    @server.tool(description="Echo a project name")
+    def echo(project: str) -> str:
+        return f"Projekt {project}"
+
+    return server
+
+
+class McpClientTests(Base):
+    def mcp(self):
+        return McpClient(lambda: InMemoryTransport(demo_server()))
+
+    def test_list_tools_returns_specs(self):
+        specs = self.mcp().list_tools()
+        self.assertEqual([s.name for s in specs], ["echo"])
+        self.assertIn("project", specs[0].input_schema["properties"])
+
+    def test_call_tool_returns_text(self):
+        result = self.mcp().call_tool("echo", {"project": "Jeeves"})
+        self.assertFalse(result.is_error)
+        self.assertIn("Projekt Jeeves", result.texts)
+
+    def test_sync_and_gated_call_end_to_end(self):
+        client = self.mcp()
+        sync_connection_tools(self.conn, on_behalf_of=self.user, client=client)
+        classify_tool(Tool.objects.get(name="echo"), "read", by_user=self.user)
+        result = call_tool(
+            self.conn, "echo", {"project": "A"}, on_behalf_of=self.user, client=client
+        )
+        self.assertIn("Projekt A", result.texts)
+
+    def test_connection_without_url_is_rejected(self):
+        self.conn.config = {}
+        with self.assertRaises(McpError):
+            McpClient.for_connection(self.conn)
+
+
+class GraphStub:
+    """httpx MockTransport serving token and delta pages."""
+
+    def __init__(self, pages):
+        self.pages = pages
+        self.requests = []
+
+    def __call__(self, request: httpx.Request):
+        self.requests.append(request)
+        if request.url.host == "login.microsoftonline.com":
+            return httpx.Response(200, json={"access_token": "tok", "expires_in": 3600})
+        key = str(request.url).split("?")[0]
+        status, body = self.pages[key]
+        return httpx.Response(status, json=body)
+
+
+DELTA = "https://graph.microsoft.com/v1.0/users/ca@example.org/mailFolders/inbox/messages/delta"
+
+
+class M365Tests(Base):
+    def setUp(self):
+        super().setUp()
+        self.m365 = Connection.objects.create(
+            name="M365",
+            slug="m365",
+            kind=Connection.Kind.M365,
+            config={"tenant_id": "t", "client_id": "c"},
+        )
+        self.m365.set_secret("s")
+        self.m365.save()
+        self.mailbox = Mailbox.objects.create(connection=self.m365, address="ca@example.org")
+
+    def graph(self, stub):
+        return m365.GraphClient(self.m365, http=httpx.Client(transport=httpx.MockTransport(stub)))
+
+    def test_first_sync_is_a_baseline_and_returns_nothing(self):
+        stub = GraphStub(
+            {
+                DELTA: (200, {"value": [{"id": "old"}], "@odata.nextLink": DELTA + "/p2"}),
+                DELTA + "/p2": (
+                    200,
+                    {"value": [{"id": "old2"}], "@odata.deltaLink": DELTA + "/d1"},
+                ),
+            }
+        )
+        headers = m365.sync_mailbox(self.mailbox, on_behalf_of=self.user, client=self.graph(stub))
+        self.assertEqual(headers, [])
+        self.mailbox.refresh_from_db()
+        self.assertEqual(self.mailbox.delta_link, DELTA + "/d1")
+        self.assertIsNotNone(self.mailbox.baseline_at)
+        self.assertIn("%24select=", str(stub.requests[1].url))
+
+    def test_next_sync_returns_new_mail_and_removals(self):
+        self.mailbox.delta_link = DELTA + "/d1"
+        self.mailbox.save()
+        new = {
+            "id": "m1",
+            "subject": "Rechnung",
+            "from": {"emailAddress": {"address": "a@b.de"}},
+            "receivedDateTime": "2026-12-12T20:00:00Z",
+            "hasAttachments": True,
+        }
+        stub = GraphStub(
+            {
+                DELTA + "/d1": (
+                    200,
+                    {
+                        "value": [new, {"id": "m0", "@removed": {"reason": "deleted"}}],
+                        "@odata.deltaLink": DELTA + "/d2",
+                    },
+                )
+            }
+        )
+        headers = m365.sync_mailbox(self.mailbox, on_behalf_of=self.user, client=self.graph(stub))
+        self.assertEqual([h.graph_id for h in headers], ["m1", "m0"])
+        self.assertEqual(headers[0].sender, "a@b.de")
+        self.assertTrue(headers[1].removed)
+        entry = AuditEntry.objects.get(action="connections.mailbox_synced")
+        self.assertNotIn("Rechnung", str(entry.details))
+        self.assertEqual(entry.details["new"], 1)
+
+    def test_expired_delta_link_raises(self):
+        self.mailbox.delta_link = DELTA + "/d1"
+        self.mailbox.save()
+        stub = GraphStub({DELTA + "/d1": (410, {"error": {"code": "SyncStateNotFound"}})})
+        with self.assertRaises(m365.DeltaExpired):
+            m365.sync_mailbox(self.mailbox, on_behalf_of=self.user, client=self.graph(stub))
+
+    def test_token_is_never_sent_outside_graph(self):
+        client = self.graph(GraphStub({}))
+        with self.assertRaises(m365.GraphError):
+            client.get("https://evil.example.org/x")
+
+
+class M365ReadOnlyContract(TestCase):
+    """Microsoft 365 is read-only in K1 (ADR 0019): the Graph client only has GET."""
+
+    def test_graph_client_has_no_write_methods(self):
+        for name in ("post", "put", "patch", "delete", "send"):
+            self.assertFalse(hasattr(m365.GraphClient, name), name)

@@ -4,12 +4,16 @@ version = "0.1.0"
 description = "Personal assistant core (Layer 2) and app"
 requires-python = ">=3.12"
 dependencies = [
-    "django>=5.2,<6",
+    "django>=6.1,<6.2",
     "psycopg[binary]>=3.2",
     "pgvector>=0.3",
     "django-q2>=1.7",
     "django-storages[s3]>=1.14",
     "django-environ>=0.11",
+    "anthropic>=2.20,<3",
+    "httpx>=0.28",
+    "cryptography>=44",
+    "mcp>=2.3,<3",
 ]
 
 [project.optional-dependencies]

@@ -19,3 +19,8 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0013](0013-rules-as-data-ai-provider-chosen-in-the-skill.md) | Rules as data, AI provider chosen in the skill | Accepted |
 | [0014](0014-files-in-the-shared-s3-of-kigis.md) | Files in the shared S3 of KiGis | Accepted |
 | [0015](0015-app-django-htmx-pwa-as-a-dashboard.md) | App: Django + HTMX PWA as a dashboard | Accepted (chat provisional) |
+| [0016](0016-ai-gateway-own-price-table-and-budget.md) | AI gateway with own price table and monthly budget | Accepted |
+| [0017](0017-connection-secrets-encrypted-with-fernet.md) | Connection secrets encrypted with Fernet | Accepted |
+| [0018](0018-tool-catalogue-blocked-until-classified.md) | Tool catalogue, blocked until classified, daily write limit | Accepted |
+| [0019](0019-microsoft-365-read-only-delta-from-now.md) | Microsoft 365 read-only, delta sync "from now on" | Accepted |
+| [0020](0020-django-6.md) | Django 6.1 | Accepted |
