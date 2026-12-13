@@ -62,3 +62,4 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0056](0056-search-and-act-on-context-sources.md) | Search the context and act on one source | Accepted |
 | [0057](0057-support-cases-with-read-only-code-research.md) | Support cases, worked out with context and a read-only code research | Accepted |
 | [0058](0058-send-kigis-invoice-drafts-after-approval.md) | Preview a KiGis invoice draft and send it after approval | Accepted |
+| [0059](0059-kigis-cover-letter-edited-on-the-proposal.md) | The KiGis cover letter is written by KiGis and edited on the proposal | Accepted |

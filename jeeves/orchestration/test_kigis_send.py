@@ -194,8 +194,13 @@ class SendTests(TestCase):
         response, client = self.run_with(
             {"beleg_senden": ok({"id": UUID_A, "empfaenger": ["buchhaltung@kunde.example"]})},
             self.client.post,
-            reverse("web:proposal_approve", args=[proposal.pk]),
-            {"fingerprint": proposal.fingerprint},
+            reverse("web:proposal_kigis_send", args=[proposal.pk]),
+            {
+                "send": "1",
+                "fingerprint": proposal.fingerprint,
+                "betreff": "Rechnung {nummer}",
+                "text": "Sehr geehrte Damen und Herren,\n\nanbei die Rechnung {nummer}.",
+            },
         )
         proposal.refresh_from_db()
         self.assertEqual(proposal.status, Proposal.Status.EXECUTED)
@@ -203,6 +208,57 @@ class SendTests(TestCase):
         self.assertEqual(client.calls[0][1]["beleg_id"], UUID_A)
         self.assertNotIn("shown", client.calls[0][1])
         self.assertEqual(ActionExecution.objects.get(proposal=proposal).status, "ok")
+
+    def test_mail_is_edited_in_place_and_sent_as_left(self):
+        self.classify()
+        proposal, _client = self.prepare()
+        page = self.client.get(reverse("web:proposal", args=[proposal.pk]))
+        self.assertContains(page, 'name="betreff"')
+        self.assertContains(page, "Freigeben und senden")
+        self.assertNotContains(page, reverse("web:proposal_approve", args=[proposal.pk]))
+        url = reverse("web:proposal_kigis_send", args=[proposal.pk])
+        self.client.post(
+            url, {"betreff": "Deine Rechnung {nummer}", "text": "Hallo Karl,\n\nanbei."}
+        )
+        proposal.refresh_from_db()
+        self.assertEqual(proposal.status, Proposal.Status.PENDING)
+        self.assertEqual(proposal.actions[0]["arguments"]["betreff"], "Deine Rechnung {nummer}")
+        self.assertEqual(proposal.actions[0]["arguments"]["beleg_id"], UUID_A)
+        _response, client = self.run_with(
+            {"beleg_senden": ok({"id": UUID_A})},
+            self.client.post,
+            url,
+            {
+                "send": "1",
+                "fingerprint": proposal.fingerprint,
+                "betreff": "Deine Rechnung {nummer}",
+                "text": "Hallo Karl,\n\nanbei die Rechnung.\n\nViele Grüße",
+            },
+        )
+        proposal.refresh_from_db()
+        self.assertEqual(proposal.status, Proposal.Status.EXECUTED)
+        sent = client.calls[0][1]
+        self.assertEqual(sent["text"], "Hallo Karl,\n\nanbei die Rechnung.\n\nViele Grüße")
+        self.assertEqual((sent["beleg_id"], sent["bestaetigt"]), (UUID_A, True))
+
+    def test_stale_page_does_not_send(self):
+        self.classify()
+        proposal, _client = self.prepare()
+        _response, client = self.run_with(
+            {},
+            self.client.post,
+            reverse("web:proposal_kigis_send", args=[proposal.pk]),
+            {"send": "1", "fingerprint": "old", "betreff": "x", "text": "y"},
+        )
+        proposal.refresh_from_db()
+        self.assertEqual(proposal.status, Proposal.Status.PENDING)
+        self.assertEqual(client.calls, [])
+
+    def test_empty_mail_is_refused(self):
+        self.classify()
+        proposal, _client = self.prepare()
+        with self.assertRaises(OfferError):
+            kigis_drafts.edit_mail(proposal, by_user=self.user, subject="x", text="  ")
 
     def test_rejected_proposal_brings_the_notice_back(self):
         self.classify()
