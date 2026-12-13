@@ -40,3 +40,4 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0034](0034-central-mail-intake-and-mail-butler.md) | Central mail intake and the mail butler | Accepted |
 | [0035](0035-outlook-categories-and-replies-as-allow-listed-m365-writes.md) | Outlook categories and replies as allow-listed Microsoft 365 writes | Accepted |
 | [0036](0036-notices-from-business-applications.md) | Notices from business applications | Accepted |
+| [0037](0037-bulk-tool-classification-in-the-app-with-suggestions.md) | Bulk tool classification in the app, with suggestions | Accepted |

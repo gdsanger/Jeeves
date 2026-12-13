@@ -122,3 +122,6 @@ main.dashboard > .msg{grid-column:1/-1}
 
 @media (max-width:1100px){main.dashboard{grid-template-columns:1fr}.assist{flex-direction:column}.bar-in{flex-wrap:wrap}}
 @media (max-width:700px){header{padding:12px 16px}main{padding:16px}}
+#werkzeuge .btns select,#werkzeuge .btns input[type=text]{width:auto;min-width:160px}
+#werkzeuge .tool-bar{margin:10px 0}
+#werkzeuge summary{cursor:pointer}

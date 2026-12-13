@@ -34,7 +34,8 @@ Contract tests that guard these rules are named after the rule
   - Tool calls only through `jeeves.connections.tools.call_tool`. New or changed
     tools (fingerprint over name, description, schema) are blocked until a person
     classifies them; write calls count against a daily limit and are never retried
-    (ADR 0018).
+    (ADR 0018). MCP annotations and tool names only *suggest* a classification; only tools a
+    person ticks, with the fingerprint they saw, are classified (ADR 0037).
   - Microsoft 365 is read, plus exactly two allow-listed writes: Jeeves' categories on a mail
     and a reply to its sender (`GraphClient.write`, ADR 0035). Both are built-in tools behind
     the tool gate (`jeeves.connections.m365_tools`); the recipient comes from the mail, never

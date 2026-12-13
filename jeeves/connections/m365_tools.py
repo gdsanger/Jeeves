@@ -43,6 +43,7 @@ TOOLS = [
             "required": ["mail_urn", "label"],
             "additionalProperties": False,
         },
+        annotations={"readOnlyHint": False, "destructiveHint": False},
     ),
     ToolSpec(
         name="reply_to_mail",
@@ -56,6 +57,7 @@ TOOLS = [
             "required": ["mail_urn", "text"],
             "additionalProperties": False,
         },
+        annotations={"readOnlyHint": False, "destructiveHint": False},
     ),
 ]
 

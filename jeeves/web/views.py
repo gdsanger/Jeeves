@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib import messages
@@ -20,7 +21,7 @@ from jeeves.agents.definition import lint as lint_agent
 from jeeves.agents.models import AgentRun
 from jeeves.approvals import service as approvals
 from jeeves.approvals.models import Proposal
-from jeeves.connections import oauth
+from jeeves.connections import catalogue, oauth
 from jeeves.connections.mcp_client import McpError
 from jeeves.connections.models import Connection, Mailbox, Tool
 from jeeves.connections.tools import sync_connection_tools
@@ -39,7 +40,7 @@ from jeeves.skills.models import SkillDraft, SkillRun
 from jeeves.storage import service as storage
 from jeeves.storage.models import Upload
 
-from .forms import UploadForm
+from .forms import ToolClassifyForm, UploadForm
 
 PROBLEM_MESSAGES = {
     "stale": gettext_lazy("Der Vorschlag hat sich inzwischen geändert. Bitte noch einmal ansehen."),
@@ -503,6 +504,40 @@ def fact_decide(request, pk: int, decision: str):
 OAUTH_SESSION_KEY = "jeeves_oauth_pending"
 
 
+TOOL_FILTERS = ("verbindung", "einstufung", "q")
+
+
+def _tool_filters(params) -> dict:
+    """Filters of the tool list. Without any, unclassified tools are shown."""
+    filters = {key: (params.get(key) or "").strip() for key in TOOL_FILTERS}
+    if "einstufung" not in params:
+        filters["einstufung"] = Tool.Classification.UNCLASSIFIED
+    return filters
+
+
+def _tool_rows(filters: dict) -> list[dict]:
+    tools = Tool.objects.select_related("connection").filter(removed_at__isnull=True)
+    if filters["verbindung"].isdigit():
+        tools = tools.filter(connection_id=int(filters["verbindung"]))
+    if filters["einstufung"] in Tool.Classification.values:
+        tools = tools.filter(classification=filters["einstufung"])
+    if filters["q"]:
+        tools = tools.filter(name__icontains=filters["q"])
+    labels = dict(Tool.Classification.choices)
+    rows = []
+    for tool in tools:
+        suggestion = catalogue.suggest_classification(tool)
+        rows.append(
+            {
+                "tool": tool,
+                "suggestion": suggestion,
+                "suggestion_label": labels.get(suggestion, ""),
+                "destructive": (tool.annotations or {}).get("destructiveHint") is True,
+            }
+        )
+    return rows
+
+
 @login_required
 def connections_page(request):
     connections = Connection.objects.select_related("sync_state", "oauth").prefetch_related("tools")
@@ -526,7 +561,52 @@ def connections_page(request):
                 ),
             }
         )
-    return render(request, "web/connections.html", {"nav": "connections", "rows": rows})
+    filters = _tool_filters(request.GET)
+    return render(
+        request,
+        "web/connections.html",
+        {
+            "nav": "connections",
+            "rows": rows,
+            "tool_connections": [
+                r["connection"] for r in rows if r["connection"].kind in ("mcp", "m365")
+            ],
+            "filters": filters,
+            "tool_rows": _tool_rows(filters),
+            "classifications": Tool.Classification.choices,
+            "classify_form": ToolClassifyForm(),
+        },
+    )
+
+
+@login_required
+@require_POST
+def tools_classify(request):
+    """Classify the ticked tools. Only what a person ticked, with the fingerprint they saw."""
+    form = ToolClassifyForm(request.POST)
+    filters = _tool_filters(request.POST)
+    back = reverse("web:connections") + "?" + urlencode(filters) + "#werkzeuge"
+    if not form.is_valid():
+        messages.error(request, _("Bitte mindestens ein Werkzeug und eine Einstufung wählen."))
+        return redirect(back)
+    report = catalogue.classify_tools(
+        form.cleaned_data["tools"], form.cleaned_data["classification"], by_user=request.user
+    )
+    if report.classified:
+        messages.success(
+            request,
+            _("%(count)d Werkzeuge eingestuft.") % {"count": len(report.classified)},
+        )
+    if report.skipped:
+        messages.warning(
+            request,
+            _(
+                "%(count)d Werkzeuge übersprungen (inzwischen geändert oder ohne Vorschlag): "
+                "%(names)s"
+            )
+            % {"count": len(report.skipped), "names": ", ".join(report.skipped)},
+        )
+    return redirect(back)
 
 
 def _redirect_uri(request) -> str:

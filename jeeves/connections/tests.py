@@ -6,10 +6,18 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from mcp.client._memory import InMemoryTransport
 from mcp.server.mcpserver import MCPServer
+from mcp.types import ToolAnnotations
 
 from jeeves.audit.models import AuditEntry
 from jeeves.connections import m365
-from jeeves.connections.catalogue import ToolSpec, classify_tool, sync_tools
+from jeeves.connections.catalogue import (
+    SUGGESTED,
+    ToolSpec,
+    classify_tool,
+    classify_tools,
+    suggest_classification,
+    sync_tools,
+)
 from jeeves.connections.mcp_client import McpClient, McpError, ToolResult
 from jeeves.connections.models import Connection, Mailbox, Tool, ToolInvocation
 from jeeves.connections.tools import ToolRefused, call_tool, sync_connection_tools
@@ -155,6 +163,13 @@ def demo_server():
     def echo(project: str) -> str:
         return f"Projekt {project}"
 
+    @server.tool(
+        description="Delete a project",
+        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True),
+    )
+    def drop(project: str) -> str:
+        return "weg"
+
     return server
 
 
@@ -164,8 +179,10 @@ class McpClientTests(Base):
 
     def test_list_tools_returns_specs(self):
         specs = self.mcp().list_tools()
-        self.assertEqual([s.name for s in specs], ["echo"])
+        self.assertEqual([s.name for s in specs], ["echo", "drop"])
         self.assertIn("project", specs[0].input_schema["properties"])
+        self.assertEqual(specs[0].annotations, {})
+        self.assertEqual(specs[1].annotations, {"readOnlyHint": False, "destructiveHint": True})
 
     def test_call_tool_returns_text(self):
         result = self.mcp().call_tool("echo", {"project": "Jeeves"})
@@ -384,3 +401,114 @@ class OutlineClientTests(TestCase):
         with self.assertRaises(OutlineError) as ctx:
             self.make(lambda r: httpx.Response(401)).post("auth.info")
         self.assertEqual((ctx.exception.status, ctx.exception.reason), (401, "http_error"))
+
+
+class SuggestionTests(Base):
+    def tool(self, name, annotations=None):
+        return Tool(connection=self.conn, name=name, annotations=annotations or {})
+
+    def test_annotations_win_over_the_name(self):
+        self.assertEqual(suggest_classification(self.tool("x", {"readOnlyHint": True})), "read")
+        self.assertEqual(
+            suggest_classification(self.tool("beleg_suchen", {"readOnlyHint": False})), "write"
+        )
+        self.assertEqual(
+            suggest_classification(
+                self.tool("y", {"readOnlyHint": False, "destructiveHint": True})
+            ),
+            "blocked",
+        )
+
+    def test_reading_names_suggest_read_only_without_a_writing_word(self):
+        for name in ["aufgaben_suchen", "beleg_abrufen", "list_items", "suche", "zeit_auswertung"]:
+            self.assertEqual(suggest_classification(self.tool(name)), "read", name)
+        for name in ["aufgabe_status_setzen", "beleg_anlegen", "mail_senden", "get_and_delete"]:
+            self.assertEqual(suggest_classification(self.tool(name)), "", name)
+
+
+class BulkClassifyTests(Base):
+    def setUp(self):
+        super().setUp()
+        sync_tools(
+            self.conn,
+            [
+                ToolSpec("a_suchen", "", SCHEMA, {"readOnlyHint": True}),
+                ToolSpec("b_anlegen", "", SCHEMA),
+                ToolSpec("c_loeschen", "", SCHEMA, {"destructiveHint": True}),
+            ],
+            on_behalf_of=self.user,
+        )
+        self.tools = {t.name: t for t in Tool.objects.all()}
+
+    def seen(self, *names):
+        return {self.tools[n].pk: self.tools[n].schema_hash for n in names}
+
+    def test_suggestions_are_stored_and_never_classify(self):
+        self.assertEqual(self.tools["a_suchen"].annotations, {"readOnlyHint": True})
+        self.assertEqual(
+            set(Tool.objects.values_list("classification", flat=True)), {"unclassified"}
+        )
+
+    def test_annotation_change_alone_keeps_the_classification(self):
+        classify_tool(self.tools["a_suchen"], "read", by_user=self.user)
+        sync_tools(
+            self.conn,
+            [ToolSpec("a_suchen", "", SCHEMA, {"readOnlyHint": False})],
+            on_behalf_of=self.user,
+        )
+        tool = Tool.objects.get(name="a_suchen")
+        self.assertEqual(tool.classification, "read")
+        self.assertEqual(tool.annotations, {"readOnlyHint": False})
+
+    def test_classifies_ticked_tools_with_one_audit_entry_each(self):
+        report = classify_tools(self.seen("a_suchen", "b_anlegen"), "write", by_user=self.user)
+        self.assertEqual(len(report.classified), 2)
+        self.assertEqual(Tool.objects.get(name="b_anlegen").classification, "write")
+        self.assertEqual(Tool.objects.get(name="c_loeschen").classification, "unclassified")
+        self.assertEqual(AuditEntry.objects.filter(action="connections.tool_classified").count(), 2)
+
+    def test_suggested_applies_each_tools_own_suggestion_and_skips_the_rest(self):
+        report = classify_tools(
+            self.seen("a_suchen", "b_anlegen", "c_loeschen"), SUGGESTED, by_user=self.user
+        )
+        self.assertEqual(report.skipped, ["agira/b_anlegen"])
+        self.assertEqual(Tool.objects.get(name="a_suchen").classification, "read")
+        self.assertEqual(Tool.objects.get(name="c_loeschen").classification, "blocked")
+        self.assertEqual(Tool.objects.get(name="b_anlegen").classification, "unclassified")
+
+    def test_changed_or_removed_tool_since_the_page_was_shown_is_skipped(self):
+        seen = self.seen("a_suchen", "b_anlegen")
+        sync_tools(
+            self.conn,
+            [ToolSpec("a_suchen", "neu", SCHEMA, {"readOnlyHint": True})],
+            on_behalf_of=self.user,
+        )
+        report = classify_tools(seen, "read", by_user=self.user)
+        self.assertEqual(report.classified, [])
+        self.assertEqual(len(report.skipped), 2)
+        self.assertFalse(Tool.objects.filter(classification="read").exists())
+
+    def test_target_args_are_kept(self):
+        tool = self.tools["b_anlegen"]
+        classify_tool(tool, "blocked", by_user=self.user, target_args=["project"])
+        classify_tools(self.seen("b_anlegen"), "write", by_user=self.user)
+        tool.refresh_from_db()
+        self.assertEqual((tool.classification, tool.target_args), ("write", ["project"]))
+
+    def test_unknown_classification_is_refused(self):
+        with self.assertRaises(ValueError):
+            classify_tools(self.seen("a_suchen"), "unclassified_typo", by_user=self.user)
+
+    def test_admin_action_uses_the_same_service(self):
+        admin_user = get_user_model().objects.create_superuser("admin", password="pw")
+        self.client.force_login(admin_user)
+        response = self.client.post(
+            "/admin/jeeves_connections/tool/",
+            {
+                "action": "classify_read",
+                "_selected_action": [self.tools["a_suchen"].pk, self.tools["b_anlegen"].pk],
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(Tool.objects.filter(classification="read").count(), 2)
+        self.assertEqual(AuditEntry.objects.filter(action="connections.tool_classified").count(), 2)

@@ -31,3 +31,33 @@ class UploadForm(forms.Form):
         if data.get("skill") and not data.get("instruction"):
             self.add_error("instruction", _("Für einen Skill brauche ich eine Anweisung."))
         return data
+
+
+class ToolClassifyForm(forms.Form):
+    """Bulk classification. Each ticked tool arrives as ``tool=<id>:<fingerprint>``."""
+
+    classification = forms.ChoiceField(label=_("Einstufen als"), choices=())
+
+    def __init__(self, *args, **kwargs):
+        from jeeves.connections.catalogue import SUGGESTED
+        from jeeves.connections.models import Tool
+
+        super().__init__(*args, **kwargs)
+        self.fields["classification"].choices = [
+            (value, label)
+            for value, label in Tool.Classification.choices
+            if value != Tool.Classification.UNCLASSIFIED
+        ] + [(SUGGESTED, _("Vorschlag übernehmen"))]
+
+    def clean(self):
+        data = super().clean()
+        seen = {}
+        for raw in self.data.getlist("tool"):
+            pk, _sep, digest = raw.partition(":")
+            if not pk.isdigit() or len(digest) != 64:
+                raise forms.ValidationError(_("Ungültige Auswahl."))
+            seen[int(pk)] = digest
+        if not seen:
+            raise forms.ValidationError(_("Kein Werkzeug ausgewählt."))
+        data["tools"] = seen
+        return data

@@ -84,6 +84,15 @@ class Tool(models.Model):
     description = models.TextField(_("Beschreibung"), blank=True)
     input_schema = models.JSONField(_("Eingabeschema"), default=dict)
     schema_hash = models.CharField(max_length=64)
+    annotations = models.JSONField(
+        _("Hinweise des Servers"),
+        default=dict,
+        blank=True,
+        help_text=_(
+            "MCP-Annotationen wie readOnlyHint/destructiveHint. Nur ein Vorschlag für die "
+            "Einstufung, nie die Einstufung selbst."
+        ),
+    )
     classification = models.CharField(
         _("Einstufung"),
         max_length=12,
