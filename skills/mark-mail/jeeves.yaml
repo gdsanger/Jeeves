@@ -17,7 +17,7 @@ result_schema:
   additionalProperties: false
 actions:
   - name: mark
-    connection: m365
+    connection: {from: mailbox, path: mail_urn}
     tool: mark_mail
     arguments:
       mail_urn: {from: input, path: mail_urn}

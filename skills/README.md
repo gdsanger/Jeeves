@@ -33,4 +33,9 @@ actions:                    # writes, executed by code after approval, at most o
     tool: eingangsbeleg_erfassen
     arguments:
       dokument_id: {from: previous, path: 0.id}    # output of an earlier action (ADR 0034)
+  - name: mark
+    connection: {from: mailbox, path: mail_urn}    # the connection of that mail's mailbox
+    tool: mark_mail
+    arguments:
+      mail_urn: {from: input, path: mail_urn}
 ```

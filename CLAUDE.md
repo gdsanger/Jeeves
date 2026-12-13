@@ -38,7 +38,8 @@ Contract tests that guard these rules are named after the rule
   - Microsoft 365 is read, plus exactly two allow-listed writes: Jeeves' categories on a mail
     and a reply to its sender (`GraphClient.write`, ADR 0035). Both are built-in tools behind
     the tool gate (`jeeves.connections.m365_tools`); the recipient comes from the mail, never
-    from a model. The first mailbox sync is a baseline, old mail is never processed (ADR 0019).
+    from a model. Their skills name no connection slug: the action goes to the connection of the
+    mail's mailbox (`connection: {from: mailbox, path: mail_urn}`), one connection per tenant. The first mailbox sync is a baseline, old mail is never processed (ADR 0019).
   - Mail enters only through `jeeves.orchestration.mail`: poll records it, one job per mail
     fetches it, stores attachments, indexes the text and accepts one `mail.received` event per
     internet message id (ADR 0034). Mail text reaches a skill only in its own `<mail>` section

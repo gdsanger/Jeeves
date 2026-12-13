@@ -22,7 +22,7 @@ from jeeves.ai.models import AiCall
 from jeeves.approvals import service as approvals
 from jeeves.audit import service as audit
 from jeeves.audit.models import AuditEntry
-from jeeves.connections.models import Tool
+from jeeves.connections.models import MailMessage, Tool
 from jeeves.context import service as context
 from jeeves.core.urn import URN, InvalidURN
 from jeeves.memory import service as memory
@@ -140,6 +140,38 @@ def _file_urn(inputs: dict, path: str, trusted_inputs: dict | None) -> str:
     return str(value)
 
 
+def _mailbox_connection(path: str, inputs: dict, trusted_inputs: dict | None) -> str:
+    """Slug of the connection whose mailbox holds the mail at ``path``.
+
+    Read like a target argument: from the task's own inputs when a model chose the inputs.
+    """
+    try:
+        value = _path(_trusted_view(trusted_inputs) if trusted_inputs is not None else inputs, path)
+    except ActionResolutionError as exc:
+        raise ActionResolutionError(
+            "The mail that selects the connection is not among the task's own inputs.",
+            reason="target_from_model_output" if trusted_inputs is not None else exc.reason,
+        ) from exc
+    try:
+        parsed = URN.parse(str(value))
+    except InvalidURN:
+        parsed = None
+    if (
+        parsed is None
+        or (parsed.system, parsed.type) != ("jeeves", "mail")
+        or not (parsed.id.isdigit())
+    ):
+        raise ActionResolutionError("Not a mail URN.", reason="mail_invalid")
+    slug = (
+        MailMessage.objects.filter(pk=int(parsed.id))
+        .values_list("mailbox__connection__slug", flat=True)
+        .first()
+    )
+    if slug is None:
+        raise ActionResolutionError("Mail not found.", reason="mail_not_found")
+    return slug
+
+
 def resolve_action(
     spec: ActionSpec,
     *,
@@ -154,10 +186,13 @@ def resolve_action(
     Target arguments sourced from ``input`` are then read from the trusted inputs (the task's
     own inputs) only, so a model can never choose a target (ADR 0025).
     """
-    tool = Tool.objects.filter(connection__slug=spec.connection, name=spec.tool).first()
+    connection = spec.connection or _mailbox_connection(
+        spec.connection_from, inputs, trusted_inputs
+    )
+    tool = Tool.objects.filter(connection__slug=connection, name=spec.tool).first()
     if tool is None:
         raise ActionResolutionError(
-            f"Tool {spec.connection}/{spec.tool} is not in the catalogue.", reason="unknown_tool"
+            f"Tool {connection}/{spec.tool} is not in the catalogue.", reason="unknown_tool"
         )
     target_args = set(tool.target_args or [])
     arguments = {}
@@ -194,7 +229,7 @@ def resolve_action(
             arguments[arg] = targets[source.path]
     return {
         "name": spec.name,
-        "connection": spec.connection,
+        "connection": connection,
         "tool": spec.tool,
         "arguments": arguments,
         "target_args": sorted(target_args & set(arguments)),

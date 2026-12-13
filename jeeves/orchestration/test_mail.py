@@ -333,6 +333,73 @@ class ArgumentSourceTests(MailBase):
         )
         self.assertEqual(action["arguments"]["mail_urn"], "jeeves:mail:1")
 
+    def test_connection_from_mailbox_follows_the_mails_tenant(self):
+        # Two tenants, one M365 connection each, same skill (2026-12-13).
+        gds = Connection.objects.create(name="M365 GDS", slug="m365gds", kind="m365")
+        sync_tools(gds, [ToolSpec("t")], on_behalf_of=self.user)
+        box = Mailbox.objects.create(connection=gds, address="ca@gds.example")
+        spec = ActionSpec(
+            name="a",
+            connection="",
+            connection_from="mail_urn",
+            tool="t",
+            arguments={"mail_urn": ArgumentSource("input", path="mail_urn")},
+        )
+        own = self.mail()
+        other = self.mail(mailbox=box, graph_id="g1", internet_message_id="<g1@x>")
+        for mail, slug in ((own, "m365"), (other, "m365gds")):
+            action = runner.resolve_action(
+                spec, inputs={"mail_urn": str(mail.urn)}, result={}, targets={}
+            )
+            self.assertEqual(action["connection"], slug)
+
+    def test_connection_from_mailbox_ignores_the_agents_choice(self):
+        gds = Connection.objects.create(name="M365 GDS", slug="m365gds", kind="m365")
+        box = Mailbox.objects.create(connection=gds, address="ca@gds.example")
+        other = self.mail(mailbox=box, graph_id="g1", internet_message_id="<g1@x>")
+        spec = ActionSpec(
+            name="a", connection="", connection_from="mail_urn", tool="t", arguments={}
+        )
+        action = runner.resolve_action(
+            spec,
+            inputs={"mail_urn": str(other.urn)},
+            result={},
+            targets={},
+            trusted_inputs={"event": {"mail_urn": str(self.mail().urn)}},
+        )
+        self.assertEqual(action["connection"], "m365")
+        with self.assertRaises(runner.ActionResolutionError) as caught:
+            runner.resolve_action(
+                spec, inputs={"mail_urn": str(other.urn)}, result={}, targets={}, trusted_inputs={}
+            )
+        self.assertEqual(caught.exception.reason, "target_from_model_output")
+
+    def test_connection_from_mailbox_needs_a_known_mail(self):
+        spec = ActionSpec(
+            name="a", connection="", connection_from="mail_urn", tool="t", arguments={}
+        )
+        for value, reason in (("jeeves:mail:999", "mail_not_found"), ("x", "mail_invalid")):
+            with self.assertRaises(runner.ActionResolutionError) as caught:
+                runner.resolve_action(spec, inputs={"mail_urn": value}, result={}, targets={})
+            self.assertEqual(caught.exception.reason, reason)
+
+    def test_linter_accepts_only_mailbox_as_connection_source(self):
+        folder = Path(self.tmp.name) / "c"
+        folder.mkdir()
+        (folder / "SKILL.md").write_text("---\nname: c\ndescription: d\n---\nx\n")
+        head = (
+            "category: C\nmodel: {provider: anthropic, model: claude-haiku-5-5}\n"
+            "input_schema: {type: object}\nresult_schema: {type: object}\nactions:\n"
+        )
+        good = "  - {name: a, connection: {from: mailbox, path: mail_urn}, tool: t}\n"
+        (folder / "jeeves.yaml").write_text(head + good)
+        self.assertEqual(lint(folder), [])
+        for bad in ("{from: result, path: x}", "{from: mailbox}", "''"):
+            (folder / "jeeves.yaml").write_text(
+                head + f"  - {{name: a, connection: {bad}, tool: t}}\n"
+            )
+            self.assertTrue(any("connection" in p for p in lint(folder)), bad)
+
     def test_linter_requires_previous_to_point_backwards(self):
         folder = Path(self.tmp.name) / "s"
         folder.mkdir()
