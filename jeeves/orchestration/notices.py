@@ -17,8 +17,8 @@ human) counts towards "Braucht dich".
 The ``kigis-drafts`` watch (ADR 0054) reads KiGis' outgoing invoices still in draft, e.g. those
 a contract run created. Unlike the tile's watches it counts towards "Braucht dich": a draft
 waits for the person (check, finalise, send in KiGis), not for a customer. The person may hide
-one ("Ausblenden"); it stays hidden while KiGis lists it as a draft. Jeeves never finalises or
-sends it.
+one ("Ausblenden"); it stays hidden while KiGis lists it as a draft. Preview and sending after
+approval live in ``jeeves.orchestration.kigis_drafts`` (ADR 0058).
 
 The ``sentry`` watch lists unresolved Sentry issues (``search_issues``). A Sentry notice keeps the
 issue's short id and project in ``Notice.data``; from there the person can ask the skill
@@ -44,6 +44,7 @@ from urllib.parse import quote, urlparse
 from django.db import transaction
 from django.utils import timezone
 
+from jeeves.approvals.models import Proposal
 from jeeves.audit import service as audit
 from jeeves.connections.mcp_client import McpError, ToolResult
 from jeeves.connections.models import Connection, Tool
@@ -795,6 +796,24 @@ def resolve_internal(source: str) -> int:
 
 
 SENTRY_SKILL = "sentry-to-agira"
+KIGIS_SEND_SKILL = "kigis-invoice-send"
+# Proposals in these states hold a KiGis draft; its notice steps back meanwhile (ADR 0058).
+KIGIS_SEND_HOLDING = ("pending", "unclear", "approved", "executed")
+
+
+def kigis_drafts_handled(user) -> set[str]:
+    """Document ids of KiGis drafts a send proposal holds (open, approved or executed). Their
+    notices step back, so one draft is one entry under "Braucht dich"; a rejected, expired or
+    failed proposal brings the notice back."""
+    ids = set()
+    for actions in Proposal.objects.filter(
+        on_behalf_of=user, skill=KIGIS_SEND_SKILL, status__in=KIGIS_SEND_HOLDING
+    ).values_list("actions", flat=True):
+        for action in actions or []:
+            value = (action.get("arguments") or {}).get("beleg_id")
+            if isinstance(value, str):
+                ids.add(value)
+    return ids
 
 
 def sentry_handled(user) -> set[str]:
@@ -821,6 +840,7 @@ def open_notices(user):
         )
         .exclude(source__in=BOARD_SOURCES)
         .exclude(source="sentry", key__in=sentry_handled(user))
+        .exclude(source="kigis-drafts", key__in=kigis_drafts_handled(user))
     )
 
 
