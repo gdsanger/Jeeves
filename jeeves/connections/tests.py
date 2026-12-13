@@ -205,6 +205,14 @@ class McpClientTests(Base):
         self.assertIsNone(auth_headers(self.conn, ""))
         self.conn.config = {"url": "https://x/mcp/", "token_header": "x-agira-user-token"}
         self.assertEqual(auth_headers(self.conn, "s3"), {"x-agira-user-token": "s3"})
+        # OAuth tokens always go as Bearer, even with a leftover token_header.
+        self.conn.config = {
+            "url": "https://x/oauth/mcp",
+            "auth": "oauth",
+            "token_header": "x-agira-user-token",
+        }
+        self.assertEqual(auth_headers(self.conn, "at"), {"Authorization": "Bearer at"})
+        self.conn.config = {"url": "https://x/mcp/", "token_header": "x-agira-user-token"}
         self.conn.config["token_header"] = "bad header\r\n"
         with self.assertRaises(McpError):
             auth_headers(self.conn, "s3")
