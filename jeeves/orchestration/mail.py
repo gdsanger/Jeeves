@@ -48,29 +48,37 @@ def _queue_ingest(mail_id: int) -> None:
     transaction.on_commit(lambda: async_task(JOB_INGEST_MAIL, mail_id))
 
 
+def _sync_error(exc: Exception) -> str:
+    """A short, content-free reason: exception type, HTTP status and Graph or Entra code."""
+    parts = [type(exc).__name__]
+    if isinstance(exc, m365.GraphError):
+        if exc.status:
+            parts.append(str(exc.status))
+        if exc.code:
+            parts.append(exc.code)
+    return " · ".join(parts)
+
+
 def poll_mailboxes(*, client_factory=None) -> int:
     """Record new mail of every enabled mailbox; returns how many were recorded."""
     user = principal()
     recorded = 0
-    for mailbox in Mailbox.objects.filter(enabled=True, connection__enabled=True):
-        client = client_factory(mailbox.connection) if client_factory else None
+    for mailbox in Mailbox.objects.filter(enabled=True, connection__enabled=True).order_by("pk"):
         try:
+            client = client_factory(mailbox.connection) if client_factory else None
             headers = m365.sync_mailbox(mailbox, on_behalf_of=user, client=client)
-        except m365.GraphError as exc:
+        except Exception as exc:  # noqa: BLE001 - one broken mailbox must not stop the others
             # DeltaExpired included: a person decides how to resume (reset the delta link).
-            log.warning(
-                "Mailbox %s: sync failed (%s, status %s, code %s)",
-                mailbox.pk,
-                type(exc).__name__,
-                exc.status,
-                exc.code,
-            )
+            error = _sync_error(exc)
+            log.warning("Mailbox %s: sync failed (%s)", mailbox.pk, error)
+            mailbox.sync_error, mailbox.sync_error_at = error[:200], timezone.now()
+            mailbox.save(update_fields=["sync_error", "sync_error_at"])
             audit.record(
                 action="connections.mailbox_sync_failed",
                 on_behalf_of=user,
                 outcome=AuditEntry.Outcome.FAILED,
                 object_urn=mailbox.connection.urn,
-                details={"mailbox_id": mailbox.pk, "error": type(exc).__name__},
+                details={"mailbox_id": mailbox.pk, "error": error[:200]},
             )
             continue
         for header in headers:

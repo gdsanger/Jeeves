@@ -125,7 +125,18 @@ class GraphClient:
         except KeyError as exc:
             raise GraphError(f"Missing config value {exc}.") from exc
         if response.status_code != 200:
-            raise GraphError("Token request failed.", status=response.status_code)
+            # Entra answers e.g. invalid_client / AADSTS7000215 (wrong secret) or AADSTS90002
+            # (unknown tenant). Only the codes are kept, never the description text.
+            code = ""
+            try:
+                body = response.json()
+                code = body.get("error", "")
+                aadsts = re.search(r"AADSTS\d+", body.get("error_description", ""))
+                if aadsts:
+                    code = f"{code} {aadsts.group(0)}".strip()
+            except ValueError:
+                pass
+            raise GraphError("Token request failed.", status=response.status_code, code=code)
         body = response.json()
         self._token = body["access_token"]
         self._token_expires = time.monotonic() + int(body.get("expires_in", 3600)) - 60
@@ -233,7 +244,10 @@ def sync_mailbox(mailbox: Mailbox, *, on_behalf_of, client: GraphClient | None =
         headers, delta = _walk(client, mailbox.delta_link, None, keep=True)
     mailbox.delta_link = delta
     mailbox.last_sync_at = timezone.now()
-    mailbox.save(update_fields=["delta_link", "baseline_at", "last_sync_at"])
+    mailbox.sync_error, mailbox.sync_error_at = "", None
+    mailbox.save(
+        update_fields=["delta_link", "baseline_at", "last_sync_at", "sync_error", "sync_error_at"]
+    )
     audit.record(
         action="connections.mailbox_synced",
         on_behalf_of=on_behalf_of,
