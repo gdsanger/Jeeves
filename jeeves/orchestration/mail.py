@@ -58,6 +58,13 @@ def poll_mailboxes(*, client_factory=None) -> int:
             headers = m365.sync_mailbox(mailbox, on_behalf_of=user, client=client)
         except m365.GraphError as exc:
             # DeltaExpired included: a person decides how to resume (reset the delta link).
+            log.warning(
+                "Mailbox %s: sync failed (%s, status %s, code %s)",
+                mailbox.pk,
+                type(exc).__name__,
+                exc.status,
+                exc.code,
+            )
             audit.record(
                 action="connections.mailbox_sync_failed",
                 on_behalf_of=user,
