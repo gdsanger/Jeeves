@@ -3,6 +3,7 @@ model: {provider: anthropic, model: claude-haiku-5-5, effort: low}
 max_tokens: 1024
 cost_limit_eur: 0.03
 label: Als Aufgabe nach KiGis
+suggest_for: [mail]
 input_schema:
   type: object
   properties:
