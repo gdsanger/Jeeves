@@ -87,7 +87,7 @@ Contract tests that guard these rules are named after the rule
   - Private uploads are archived inside Jeeves (`archive-private`, A, no actions): code adds the
     labels `privat` + `aufbewahren`, the read fields and a neutral title built by code (kind,
     issuer, date; never the model's title) through `jeeves.context`; the file stays where storage
-    put it, no second copy (ADR 0060).
+    put it, no second copy (ADR 0061).
   - An open proposal of an upload skill offers the other upload skills ("Stattdessen", only
     `jeeves.orchestration.uploads`): candidates from declarations, inputs rebuilt from the stored
     upload, nothing runs before the click; the click closes the old proposal (ADR 0052).

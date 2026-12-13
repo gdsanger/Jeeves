@@ -13,7 +13,7 @@ A person can take a source out of the index (``remove_from_index``, ADR 0056): i
 deleted and the row stays as a tombstone, so a sync or a repeated upload does not index it
 again until ``restore`` lifts it. The original (mailbox, Outline, storage) is never touched.
 
-A private upload can be archived (``archive_source``, ADR 0060): labels, a neutral title and the
+A private upload can be archived (``archive_source``, ADR 0061): labels, a neutral title and the
 fields its skill read; the file stays where ``jeeves.storage`` put it.
 """
 
@@ -283,7 +283,7 @@ ARCHIVE_CONTEXTS = ("privat", "aufbewahren")
 
 
 def archive_source(urn: str, *, title: str, fields: dict, run_urn: str = "") -> Source | None:
-    """Archive an indexed upload as a private document (ADR 0060).
+    """Archive an indexed upload as a private document (ADR 0061).
 
     Code writes this; the archive skill only returned the fields. The source gets a neutral
     title, the labels ``privat`` and ``aufbewahren`` (added to the ones it has) and the fields

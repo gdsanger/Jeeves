@@ -1,4 +1,4 @@
-"""Archiving private uploads (ADR 0060)."""
+"""Archiving private uploads (ADR 0061)."""
 
 from __future__ import annotations
 

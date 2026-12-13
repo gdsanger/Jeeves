@@ -1,4 +1,4 @@
-# ADR 0060: Private uploads are archived in Jeeves
+# ADR 0061: Private uploads are archived in Jeeves
 
 - Status: Accepted
 - Date: 2026-12-13
