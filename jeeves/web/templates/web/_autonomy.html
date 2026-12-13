@@ -1,0 +1,25 @@
+{% load i18n %}<div class="card autonomy" id="autonomy">
+  <h2>{% translate "Autonomiegrad" %}<a class="more" href="{% url 'web:control_room' %}#autonomiegrad">{% translate "je Skill" %}</a></h2>
+  <div class="auto-body">
+    <div class="gauge" title="{% blocktranslate with a=autonomy.week.autonomous n=autonomy.week.total %}{{ a }} von {{ n }} Fällen in 7 Tagen ohne dich{% endblocktranslate %}">
+      <svg viewBox="0 0 120 120" width="120" height="120" aria-hidden="true">
+        <circle cx="60" cy="60" r="52" fill="none" stroke="var(--line)" stroke-width="9"/>
+        {% if autonomy.week.total %}<circle cx="60" cy="60" r="52" fill="none" stroke="url(#auto-grad)" stroke-width="9" stroke-linecap="round" stroke-dasharray="{% widthratio autonomy.week.percent 100 327 %} 327" transform="rotate(-90 60 60)"/>{% endif %}
+        <circle cx="60" cy="60" r="40" fill="none" stroke="#c9a25a" stroke-opacity=".35" stroke-width="1" stroke-dasharray="2 6"/>
+        <defs><linearGradient id="auto-grad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#5fb3a8"/><stop offset="100%" stop-color="#e6c784"/></linearGradient></defs>
+      </svg>
+      <div class="gauge-center">
+        {% if autonomy.week.total %}<b class="serif">{{ autonomy.week.percent }}<small>%</small></b>{% else %}<b class="serif muted">–</b>{% endif %}
+        <span>{% translate "7 Tage" %}</span>
+      </div>
+    </div>
+    <div class="auto-figs">
+      <div><b>{% if autonomy.today.total %}{{ autonomy.today.percent }} %{% else %}–{% endif %}</b><span>{% blocktranslate count n=autonomy.today.total %}heute · {{ n }} Fall{% plural %}heute · {{ n }} Fälle{% endblocktranslate %}</span></div>
+      <div><b>{% if autonomy.month.total %}{{ autonomy.month.percent }} %{% else %}–{% endif %}</b><span>{% blocktranslate count n=autonomy.month.total %}30 Tage · {{ n }} Fall{% plural %}30 Tage · {{ n }} Fälle{% endblocktranslate %}</span></div>
+      <div>{% if autonomy.trend is None %}<b class="muted">–</b>{% elif autonomy.trend > 0 %}<b class="up">▲ {{ autonomy.trend }}</b>{% elif autonomy.trend < 0 %}<b class="down">▼ {{ autonomy.trend_abs }}</b>{% else %}<b>＝</b>{% endif %}<span>{% translate "Punkte zur Vorwoche" %}</span></div>
+    </div>
+  </div>
+  {% if autonomy.week.total %}<p class="muted small">{% blocktranslate with a=autonomy.week.autonomous n=autonomy.week.total %}{{ a }} von {{ n }} Fällen liefen in den letzten 7 Tagen ganz ohne dich.{% endblocktranslate %}</p>{% else %}<p class="muted small">{% translate "In den letzten 7 Tagen ist noch nichts fertig geworden." %}</p>{% endif %}
+  {% if autonomy.reasons %}<div class="auto-reasons">{% for reason, n in autonomy.reasons %}<span class="tag reason-{{ reason }}">{% include "web/_autonomy_reason.html" with reason=reason only %} · {{ n }}</span>{% endfor %}<span class="muted small">{% translate "(30 Tage)" %}</span></div>{% endif %}
+  {% if autonomy.candidates %}<p class="small auto-cand">{% translate "Kandidaten für Kategorie A:" %} {% for name in autonomy.candidates %}<b>{{ name }}</b>{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+</div>

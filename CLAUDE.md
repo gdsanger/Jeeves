@@ -95,6 +95,9 @@ Contract tests that guard these rules are named after the rule
     (idempotent per case via an event), rules decide, category A runs by rule unless paused.
     The Agira merge reconciler records only merges Agira confirms with GitHub; Jeeves never
     merges (ADR 0038).
+  - The degree of autonomy is counted by code only in `jeeves.orchestration.autonomy`, from tasks
+    and proposals; notices are never cases, and a "Kandidat für A" is a hint, never a rule change
+    (ADR 0045).
   - Audit entries only through `jeeves.audit.service.record()`.
   - Work starts only through `jeeves.orchestration.service` (submit, accept_event, schedules).
     Every skill or agent run carries the URN of its task (ADR 0026).
