@@ -22,6 +22,8 @@ from jeeves.core.urn import URN
 from .models import AiCall, ModelPrice
 from .providers import get_provider
 from .providers.base import (
+    ATTACHMENT_TYPES,
+    Attachment,
     Completion,
     CompletionRequest,
     Embeddings,
@@ -32,6 +34,7 @@ from .providers.base import (
 )
 
 __all__ = [
+    "Attachment",
     "BudgetExceeded",
     "GatewayError",
     "Message",
@@ -195,7 +198,20 @@ def _settle(
     )
 
 
+def _check_attachments(messages: list[Message]) -> None:
+    """Only images and PDFs of known types reach a model (ADR 0046). Checked before anything is
+    booked: a wrong type is a programming error, not a model call."""
+    for message in messages:
+        for attachment in message.attachments:
+            if attachment.media_type not in ATTACHMENT_TYPES or not attachment.data:
+                raise GatewayError(
+                    f"Attachment type {attachment.media_type!r} is not supported.",
+                    error_type="unsupported_attachment",
+                )
+
+
 def _call(choice: ModelChoice, kind: str, request: CompletionRequest, *, skill, run_urn):
+    _check_attachments(request.messages)
     price = _guard(choice, kind, skill, run_urn)
     started = time.monotonic()
     try:

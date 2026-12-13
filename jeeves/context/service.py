@@ -4,6 +4,10 @@ Text is chunked, embedded with BGE-M3 through the AI gateway and stored with the
 model. If the embedding host is unreachable, chunks are still stored and found by keywords;
 ``reindex_pending`` embeds them later. Search combines vector similarity and PostgreSQL
 full-text search (German) by reciprocal rank fusion.
+
+Images and scans carry no text layer. They are read by a skill through the AI gateway (ADR
+0046); this module only hands out the prepared file (``attachment_for``) and indexes what the
+skill's result says (``index_reading``), as text like any other source.
 """
 
 from __future__ import annotations
@@ -23,6 +27,7 @@ from jeeves.ai import gateway
 from jeeves.core.urn import URN
 from jeeves.storage.models import Upload
 
+from . import visual
 from .chunking import chunk_text
 from .extraction import ExtractionError, extract
 from .models import Chunk, Source
@@ -155,7 +160,12 @@ def _read_upload_text(upload: Upload) -> str:
 
 
 def index_upload(upload: Upload) -> Source:
-    """Extract and index an upload. A file without readable text becomes ``empty``."""
+    """Extract and index an upload. A file without readable text becomes ``empty``; whether it
+    is then read by vision is the orchestrator's decision (``needs_reading``)."""
+    existing = Source.objects.filter(urn=str(upload.urn)).first()
+    if existing is not None and (existing.metadata or {}).get("read_by") == "vision":
+        # Uploads are content-addressed: the file cannot have changed, keep what was read.
+        return existing
     try:
         text = _read_upload_text(upload)
         error = ""
@@ -172,6 +182,80 @@ def index_upload(upload: Upload) -> Source:
         source.status, source.error_type = Source.Status.FAILED, error
         source.save(update_fields=["status", "error_type", "updated_at"])
     return source
+
+
+def needs_reading(upload: Upload) -> bool:
+    """An image, or a PDF without a text layer, that has no text in the index yet."""
+    source = Source.objects.filter(urn=str(upload.urn)).first()
+    if source is None or source.status not in (Source.Status.EMPTY, Source.Status.READING):
+        return False
+    return bool(visual.kind(upload.content_type, upload.original_name))
+
+
+def is_visual(urn: str) -> bool:
+    """Whether ``urn`` names an upload that is an image or a PDF (no file is read)."""
+    upload = _upload_from_urn(urn)
+    return upload is not None and bool(visual.kind(upload.content_type, upload.original_name))
+
+
+def attachment_for(urn: str) -> gateway.Attachment | None:
+    """The upload behind ``urn`` as an image or PDF for a model, or ``None`` if it is neither
+    or cannot be prepared (too many pages, unreadable image format)."""
+    upload = _upload_from_urn(urn)
+    if upload is None or not visual.kind(upload.content_type, upload.original_name):
+        return None
+    try:
+        with upload.file.open("rb") as handle:
+            data = handle.read()
+        return visual.prepare(data, upload.content_type, upload.original_name)
+    except (visual.VisualError, OSError):
+        return None
+
+
+def mark_reading(urn: str) -> None:
+    """The upload is queued for vision; the "Kontext" page shows it as "Wird erkannt"."""
+    Source.objects.filter(urn=str(urn), status=Source.Status.EMPTY).update(
+        status=Source.Status.READING, error_type="", updated_at=timezone.now()
+    )
+
+
+def reading_failed(urn: str, reason: str) -> None:
+    """Vision gave no usable result (or cannot read the file): ``empty``, with the reason."""
+    Source.objects.filter(
+        urn=str(urn), status__in=(Source.Status.READING, Source.Status.EMPTY)
+    ).update(status=Source.Status.EMPTY, error_type=reason[:100], updated_at=timezone.now())
+
+
+def index_reading(
+    urn: str, *, description: str, text: str, document_type: str = "", run_urn: str = ""
+) -> Source | None:
+    """Index what vision read from an upload: a short description and the text it shows.
+
+    Code writes this; the skill only returned it. Returns ``None`` if the upload is gone or got
+    a text layer in the meantime (nothing is overwritten)."""
+    source = Source.objects.filter(urn=str(urn)).first()
+    if source is None or source.status not in (Source.Status.EMPTY, Source.Status.READING):
+        return None
+    description, text = (description or "").strip(), (text or "").strip()
+    parts = []
+    if description:
+        parts.append(f"Bildbeschreibung: {description}")
+    if text:
+        parts.append(f"Erkannter Text:\n{text}")
+    metadata = {
+        **(source.metadata or {}),
+        "read_by": "vision",
+        "document_type": document_type[:40],
+        "reading_run": run_urn,
+    }
+    return index_text(
+        source.urn,
+        kind=source.kind,
+        title=source.title,
+        text="\n\n".join(parts),
+        contexts=source.contexts,
+        metadata=metadata,
+    )
 
 
 def text_for(urn: str, *, max_chars: int | None = None) -> str:

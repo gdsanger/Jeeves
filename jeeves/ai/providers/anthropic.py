@@ -2,14 +2,42 @@
 
 from __future__ import annotations
 
+import base64
+
 import anthropic
 from django.conf import settings
 
-from .base import Completion, CompletionRequest, Embeddings, ProviderError, ProviderRefusal, Usage
+from .base import (
+    IMAGE_TYPES,
+    Completion,
+    CompletionRequest,
+    Embeddings,
+    Message,
+    ProviderError,
+    ProviderRefusal,
+    Usage,
+)
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 # Models that accept server-side refusal fallbacks with ``fallbacks="default"``.
 FALLBACK_MODELS = frozenset({"claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2"})
+
+
+def _message(message: Message) -> dict:
+    """Plain text, or content blocks with the attachments first (images and PDFs)."""
+    if not message.attachments:
+        return {"role": message.role, "content": message.content}
+    blocks = []
+    for attachment in message.attachments:
+        source = {
+            "type": "base64",
+            "media_type": attachment.media_type,
+            "data": base64.standard_b64encode(attachment.data).decode("ascii"),
+        }
+        kind = "image" if attachment.media_type in IMAGE_TYPES else "document"
+        blocks.append({"type": kind, "source": source})
+    blocks.append({"type": "text", "text": message.content})
+    return {"role": message.role, "content": blocks}
 
 
 class AnthropicProvider:
@@ -35,7 +63,7 @@ class AnthropicProvider:
         params: dict = {
             "model": request.model,
             "max_tokens": request.max_tokens,
-            "messages": [{"role": m.role, "content": m.content} for m in request.messages],
+            "messages": [_message(m) for m in request.messages],
         }
         if request.system:
             params["system"] = request.system

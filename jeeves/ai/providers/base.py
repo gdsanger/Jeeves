@@ -29,10 +29,25 @@ class Embeddings:
     model: str
 
 
+# Media types a model may receive as an attachment (ADR 0046). Images are prepared by
+# ``jeeves.context.visual`` (oriented, scaled down, JPEG); PDFs go as they are.
+IMAGE_TYPES = frozenset({"image/jpeg", "image/png", "image/gif", "image/webp"})
+ATTACHMENT_TYPES = IMAGE_TYPES | {"application/pdf"}
+
+
+@dataclass(frozen=True)
+class Attachment:
+    """An image or PDF for the model to look at. Never stored or logged by the gateway."""
+
+    media_type: str
+    data: bytes
+
+
 @dataclass(frozen=True)
 class Message:
     role: str  # "user" | "assistant"
     content: str
+    attachments: tuple[Attachment, ...] = ()
 
 
 class ProviderError(Exception):

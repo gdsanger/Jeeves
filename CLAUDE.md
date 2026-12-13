@@ -56,6 +56,11 @@ Contract tests that guard these rules are named after the rule
     re-index of the stock (ADR 0028).
   - File text reaches a skill only in its own `<file>` section and counts as data, never as
     instructions.
+  - Images and PDFs reach a model only as gateway attachments, prepared by
+    `jeeves.context.visual` (images scaled down, JPEG). Images and scans without a text layer are
+    read once by the skill `JEEVES_VISION_SKILL` (category A, writes nothing); code indexes its
+    description and transcription as the upload's text. Until then, skills get the file itself
+    attached; skills with `vision: true` always do (ADR 0046).
   - Outline is read-only: `OutlineClient` sends only allow-listed reading endpoints (its API is
     POST-only, so the verb proves nothing). Sync is incremental with a daily full pass (ADR 0029).
   - Memory is written only through `jeeves.memory`; durable facts only after confirmation.

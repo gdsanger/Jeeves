@@ -15,6 +15,7 @@ class Source(models.Model):
     class Status(models.TextChoices):
         INDEXED = "indexed", _("Indiziert")
         KEYWORDS_ONLY = "keywords", _("Nur Stichworte (ohne Embeddings)")
+        READING = "reading", _("Wird erkannt")
         EMPTY = "empty", _("Kein Text")
         FAILED = "failed", _("Fehlgeschlagen")
 

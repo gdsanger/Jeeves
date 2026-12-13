@@ -14,6 +14,7 @@ label: Als Eingangsbeleg nach KiGis   # German, for buttons and suggestions (ADR
 suggest_for: [upload]       # offered after an upload without instruction; [todo]: hand-over of a todo (needs input todo_urn, ADR 0042)
 quick_action: false         # button on the dashboard; needs an input schema without required
 context_sources: [sentry_issue, search, agira_open_items, agira_projects]   # optional prompt sections built by code
+vision: false               # true: always attach the uploaded image/PDF (else only while it has no text, ADR 0046)
 input_schema: {type: object, properties: {...}, required: [...]}
 result_schema: {type: object, properties: {...}, required: [...], additionalProperties: false}
 actions:                    # writes, executed by code after approval, at most once
