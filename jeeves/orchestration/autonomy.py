@@ -65,7 +65,7 @@ def _proposal_reasons(proposal: Proposal, corrected: set[str]) -> set[str]:
     reasons: set[str] = set()
     if str(proposal.urn) in corrected:
         reasons.add("corrected")
-    if status in (Proposal.Status.UNCLEAR, Proposal.Status.DISMISSED):
+    if status in (Proposal.Status.UNCLEAR, Proposal.Status.DISMISSED, Proposal.Status.FOLDED):
         reasons.add("unclear")
     elif status == Proposal.Status.PENDING:
         reasons.add("waiting")

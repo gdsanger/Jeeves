@@ -227,6 +227,24 @@ class AgentRunnerTests(TempDefinitions):
         proposal = Proposal.objects.get()
         self.assertEqual((proposal.status, proposal.category), (Proposal.Status.UNCLEAR, "C"))
 
+    def test_unclear_step_is_folded_into_the_unclear_agent_proposal(self):
+        long = "Die Mail ist eine automatische Ankündigung ohne Anfrage an Christian. " * 5
+        run, _ = self.drive([step(), envelope(status="unclear"), finish("unclear", long)])
+        step_proposal = Proposal.objects.get(skill="triage")
+        agent_proposal = Proposal.objects.get(skill="agent:mail-butler")
+        self.assertEqual(step_proposal.status, Proposal.Status.FOLDED)
+        self.assertIn(str(agent_proposal.urn), step_proposal.decision_note)
+        self.assertEqual(agent_proposal.status, Proposal.Status.UNCLEAR)
+        self.assertEqual(list(run.step_proposals()), [step_proposal])
+        self.assertEqual(
+            agent_proposal.title,
+            "mail-butler: Die Mail ist eine automatische Ankündigung ohne Anfrage an Christian.",
+        )
+
+    def test_pending_step_is_not_folded(self):
+        run, _ = self.drive([step(), envelope(), finish("unclear", "Nicht sicher.")])
+        self.assertEqual(Proposal.objects.get(skill="triage").status, Proposal.Status.PENDING)
+
     def test_unreadable_decision_is_unclear(self):
         run, _ = self.drive(["kein json"])
         self.assertEqual((run.status, run.error_type), ("unclear", "decision_unreadable"))

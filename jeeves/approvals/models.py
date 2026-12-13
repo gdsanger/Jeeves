@@ -34,6 +34,7 @@ class Proposal(models.Model):
         EXECUTED = "executed", _("Ausgeführt")
         FAILED = "failed", _("Fehlgeschlagen")
         DISMISSED = "dismissed", _("Erledigt")
+        FOLDED = "folded", _("Zusammengeführt")
 
     OPEN = (Status.PENDING, Status.UNCLEAR)
 

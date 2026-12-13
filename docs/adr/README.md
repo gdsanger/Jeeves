@@ -54,3 +54,4 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0048](0048-receipts-become-expense-claims-in-moneyplan.md) | Receipts become expense claims in MoneyPlan | Accepted |
 | [0049](0049-calendar-appointments-today-and-tomorrow.md) | Calendar appointments under "Heute & morgen" | Accepted |
 | [0050](0050-no-duplicate-or-low-value-facts.md) | No duplicate or low-value facts in memory | Accepted |
+| [0051](0051-closing-unclear-proposals.md) | Closing unclear proposals, one entry per agent case | Accepted |

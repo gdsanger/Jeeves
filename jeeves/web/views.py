@@ -60,6 +60,7 @@ PROBLEM_MESSAGES = {
     "expired": gettext_lazy("Der Vorschlag ist abgelaufen."),
     "not_pending": gettext_lazy("Der Vorschlag ist nicht mehr offen."),
     "not_open": gettext_lazy("Der Vorschlag ist nicht mehr offen."),
+    "not_unclear": gettext_lazy("Nur ein unklarer Vorschlag lässt sich verwerfen."),
 }
 
 
@@ -178,8 +179,13 @@ def proposal_detail(request, pk: int):
         for index, action in enumerate(proposal.actions)
     ]
     run = None
+    step_proposals = []
     if proposal.run_urn.startswith("jeeves:run:"):
         run = SkillRun.objects.filter(pk=proposal.run_urn.rsplit(":", 1)[-1]).first()
+    elif proposal.run_urn.startswith("jeeves:agentrun:"):
+        agent_run = AgentRun.objects.filter(pk=proposal.run_urn.rsplit(":", 1)[-1]).first()
+        if agent_run is not None:
+            step_proposals = list(agent_run.step_proposals().filter(on_behalf_of=request.user))
     return render(
         request,
         "web/proposal.html",
@@ -190,6 +196,7 @@ def proposal_detail(request, pk: int):
             "open_states": list(Proposal.OPEN),
             "run": run,
             "run_result": json.dumps(run.result, ensure_ascii=False, indent=2) if run else "",
+            "step_proposals": step_proposals,
             "sentry_issue": sentry.short_id_of(proposal),
             "sentry_notice": sentry.notice_of(proposal),
             **_missing_rule(proposal),
@@ -259,7 +266,19 @@ def proposal_reject(request, pk: int):
 @login_required
 @require_POST
 def proposal_discard(request, pk: int):
+    """Nothing to do. A Sentry proposal also quiets its notice; any other unclear proposal is
+    simply closed as discarded."""
     proposal = get_object_or_404(_own_proposals(request), pk=pk)
+    if not sentry.short_id_of(proposal):
+        try:
+            approvals.discard(
+                proposal, by_user=request.user, note=request.POST.get("note", "")[:2000]
+            )
+        except approvals.ProposalError as exc:
+            _report(request, exc)
+            return redirect("web:proposal", pk=pk)
+        messages.success(request, _("Verworfen: nichts zu tun."))
+        return redirect("web:inbox")
     try:
         sentry.discard(proposal, by_user=request.user, note=request.POST.get("note", "")[:1900])
     except orchestration.OfferError as exc:

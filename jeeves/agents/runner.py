@@ -109,7 +109,7 @@ def _finish(run: AgentRun, status: str, *, error_type: str = "", summary: str = 
             skill=f"agent:{run.agent}",
             run_urn=run.urn,
             category="C",
-            title=f"{run.agent}: " + (run.summary[:200] or error_type or str(status)),
+            title=f"{run.agent}: " + (run.summary or error_type or str(status)),
             actions=[],
             on_behalf_of=run.on_behalf_of,
             summary=run.summary or error_type,
@@ -117,6 +117,8 @@ def _finish(run: AgentRun, status: str, *, error_type: str = "", summary: str = 
             unclear=True,
         )
         run.proposal_urn = str(proposal.urn)
+        # A step that ended unclear is the same case: the agent's proposal carries it.
+        approvals.fold(run.step_proposals().filter(status=Proposal.Status.UNCLEAR), into=proposal)
     run.save()
     audit.record(
         action="agents.run_finished",
