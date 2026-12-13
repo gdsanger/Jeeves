@@ -280,11 +280,21 @@ class M365Tests(Base):
 
 
 class M365ReadOnlyContract(TestCase):
-    """Microsoft 365 is read-only in K1 (ADR 0019): the Graph client only has GET."""
+    """Microsoft 365 is read-only (ADR 0019) except for the allow-list of ADR 0035: the Graph
+    client has GET plus one ``write`` method that only sends the allow-listed calls."""
 
     def test_graph_client_has_no_write_methods(self):
         for name in ("post", "put", "patch", "delete", "send"):
             self.assertFalse(hasattr(m365.GraphClient, name), name)
+
+    def test_write_allow_list_is_categories_and_reply_only(self):
+        self.assertEqual(
+            [(method, keys) for method, _pattern, keys in m365.WRITE_ALLOW_LIST],
+            [("PATCH", {"categories"}), ("POST", {"comment"})],
+        )
+        patterns = [pattern.pattern for _m, pattern, _k in m365.WRITE_ALLOW_LIST]
+        self.assertTrue(patterns[0].endswith("/messages/[^/]+$"))
+        self.assertTrue(patterns[1].endswith("/messages/[^/]+/reply$"))
 
 
 @override_settings(JEEVES_ENCRYPTION_KEYS=[KEY])

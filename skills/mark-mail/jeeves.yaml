@@ -1,0 +1,24 @@
+category: A
+model: {provider: anthropic, model: claude-haiku-5-5, effort: low}
+max_tokens: 512
+cost_limit_eur: 0.01
+input_schema:
+  type: object
+  properties:
+    mail_urn: {type: string, pattern: "^jeeves:mail:[0-9]+$"}
+    kind: {type: string}
+    proposed: {type: boolean}
+  required: [mail_urn, kind, proposed]
+result_schema:
+  type: object
+  properties:
+    label: {type: string, enum: [proposal, info, newsletter, spam, personal, unclear]}
+  required: [label]
+  additionalProperties: false
+actions:
+  - name: mark
+    connection: m365
+    tool: mark_mail
+    arguments:
+      mail_urn: {from: input, path: mail_urn}
+      label: {from: result, path: label}

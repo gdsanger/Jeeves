@@ -95,6 +95,7 @@ def accept_event(
     occurred_at=None,
     object_urn: str = "",
     payload: dict | None = None,
+    contexts=(),
 ) -> tuple[Event, bool]:
     """Accept an event once; a repeated ``(source, external_id)`` returns the first one.
 
@@ -129,6 +130,7 @@ def accept_event(
                 on_behalf_of=on_behalf_of,
                 origin=Task.Origin.EVENT,
                 origin_urn=str(event.urn),
+                contexts=contexts,
             )
     return event, True
 

@@ -17,7 +17,7 @@ from jeeves.skills.models import SkillRun
 from jeeves.skills.runner import run_skill
 from jeeves.storage.models import Upload
 
-from . import service
+from . import mail, service
 from .models import Task
 
 
@@ -175,3 +175,11 @@ def sync_sources() -> None:
 
 def condense_experience() -> None:
     memory.condense_experience()
+
+
+def poll_mailboxes() -> None:
+    mail.poll_mailboxes()
+
+
+def ingest_mail(mail_id: int) -> None:
+    mail.ingest_mail(mail_id)

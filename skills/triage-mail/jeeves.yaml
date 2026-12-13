@@ -1,0 +1,24 @@
+category: A
+model: {provider: anthropic, model: claude-haiku-5-5, effort: low}
+max_tokens: 1024
+cost_limit_eur: 0.02
+input_schema:
+  type: object
+  properties:
+    mail_urn: {type: string, pattern: "^jeeves:mail:[0-9]+$"}
+    contexts: {type: array, items: {type: string}}
+  required: [mail_urn]
+result_schema:
+  type: object
+  properties:
+    kind:
+      type: string
+      enum: [issue, support, invoice, info, newsletter, spam, personal]
+    invoice_attachment_urn: {type: string}
+    product: {type: string}
+    contexts: {type: array, items: {type: string}}
+    urgent: {type: boolean}
+    summary: {type: string}
+    suggested_step: {type: string}
+  required: [kind, invoice_attachment_urn, product, contexts, urgent, summary, suggested_step]
+  additionalProperties: false

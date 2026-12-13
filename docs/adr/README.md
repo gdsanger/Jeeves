@@ -37,3 +37,5 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0031](0031-docker-on-the-linux-box-deployed-after-merge.md) | Docker on the Linux box, deployed after every merge to main | Accepted |
 | [0032](0032-oauth-client-for-mcp-connections.md) | OAuth client for MCP connections | Accepted |
 | [0033](0033-jeeves-mcp-server-with-oauth-and-skill-drafts.md) | Jeeves MCP server with OAuth and skill drafts | Accepted |
+| [0034](0034-central-mail-intake-and-mail-butler.md) | Central mail intake and the mail butler | Accepted |
+| [0035](0035-outlook-categories-and-replies-as-allow-listed-m365-writes.md) | Outlook categories and replies as allow-listed Microsoft 365 writes | Accepted |

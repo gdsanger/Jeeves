@@ -55,4 +55,5 @@ below it, never above. Checked by `lint-imports`.
   first source (ADR 0029); memory with confirmed facts and experience (ADR 0030)
 - **Before K5** OAuth client for MCP connections and connection page (ADR 0032); Jeeves MCP
   server with OAuth and skill drafts (ADR 0033)
-- **K5** First real flow: central mail intake
+- **K5** First real flow: central mail intake with the mail butler (ADR 0034); Outlook
+  categories and replies after approval as the only writes to Microsoft 365 (ADR 0035)

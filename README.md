@@ -39,3 +39,22 @@ see [docs/deployment.md](docs/deployment.md) and ADR 0031.
 Jeeves serves MCP at `https://<JEEVES_BASE_URL>/mcp`, protected by its own OAuth 2.1 server.
 In Claude, add a custom connector with that URL; Claude registers itself and you log in with
 your Jeeves account. Approvals, skill drafts and the emergency stop stay in the app (ADR 0033).
+
+## Mail intake (K5)
+
+1. In Entra ID, give the Jeeves app the application permissions `Mail.ReadWrite` and
+   `Mail.Send` and restrict them to the watched mailboxes with an Exchange application access
+   policy (ADR 0035).
+2. In the admin, create a connection of kind Microsoft 365 with slug `m365` (config
+   `{"tenant_id": "…", "client_id": "…"}`, client secret as secret) and set its daily write
+   limit to fit the mail volume (marking counts as a write).
+3. On the page "Verbindungen", sync the tools of `m365`, `agira` and `kigis` and classify
+   them in the admin (`mark_mail`, `reply_to_mail`, `create_item`, `dokument_hochladen`,
+   `eingangsbeleg_erfassen`, `aufgabe_anlegen` as write).
+4. Add rules for skill `mail-to-agira-issue` that set the targets `agira_project` and
+   `agira_type` (e.g. condition `result.product eq "KiGis"`).
+5. Add mailboxes in the admin (address, folder, default contexts, signature). The first sync
+   is a baseline; only mail that arrives afterwards is processed. Switch a mailbox off in the
+   old system (KiGis, Agira) before enabling it here.
+
+The page "Post" shows what arrived and what the mail butler proposed.

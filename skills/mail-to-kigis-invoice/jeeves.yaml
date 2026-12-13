@@ -1,0 +1,34 @@
+category: C
+model: {provider: anthropic, model: claude-haiku-5-5, effort: low}
+max_tokens: 1024
+cost_limit_eur: 0.03
+label: Als Eingangsbeleg nach KiGis
+input_schema:
+  type: object
+  properties:
+    mail_urn: {type: string, pattern: "^jeeves:mail:[0-9]+$"}
+    attachment_urn: {type: string, pattern: "^jeeves:upload:[0-9]+$"}
+  required: [mail_urn, attachment_urn]
+result_schema:
+  type: object
+  properties:
+    filename: {type: string}
+    supplier: {type: string}
+    invoice_number: {type: string}
+    amount: {type: string}
+    due_date: {type: string}
+  required: [filename, supplier, invoice_number, amount, due_date]
+  additionalProperties: false
+actions:
+  - name: upload_document
+    connection: kigis
+    tool: dokument_hochladen
+    arguments:
+      dateiname: {from: result, path: filename}
+      inhalt: {from: file, path: attachment_urn}
+      typ: {value: rechnung}
+  - name: record_invoice
+    connection: kigis
+    tool: eingangsbeleg_erfassen
+    arguments:
+      dokument_id: {from: previous, path: 0.id}

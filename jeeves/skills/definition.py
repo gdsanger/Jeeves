@@ -20,7 +20,8 @@ from jsonschema.exceptions import SchemaError
 NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 CATEGORIES = ("A", "B", "C")
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
-ARG_SOURCES = ("input", "result", "rule")
+ARG_SOURCES = ("input", "result", "rule", "file", "previous")
+PREVIOUS_RE = re.compile(r"^(\d+)\.[A-Za-z0-9_.]+$")
 YAML_KEYS = {
     "category",
     "model",
@@ -46,7 +47,7 @@ class SkillInvalid(Exception):
 
 @dataclass(frozen=True)
 class ArgumentSource:
-    source: str  # "input" | "result" | "rule" | "value"
+    source: str  # "input" | "result" | "rule" | "file" | "previous" | "value"
     path: str = ""
     value: object = None
 
@@ -176,6 +177,12 @@ def _lint_actions(actions, problems: list[str]) -> None:
                 problems.append(f"{label}.path is required.")
             elif set(spec) - {"from", "path"}:
                 problems.append(f"{label} has unknown keys.")
+            elif spec["from"] == "previous":
+                match = PREVIOUS_RE.match(spec["path"])
+                if not match or int(match.group(1)) >= i:
+                    problems.append(
+                        f"{label}: 'previous' needs a path '<index>.<key>' of an earlier action."
+                    )
 
 
 def lint(folder: Path) -> list[str]:

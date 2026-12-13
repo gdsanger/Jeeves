@@ -25,6 +25,13 @@ SYSTEM = {
         "cron": None,
         "args": None,
     },
+    "jeeves:mail": {
+        "func": "jeeves.orchestration.jobs.poll_mailboxes",
+        "schedule_type": Schedule.MINUTES,
+        "minutes": 5,
+        "cron": None,
+        "args": None,
+    },
     "jeeves:sync-sources": {
         "func": "jeeves.orchestration.jobs.sync_sources",
         "schedule_type": Schedule.MINUTES,

@@ -171,6 +171,17 @@ class Mailbox(models.Model):
     baseline_at = models.DateTimeField(_("Beobachtet ab"), null=True, blank=True, editable=False)
     last_sync_at = models.DateTimeField(_("Letzter Abgleich"), null=True, blank=True)
     enabled = models.BooleanField(_("Aktiv"), default=True)
+    signature = models.TextField(
+        _("Signatur"),
+        blank=True,
+        help_text=_("Wird an jede Antwort aus diesem Postfach angehängt."),
+    )
+    contexts = models.JSONField(
+        _("Standard-Kontexte"),
+        default=list,
+        blank=True,
+        help_text=_("Kontexte, die neue Mails dieses Postfachs als Hinweis tragen (F30)."),
+    )
 
     class Meta:
         verbose_name = _("Postfach")
@@ -183,6 +194,51 @@ class Mailbox(models.Model):
 
     def __str__(self) -> str:
         return f"{self.address} ({self.folder})"
+
+
+class MailMessage(models.Model):
+    """One mail that arrived in a watched mailbox after its baseline (ADR 0034).
+
+    Metadata only. The text lives in the context index under this mail's URN, attachments in
+    storage (their URNs are listed here). Microsoft 365 stays the system of record.
+    """
+
+    class Status(models.TextChoices):
+        NEW = "new", _("Neu")
+        INGESTED = "ingested", _("Übernommen")
+        FAILED = "failed", _("Fehlgeschlagen")
+
+    mailbox = models.ForeignKey(Mailbox, on_delete=models.PROTECT, related_name="messages")
+    graph_id = models.CharField(max_length=300)
+    internet_message_id = models.CharField(max_length=500, blank=True)
+    conversation_id = models.CharField(max_length=300, blank=True)
+    subject = models.CharField(_("Betreff"), max_length=500, blank=True)
+    sender = models.CharField(_("Absender"), max_length=320, blank=True)
+    received_at = models.DateTimeField(_("Empfangen"), null=True, blank=True)
+    has_attachments = models.BooleanField(default=False)
+    status = models.CharField(
+        _("Status"), max_length=10, choices=Status.choices, default=Status.NEW
+    )
+    error_type = models.CharField(max_length=100, blank=True)
+    attachments = models.JSONField(_("Anhänge"), default=list, blank=True)
+    event_urn = models.CharField(max_length=200, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = _("Mail")
+        verbose_name_plural = _("Mails")
+        ordering = ["-received_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["mailbox", "graph_id"], name="mail_once_per_mailbox")
+        ]
+
+    def __str__(self) -> str:
+        return self.subject or self.graph_id
+
+    @property
+    def urn(self) -> URN:
+        return URN("jeeves", "mail", str(self.pk))
 
 
 class OAuthGrant(models.Model):

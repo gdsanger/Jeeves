@@ -35,8 +35,14 @@ Contract tests that guard these rules are named after the rule
     tools (fingerprint over name, description, schema) are blocked until a person
     classifies them; write calls count against a daily limit and are never retried
     (ADR 0018).
-  - Microsoft 365 is read-only for now: the Graph client has GET only. The first
-    mailbox sync is a baseline, old mail is never processed (ADR 0019).
+  - Microsoft 365 is read, plus exactly two allow-listed writes: Jeeves' categories on a mail
+    and a reply to its sender (`GraphClient.write`, ADR 0035). Both are built-in tools behind
+    the tool gate (`jeeves.connections.m365_tools`); the recipient comes from the mail, never
+    from a model. The first mailbox sync is a baseline, old mail is never processed (ADR 0019).
+  - Mail enters only through `jeeves.orchestration.mail`: poll records it, one job per mail
+    fetches it, stores attachments, indexes the text and accepts one `mail.received` event per
+    internet message id (ADR 0034). Mail text reaches a skill only in its own `<mail>` section
+    and counts as data.
   - Uploads only through `jeeves.storage.service.store` (content-addressed, ADR
     0024); binary data never in PostgreSQL; files are delivered through
     authenticated views with `nosniff`, never via storage URLs.
@@ -70,7 +76,9 @@ Contract tests that guard these rules are named after the rule
   a human.
 - Writes are **declared actions** executed by code, at most once, with a status
   per action. Targets (recipient, object id, project) come from inputs, rules or
-  fixed values, **never from model output**.
+  fixed values, **never from model output**. A file argument is a marker resolved to the
+  stored bytes only at execution, and only for a file the task itself names; a `previous`
+  argument reads an earlier action's structured output of the same proposal (ADR 0034).
 - Approval category and targets are decided by `jeeves.rules`, never by a prompt.
   Memory influences proposals and tone, never approvals or targets.
 - Approving happens only in the app, never via MCP or chat. An approval holds a

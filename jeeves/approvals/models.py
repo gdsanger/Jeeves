@@ -85,6 +85,11 @@ class ActionExecution(models.Model):
     name = models.CharField(max_length=100)
     status = models.CharField(max_length=10, choices=Status.choices)
     error_type = models.CharField(max_length=100, blank=True)
+    output = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="Structured tool output (ids), for later actions of the same proposal.",
+    )
     started_at = models.DateTimeField(auto_now_add=True)
     finished_at = models.DateTimeField(null=True, blank=True)
 

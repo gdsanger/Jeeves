@@ -7,6 +7,8 @@ Execution is at most once per action; an execution that has started is never rep
 
 from __future__ import annotations
 
+import base64
+import json
 from datetime import timedelta
 
 from django.conf import settings
@@ -18,6 +20,8 @@ from jeeves.audit.models import AuditEntry
 from jeeves.connections.mcp_client import McpError
 from jeeves.connections.models import Connection
 from jeeves.connections.tools import ToolRefused, call_tool
+from jeeves.core.urn import URN, InvalidURN
+from jeeves.storage.models import Upload
 
 from .models import ActionExecution, Proposal, fingerprint
 
@@ -197,11 +201,78 @@ def expire_due(now=None) -> int:
     return len(due)
 
 
+OUTPUT_MAX_CHARS = 20_000
+
+
+class _Unresolvable(Exception):
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
+
+
+def _file_base64(urn: str) -> str:
+    try:
+        parsed = URN.parse(urn)
+    except InvalidURN as exc:
+        raise _Unresolvable("file_invalid") from exc
+    upload = Upload.objects.filter(pk=int(parsed.id) if parsed.id.isdigit() else 0).first()
+    if (parsed.system, parsed.type) != ("jeeves", "upload") or upload is None:
+        raise _Unresolvable("file_missing")
+    try:
+        with upload.file.open("rb") as handle:
+            return base64.b64encode(handle.read()).decode()
+    except OSError as exc:
+        raise _Unresolvable("file_unreadable") from exc
+
+
+def _previous(path: str, outputs: dict[int, dict]):
+    head, _, rest = path.partition(".")
+    value = outputs.get(int(head)) if head.isdigit() else None
+    for part in rest.split("."):
+        if not isinstance(value, dict) or part not in value:
+            raise _Unresolvable("previous_missing")
+        value = value[part]
+    return value
+
+
+def _expand(arguments: dict, outputs: dict[int, dict]) -> dict:
+    """Replace file and previous-output markers (set by the skill runner) right before the
+    call. File bytes never sit in a proposal; the proposal's fingerprint covers the URN, and
+    uploads are content-addressed, so the bytes cannot change behind an approval."""
+    expanded = {}
+    for key, value in arguments.items():
+        if isinstance(value, dict) and set(value) == {"$file"}:
+            value = _file_base64(value["$file"])
+        elif isinstance(value, dict) and set(value) == {"$previous"}:
+            value = _previous(value["$previous"], outputs)
+        expanded[key] = value
+    return expanded
+
+
+def _output(result) -> dict:
+    """The structured part of a tool result, or the first text if it is a JSON object."""
+    data = result.structured
+    if not isinstance(data, dict):
+        data = {}
+        for text in result.texts:
+            try:
+                parsed = json.loads(text)
+            except ValueError:
+                continue
+            if isinstance(parsed, dict):
+                data = parsed
+                break
+    if isinstance(data, dict) and set(data) == {"result"} and isinstance(data["result"], dict):
+        data = data["result"]  # FastMCP wraps non-object return types
+    return data if len(json.dumps(data, default=str)) <= OUTPUT_MAX_CHARS else {}
+
+
 def execute(proposal: Proposal, *, client_factory=None) -> Proposal:
     """Run the approved actions in order, each at most once. Stops at the first failure."""
     if proposal.status != Proposal.Status.APPROVED:
         raise ProposalError("Only approved proposals are executed.", reason="not_approved")
     failed = False
+    outputs: dict[int, dict] = {}
     for index, action in enumerate(proposal.actions):
         try:
             with transaction.atomic():
@@ -219,18 +290,24 @@ def execute(proposal: Proposal, *, client_factory=None) -> Proposal:
             continue
         error_type = ""
         status = ActionExecution.Status.OK
+        output = {}
         try:
+            arguments = _expand(action["arguments"], outputs)
             connection = Connection.objects.get(slug=action["connection"])
             client = client_factory(connection) if client_factory else None
             result = call_tool(
                 connection,
                 action["tool"],
-                action["arguments"],
+                arguments,
                 on_behalf_of=proposal.on_behalf_of,
                 client=client,
             )
             if result.is_error:
                 status, error_type = ActionExecution.Status.ERROR, "tool_error"
+            else:
+                output = _output(result)
+        except _Unresolvable as exc:
+            status, error_type = ActionExecution.Status.REFUSED, exc.reason
         except Connection.DoesNotExist:
             status, error_type = ActionExecution.Status.REFUSED, "unknown_connection"
         except ToolRefused as exc:
@@ -239,8 +316,10 @@ def execute(proposal: Proposal, *, client_factory=None) -> Proposal:
             status, error_type = ActionExecution.Status.ERROR, exc.error_type
         execution.status = status
         execution.error_type = error_type
+        execution.output = output
         execution.finished_at = timezone.now()
-        execution.save(update_fields=["status", "error_type", "finished_at"])
+        execution.save(update_fields=["status", "error_type", "output", "finished_at"])
+        outputs[index] = output
         failed = status != ActionExecution.Status.OK
     proposal.status = Proposal.Status.FAILED if failed else Proposal.Status.EXECUTED
     proposal.save(update_fields=["status"])

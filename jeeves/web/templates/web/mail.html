@@ -1,0 +1,27 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{% translate "Post" %} · Jeeves{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>{% translate "Postfächer" %}<span class="count">{{ mailboxes|length }}</span></h2>
+  <p class="muted small">{% translate "Jeeves liest die Postfächer nur. Beim ersten Abgleich wird der Stand festgehalten, ältere Mails werden nie verarbeitet. Postfächer legst du im Admin an." %}</p>
+  <table><tr><th>{% translate "Postfach" %}</th><th>{% translate "Verbindung" %}</th><th>{% translate "Kontexte" %}</th><th>{% translate "Beobachtet ab" %}</th><th>{% translate "Letzter Abgleich" %}</th></tr>
+  {% for box in mailboxes %}<tr><td>{{ box.address }} <span class="muted small">{{ box.folder }}</span>{% if not box.enabled %} <span class="tag">{% translate "aus" %}</span>{% endif %}</td><td>{{ box.connection.name }}</td><td>{% for c in box.contexts %}<span class="tag">{{ c }}</span> {% empty %}<span class="muted">–</span>{% endfor %}</td><td class="small">{{ box.baseline_at|date:"d.m.Y H:i"|default:"–" }}</td><td class="small">{{ box.last_sync_at|date:"d.m. H:i"|default:"–" }}</td></tr>
+  {% empty %}<tr><td colspan="5" class="muted">{% translate "Noch kein Postfach angelegt." %}</td></tr>{% endfor %}</table>
+</section>
+<section class="card">
+  <h2>{% translate "Eingegangen" %}<span class="count">{{ rows|length }}</span></h2>
+  {% for row in rows %}
+  <div class="item">
+    <div class="t">{{ row.mail.subject|default:_("(ohne Betreff)") }}
+      <span class="muted small">{{ row.mail.sender }} · {{ row.mail.received_at|date:"d.m. H:i" }} · {{ row.mail.mailbox.address }}</span>
+      {% if row.mail.status == 'failed' %}<span class="tag status-error">{% translate "Abruf fehlgeschlagen" %} · {{ row.mail.error_type }}</span>
+      {% elif row.mail.status == 'new' %}<span class="tag status-pending">{% translate "wird abgeholt" %}</span>
+      {% elif row.task %}<span class="tag">{{ row.task.get_status_display }}</span>{% endif %}
+    </div>
+    {% if row.summary %}<div class="s">{{ row.summary }}</div>{% endif %}
+    {% if row.mail.attachments %}<div class="s small">{% for a in row.mail.attachments %}<span class="tag">{{ a.name }}</span> {% endfor %}</div>{% endif %}
+    {% for p in row.proposals %}<div class="s small"><a href="{% url 'web:proposal' p.pk %}">{{ p.title }}</a> <span class="tag">{{ p.category }}</span> <span class="muted">{{ p.get_status_display }}</span></div>{% endfor %}
+  </div>
+  {% empty %}<p class="muted">{% translate "Noch keine Mail eingegangen." %}</p>{% endfor %}
+</section>
+{% endblock %}
