@@ -44,6 +44,10 @@ __all__ = [
     "complete",
     "complete_structured",
     "embed",
+    "AgentTicket",
+    "Usage",
+    "begin_agent_session",
+    "settle_agent_session",
     "month_to_date_eur",
     "today_eur",
     "health",
@@ -346,3 +350,87 @@ def embed(
         status=AiCall.Status.OK,
     )
     return result
+
+
+# Agent SDK sessions (ADR 0057). The Claude Agent SDK runs its own loop with many model calls, so
+# it cannot go through ``_call``. The same order still holds: price and budget are checked before
+# the session starts, and the whole session is booked at its end, priced from *our* table with the
+# token usage the SDK reports (its own cost figure is never booked).
+
+
+@dataclass(frozen=True)
+class AgentTicket:
+    """Proof that price and budget were checked before an Agent SDK session started."""
+
+    choice: ModelChoice
+    price: ModelPrice
+    skill: str
+    run_urn: object
+    started: float
+
+
+def begin_agent_session(choice: ModelChoice, *, skill: str = "", run_urn=None) -> AgentTicket:
+    """Check price and monthly budget before a session. Raises ``NoPrice``/``BudgetExceeded``."""
+    price = _guard(choice, AiCall.Kind.AGENT, skill, run_urn)
+    return AgentTicket(choice, price, skill, run_urn, time.monotonic())
+
+
+def budget_left_eur() -> Decimal:
+    return max(Decimal(settings.JEEVES_AI_MONTHLY_BUDGET_EUR) - month_to_date_eur(), Decimal(0))
+
+
+def eur_to_usd(amount: Decimal) -> Decimal:
+    return amount / Decimal(settings.JEEVES_USD_EUR_RATE)
+
+
+def settle_agent_session(
+    ticket: AgentTicket,
+    usage_by_model: dict[str, Usage],
+    *,
+    ok: bool,
+    error_type: str = "",
+    fallback_cost_eur: Decimal | None = None,
+) -> list[AiCall]:
+    """Book a finished (or failed) session: one ``AiCall`` per model it used.
+
+    A model the SDK used without a price of its own (e.g. a helper model) is priced like the
+    session's model and marked ``unpriced_model``, so no cost goes unbooked. Without any usage
+    (a session that timed out or crashed) one entry books ``fallback_cost_eur``, the session's
+    cap, because the tokens it spent are unknown.
+    """
+    calls = []
+    duration_ms = int((time.monotonic() - ticket.started) * 1000)
+    status = AiCall.Status.OK if ok else AiCall.Status.ERROR
+    if not usage_by_model:
+        cost = Decimal(fallback_cost_eur or 0).quantize(Decimal("0.000001"))
+        marker = "cost_estimated" if fallback_cost_eur else ""
+        return [
+            _book(
+                ticket.choice,
+                AiCall.Kind.AGENT,
+                status,
+                skill=ticket.skill,
+                run_urn=ticket.run_urn,
+                cost=cost,
+                duration_ms=duration_ms,
+                error_type=(error_type or marker)[:100],
+            )
+        ]
+    for served_model, usage in usage_by_model.items():
+        price = _price_for(ticket.choice.provider, served_model)
+        marker = "" if price is not None else "unpriced_model"
+        calls.append(
+            _book(
+                ticket.choice,
+                AiCall.Kind.AGENT,
+                status,
+                skill=ticket.skill,
+                run_urn=ticket.run_urn,
+                served_model=served_model,
+                usage=usage,
+                cost=_to_eur(price or ticket.price, usage),
+                duration_ms=duration_ms,
+                error_type=(error_type or marker)[:100],
+            )
+        )
+    return calls

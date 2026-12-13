@@ -1,0 +1,27 @@
+category: C
+model: {provider: anthropic, model: claude-sonnet-5-5, effort: medium}
+max_tokens: 6000
+cost_limit_eur: 0.30
+label: Support ausarbeiten
+context_sources: [agira_similar, search, agira_projects]
+input_schema:
+  type: object
+  properties:
+    source_urn: {type: string, pattern: "^jeeves:[a-z][a-z0-9_-]*:\\S+$", maxLength: 200}
+    title: {type: string, maxLength: 300}
+  required: [source_urn]
+  additionalProperties: false
+result_schema:
+  type: object
+  properties:
+    assessment: {type: string, enum: [bug, question, feature, other]}
+    product: {type: string}
+    summary: {type: string}
+    related: {type: string}
+    answer: {type: string}
+    issue_title: {type: string}
+    issue_description: {type: string}
+    needs_code_research: {type: boolean}
+    code_question: {type: string}
+  required: [assessment, product, summary, related, answer, issue_title, issue_description, needs_code_research, code_question]
+  additionalProperties: false

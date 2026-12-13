@@ -9,6 +9,7 @@
     <span class="tag status-{{ proposal.status }}">{{ proposal.get_status_display }}</span>
     {% if sentry_notice and sentry_notice.resolved_at %}<span class="tag ctx">{% translate "In Sentry gelöst" %}</span>{% endif %}
     {% for ctx in proposal.contexts %}<span class="tag ctx">{{ ctx }}</span>{% endfor %}
+    {% if support_case %}<p class="small"><a href="{% url 'web:support_case' support_case.pk %}">← {% translate "Zum Support-Fall" %}</a> <span class="muted">{% translate "Dort kannst du den Text vor der Freigabe weiter bearbeiten und neu vorschlagen." %}</span></p>{% endif %}
     <span class="muted small">{{ proposal.skill }} · {{ proposal.run_urn }} · {% translate "läuft ab" %} {{ proposal.expires_at|date:"d.m.Y H:i" }}</span>
   </div>
   {% if run and run.result %}

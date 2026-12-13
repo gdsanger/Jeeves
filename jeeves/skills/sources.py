@@ -16,12 +16,17 @@ classified *read* or a call fails, the section says so and the run goes on. Noth
   target; the decision that counts is taken after the model call, as for every run.
 - ``agira_projects``: names of the Agira projects from Agira's ``list_projects`` (connection
   ``agira``), so a todo can name the product it is about the way the rules know it.
+- ``agira_similar``: Agira items that look like the same case (ADR 0057). Agira has no search
+  tool, so code ranks the compact item list (``list_items_overview``: open items and items closed
+  in the last 90 days, all projects) by shared words with the source and fetches the best few in
+  full (``get_item``: description and solution). The model only reads the result.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import re
 
 from jeeves.connections.mcp_client import McpError, ToolResult
 from jeeves.connections.models import Connection, Tool
@@ -42,6 +47,13 @@ SENTRY_MAX_CHARS = 12_000
 HIT_MAX_CHARS = 1_200
 SEARCH_LIMIT = 6
 AGIRA_MAX_ITEMS = 80
+AGIRA_OVERVIEW_TOOL = "list_items_overview"
+AGIRA_ITEM_TOOL = "get_item"
+AGIRA_SIMILAR_LINES = 12
+AGIRA_SIMILAR_DETAILS = 3
+AGIRA_DETAIL_CHARS = 2_500
+SOURCE_QUERY_CHARS = 600
+_WORD = re.compile(r"[\wäöüÄÖÜß]{4,}")
 
 
 def _read_tool(slug: str, tool_name: str) -> Connection | None:
@@ -103,21 +115,37 @@ def _todo_urn(inputs: dict) -> str:
     return urn if isinstance(urn, str) and urn.startswith("jeeves:todo:") else ""
 
 
+def _source_urn(inputs: dict) -> str:
+    urn = inputs.get("source_urn")
+    return urn if isinstance(urn, str) and urn.startswith("jeeves:") else ""
+
+
 def _query(inputs: dict) -> str:
     todo = _todo_urn(inputs)
     if todo:
         return " ".join(context.text_for(todo, max_chars=TODO_QUERY_CHARS).split())[:500]
+    source = _source_urn(inputs)
+    if source:
+        title = inputs.get("title") if isinstance(inputs.get("title"), str) else ""
+        text = context.text_for(source, max_chars=SOURCE_QUERY_CHARS)
+        return " ".join(f"{title} {text}".split())[:500]
     parts = [inputs.get(key) for key in ("title", "sentry_culprit")]
     return " ".join(p for p in parts if isinstance(p, str) and p).strip()[:500]
+
+
+def _own_urns(inputs: dict) -> set[str]:
+    """The sources the skill already gets in their own section; search leaves them out."""
+    keys = ("todo_urn", "mail_urn", "upload_urn", "source_urn")
+    return {v for k in keys if isinstance(v := inputs.get(k), str) and v}
 
 
 def search(inputs: dict, *, on_behalf_of, contexts=(), skill: str = "") -> str:
     query = _query(inputs)
     if not query:
         return ""
-    own = _todo_urn(inputs)
-    hits = context.search(query, limit=SEARCH_LIMIT + (1 if own else 0))
-    hits = [h for h in hits if h.source_urn != own][:SEARCH_LIMIT]
+    own = _own_urns(inputs)
+    hits = context.search(query, limit=SEARCH_LIMIT + len(own))
+    hits = [h for h in hits if h.source_urn not in own][:SEARCH_LIMIT]
     if not hits:
         return "<context>\n(Keine passenden Einträge im Kontext.)\n</context>"
     blocks = [
@@ -189,11 +217,103 @@ def agira_projects(inputs: dict, *, on_behalf_of, contexts=(), skill: str = "") 
     return f"<agira_projects>\n{body}\n</agira_projects>"
 
 
+def _words(text: str) -> set[str]:
+    return {w.lower() for w in _WORD.findall(text or "")}
+
+
+def _overview(on_behalf_of, state: str) -> list[dict] | str:
+    arguments = {"state": state, "limit": 500}
+    if state == "closed":
+        arguments["days"] = 90
+    answer = _call(AGIRA_CONNECTION, AGIRA_OVERVIEW_TOOL, arguments, on_behalf_of)
+    if isinstance(answer, str):
+        return answer
+    structured = answer.structured
+    if isinstance(structured, dict) and isinstance(structured.get("items"), list):
+        return [i for i in structured["items"] if isinstance(i, dict)]
+    items = []
+    for value in _items(answer):
+        if isinstance(value, dict) and isinstance(value.get("items"), list):
+            items.extend(i for i in value["items"] if isinstance(i, dict))
+        elif isinstance(value, dict):
+            items.append(value)
+    return items
+
+
+def rank_items(query: str, items: list[dict]) -> list[tuple[float, dict]]:
+    """Items ordered by the share of their title words that occur in the query (code, no model)."""
+    wanted = _words(query)
+    ranked = []
+    for item in items:
+        title = item.get("title")
+        if not isinstance(item.get("id"), int) or not isinstance(title, str):
+            continue
+        words = _words(title)
+        if not words or not wanted:
+            continue
+        shared = len(words & wanted)
+        if shared:
+            ranked.append((shared / len(words) + shared / 100, item))
+    ranked.sort(key=lambda pair: (-pair[0], -pair[1]["id"]))
+    return ranked
+
+
+def _similar_line(item: dict) -> str:
+    project = item.get("project") if isinstance(item.get("project"), dict) else {}
+    status = item.get("status_name") or item.get("status") or ""
+    name = project.get("name") if isinstance(project.get("name"), str) else ""
+    title = " ".join(str(item.get("title", "")).split())[:200]
+    return f"#{item['id']} [{status}] {title}" + (f" ({name})" if name else "")
+
+
+def _item_detail(item_id: int, on_behalf_of) -> str:
+    answer = _call(AGIRA_CONNECTION, AGIRA_ITEM_TOOL, {"item_id": item_id}, on_behalf_of)
+    if isinstance(answer, str):
+        return ""
+    data = answer.structured if isinstance(answer.structured, dict) else None
+    if data is None:
+        values = [v for v in _items(answer) if isinstance(v, dict)]
+        data = values[0] if values else {}
+    if isinstance(data.get("result"), dict):
+        data = data["result"]
+    parts = []
+    for key, label in (("description", "Beschreibung"), ("solution_description", "Lösung")):
+        value = data.get(key)
+        if isinstance(value, str) and value.strip():
+            parts.append(f"{label}:\n{_shorten(value.strip(), AGIRA_DETAIL_CHARS)}")
+    return "\n".join(parts)
+
+
+def agira_similar(inputs: dict, *, on_behalf_of, contexts=(), skill: str = "") -> str:
+    query = _query(inputs)
+    if not query:
+        return ""
+    items: list[dict] = []
+    problems = []
+    for state in ("open", "closed"):
+        answer = _overview(on_behalf_of, state)
+        if isinstance(answer, str):
+            problems.append(answer)
+        else:
+            items.extend(answer)
+    if not items and problems:
+        return f"<agira_similar>\n(Agira-Items {problems[0]}.)\n</agira_similar>"
+    ranked = rank_items(query, items)[:AGIRA_SIMILAR_LINES]
+    if not ranked:
+        return "<agira_similar>\n(Keine ähnlichen Items gefunden.)\n</agira_similar>"
+    blocks = []
+    for position, (_score, item) in enumerate(ranked):
+        detail = _item_detail(item["id"], on_behalf_of) if position < AGIRA_SIMILAR_DETAILS else ""
+        blocks.append(_similar_line(item) + (f"\n{detail}" if detail else ""))
+    return "<agira_similar>\n" + "\n\n".join(blocks) + "\n</agira_similar>"
+
+
 BUILDERS = {
     "sentry_issue": sentry_issue,
     "search": search,
     "agira_open_items": agira_open_items,
     "agira_projects": agira_projects,
+    "agira_similar": agira_similar,
 }
 
 

@@ -24,6 +24,8 @@ dependencies = [
     "django-oauth-toolkit>=3.4,<4",
     # 3.x: data collection is configured per category (config/sentry.py, ADR 0039).
     "sentry-sdk>=3.1,<4",
+    # Read-only code research for support cases (ADR 0057); bundles the Claude Code CLI.
+    "claude-agent-sdk>=0.2.190,<0.3",
 ]
 
 [project.optional-dependencies]

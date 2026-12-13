@@ -12,7 +12,7 @@ from django.contrib.auth.decorators import login_required
 from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.templatetags.static import static
-from django.urls import reverse
+from django.urls import NoReverseMatch, reverse
 from django.utils import timezone
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
@@ -32,11 +32,11 @@ from jeeves.context.models import Source, SyncState
 from jeeves.memory import service as memory
 from jeeves.memory.models import Experience, Fact
 from jeeves.orchestration import autonomy as autonomy_degree
-from jeeves.orchestration import dashboard, notices, sentry, todos
+from jeeves.orchestration import dashboard, notices, sentry, support, todos
 from jeeves.orchestration import mail as mail_intake
 from jeeves.orchestration import service as orchestration
 from jeeves.orchestration import uploads as upload_hand_on
-from jeeves.orchestration.models import Autonomy, Notice, Suggestion, Task, Todo
+from jeeves.orchestration.models import Autonomy, Notice, Suggestion, SupportCase, Task, Todo
 from jeeves.rules.models import Rule
 from jeeves.skills import drafts as skill_drafts
 from jeeves.skills.definition import all_skill_folders, lint, skill_folder
@@ -44,7 +44,14 @@ from jeeves.skills.models import SkillDraft, SkillRun
 from jeeves.storage import service as storage
 from jeeves.storage.models import Upload
 
-from .forms import ReminderForm, TodoCaptureForm, TodoForm, ToolClassifyForm, UploadForm
+from .forms import (
+    ReminderForm,
+    SupportCaseForm,
+    TodoCaptureForm,
+    TodoForm,
+    ToolClassifyForm,
+    UploadForm,
+)
 
 SYNC_HINTS = {
     "HTTP 401": gettext_lazy("Der Server lehnt die Anmeldung ab: Token oder Header prüfen."),
@@ -211,6 +218,12 @@ def proposal_detail(request, pk: int):
             "sentry_issue": sentry.short_id_of(proposal),
             "sentry_notice": sentry.notice_of(proposal),
             "hand_on": upload_hand_on.alternatives(proposal),
+            "support_case": SupportCase.objects.filter(
+                pk=proposal.run_urn.removeprefix("jeeves:support:"), on_behalf_of=request.user
+            ).first()
+            if proposal.run_urn.startswith("jeeves:support:")
+            and proposal.run_urn.removeprefix("jeeves:support:").isdigit()
+            else None,
             **_missing_rule(proposal),
         },
     )
@@ -1111,3 +1124,190 @@ def manifest(request):
     response = JsonResponse(data, json_dumps_params={"ensure_ascii": False})
     response["Content-Type"] = "application/manifest+json"
     return response
+
+
+# Support cases (ADR 0057)
+
+SUPPORT_PROBLEMS = {
+    "disabled": gettext_lazy("Support-Fälle sind ausgeschaltet."),
+    "invalid_source": gettext_lazy("Diese Quelle ist unbekannt."),
+    "unknown_source": gettext_lazy("Diese Quelle kennt Jeeves nicht (mehr)."),
+    "busy": gettext_lazy("Der Fall wird gerade ausgearbeitet."),
+    "closed": gettext_lazy("Der Fall ist abgeschlossen."),
+    "not_ready": gettext_lazy("Der Fall ist noch nicht fertig ausgearbeitet."),
+    "no_question": gettext_lazy("Für die Code-Recherche fehlt die Frage."),
+    "already_running": gettext_lazy("Die Code-Recherche läuft schon."),
+    "missing_rule": gettext_lazy(
+        "Keine Regel nennt die Ziele für dieses Produkt. Lege unten eine Regel an."
+    ),
+    "not_configured": gettext_lazy(
+        "Die Code-Recherche ist nicht eingerichtet: GitHub-Verbindung (nur lesend) oder "
+        "API-Schlüssel fehlt."
+    ),
+    "no_title": gettext_lazy("Das Issue braucht einen Titel."),
+    "already_proposed": gettext_lazy("Das liegt schon als Vorschlag im Eingang."),
+    "unknown_tool": gettext_lazy("Das Werkzeug ist nicht im Katalog (Werkzeuge abgleichen)."),
+    "not_mail": gettext_lazy("Nur eine Mail lässt sich beantworten."),
+    "no_answer": gettext_lazy("Der Antwortentwurf ist leer."),
+    "no_sender": gettext_lazy("Die Mail hat keinen lesbaren Absender."),
+    "no_result": gettext_lazy("Es gibt noch kein Ergebnis der Code-Recherche."),
+    "already_taken": gettext_lazy("Das Ergebnis steht schon im Issue-Entwurf."),
+}
+
+SUPPORT_ERRORS = {
+    "unclear": gettext_lazy("Die Quelle ist keine Anfrage oder zu dünn für eine Einschätzung."),
+    "timeout": gettext_lazy("Das hat zu lange gedauert und wurde abgebrochen."),
+    "budget_exceeded": gettext_lazy("Das monatliche KI-Budget ist aufgebraucht."),
+    "no_price": gettext_lazy("Für das Modell fehlt ein Preis in der Preistabelle."),
+    "not_configured": gettext_lazy("Der KI-Zugang ist nicht eingerichtet (API-Schlüssel fehlt)."),
+    "github_not_configured": gettext_lazy("Die GitHub-Verbindung (nur lesend) fehlt."),
+    "clone_failed": gettext_lazy(
+        "Das Repository ließ sich nicht holen (Token, Name oder Zugriff prüfen)."
+    ),
+    "clone_timeout": gettext_lazy("Das Holen des Repositorys hat zu lange gedauert."),
+    "invalid_repo": gettext_lazy("Der Repository-Name in der Regel ist ungültig."),
+    "error_max_turns": gettext_lazy("Die Recherche hat die Höchstzahl an Schritten erreicht."),
+    "error_max_budget_usd": gettext_lazy("Die Recherche hat ihr Kostenlimit erreicht."),
+    "unreadable_output": gettext_lazy("Das Ergebnis war nicht lesbar."),
+    "session_failed": gettext_lazy("Die Sitzung ist abgebrochen (Claude Code)."),
+    "interrupted": gettext_lazy("Die Recherche wurde durch einen Neustart unterbrochen."),
+}
+
+
+def _support_problem(request, exc: orchestration.OfferError) -> None:
+    messages.error(request, SUPPORT_PROBLEMS.get(exc.reason, str(exc)))
+
+
+def _support_rule_url(case: SupportCase) -> str:
+    """A prefilled admin link for the rule a case still lacks (targets only come from rules)."""
+    product = case.product or ""
+    conditions = [{"field": "result.product", "op": "eq", "value": product}] if product else []
+    query = urlencode(
+        {
+            "name": f"Support {product or '…'}",
+            "skill": support.skill_name(),
+            "conditions": json.dumps(conditions),
+            "effect": json.dumps(
+                {
+                    "targets": {
+                        "agira_project": 0,
+                        "agira_type": 0,
+                        "github_repo": "gdsanger/<repo>",
+                    }
+                }
+            ),
+        }
+    )
+    return f"{reverse('admin:jeeves_rules_rule_add')}?{query}"
+
+
+# Pages a failed start may lead back to (names only, never a URL from the request).
+SUPPORT_BACK = ("web:mail", "web:support_cases", "web:context", "web:home")
+
+
+@login_required
+def support_cases(request):
+    cases = SupportCase.objects.filter(on_behalf_of=request.user)
+    return render(
+        request,
+        "web/support_cases.html",
+        {
+            "nav": "support",
+            "open": [c for c in cases if c.is_open],
+            "closed": [c for c in cases if not c.is_open][:30],
+        },
+    )
+
+
+@login_required
+@require_POST
+def support_start(request):
+    try:
+        case = support.start(request.POST.get("source_urn", ""), by_user=request.user)
+    except orchestration.OfferError as exc:
+        _support_problem(request, exc)
+        back = request.POST.get("next")
+        return redirect(back if back in SUPPORT_BACK else "web:support_cases")
+    return redirect("web:support_case", pk=case.pk)
+
+
+@login_required
+def support_case(request, pk: int):
+    case = get_object_or_404(SupportCase, pk=pk, on_behalf_of=request.user)
+    if request.method == "POST":
+        form = SupportCaseForm(request.POST, instance=SupportCase.objects.get(pk=case.pk))
+        if form.is_valid():
+            try:
+                support.update(case, by_user=request.user, **form.cleaned_data)
+            except orchestration.OfferError as exc:
+                _support_problem(request, exc)
+            else:
+                messages.success(request, _("Gespeichert."))
+            return redirect("web:support_case", pk=case.pk)
+    else:
+        form = SupportCaseForm(instance=case)
+    missing = support.missing_rule(case) if case.status == SupportCase.Status.READY else []
+    return render(
+        request,
+        "web/support_case.html",
+        {
+            "nav": "support",
+            "case": case,
+            "form": form,
+            "costs": support.costs(case),
+            "research_task": support.research_task(case),
+            "research_ready": bool(case.code_question.strip()) and "github_repo" not in missing,
+            "issue_proposal": support.issue_proposal(case),
+            "answer_proposal": support.answer_proposal(case),
+            "missing_rule": missing,
+            "rule_add_url": _support_rule_url(case) if missing else "",
+            "error_text": SUPPORT_ERRORS.get(case.error_type, case.error_type),
+            "research_error_text": SUPPORT_ERRORS.get(case.research_error, case.research_error),
+            "source_link": _source_link(case.source_urn),
+        },
+    )
+
+
+def _source_link(source_urn: str) -> str:
+    """Link to the source's own page, where the app has one."""
+    try:
+        return reverse("web:source", args=[source_urn])
+    except NoReverseMatch:  # the source page comes with its own change; until then no link
+        return ""
+
+
+SUPPORT_ACTIONS = {
+    "recherche": support.start_research,
+    "issue": support.propose_issue,
+    "antwort": support.propose_answer,
+    "uebernehmen": support.take_research_into_issue,
+    "neu": support.reanalyse,
+    "abschliessen": support.close,
+}
+SUPPORT_DONE = {
+    "recherche": gettext_lazy(
+        "Sehr wohl, ich sehe mir den Code an (nur lesend). Das dauert einige Minuten."
+    ),
+    "issue": gettext_lazy("Das Issue liegt zur Freigabe im Eingang."),
+    "antwort": gettext_lazy("Der Antwortentwurf liegt zur Freigabe im Eingang."),
+    "uebernehmen": gettext_lazy("Das Ergebnis steht jetzt im Issue-Entwurf."),
+    "neu": gettext_lazy("Ich arbeite den Fall neu aus. Deine Änderungen bleiben."),
+    "abschliessen": gettext_lazy("Fall abgeschlossen."),
+}
+
+
+@login_required
+@require_POST
+def support_action(request, pk: int, action: str):
+    case = get_object_or_404(SupportCase, pk=pk, on_behalf_of=request.user)
+    if action not in SUPPORT_ACTIONS:
+        raise Http404
+    try:
+        outcome = SUPPORT_ACTIONS[action](case, by_user=request.user)
+    except orchestration.OfferError as exc:
+        _support_problem(request, exc)
+        return redirect("web:support_case", pk=case.pk)
+    messages.success(request, SUPPORT_DONE[action])
+    if isinstance(outcome, Proposal):
+        return redirect("web:proposal", pk=outcome.pk)
+    return redirect("web:support_case", pk=case.pk)

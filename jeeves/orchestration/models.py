@@ -41,6 +41,8 @@ class Task(models.Model):
     class Kind(models.TextChoices):
         SKILL = "skill", _("Skill")
         AGENT = "agent", _("Agent")
+        # Read-only code research with the Claude Agent SDK (ADR 0057); never writes.
+        RESEARCH = "research", _("Code-Recherche")
 
     class Origin(models.TextChoices):
         USER = "user", _("Christian")
@@ -60,6 +62,7 @@ class Task(models.Model):
         RANK_SUGGESTIONS = "rank_suggestions", _("Vorschläge sortieren")
         QUALIFY_TODO = "qualify_todo", _("Aufgabe qualifizieren")
         READ_UPLOAD = "read_upload", _("Bild erkennen")
+        SUPPORT_CASE = "support_case", _("Support-Fall ausarbeiten")
 
     OPEN = (Status.QUEUED, Status.RUNNING, Status.HELD)
 
@@ -427,3 +430,95 @@ class CalendarEvent(models.Model):
 
     def __str__(self) -> str:
         return f"{self.starts_at:%Y-%m-%d %H:%M} {self.title or self.show_as}"
+
+
+class SupportCase(models.Model):
+    """A support request, bug report or feature request worked out from one source (ADR 0057).
+
+    Started by a click on a source (a mail, an upload, an Outline document). The skill
+    ``support-case`` writes nothing: code copies its result into these fields (assessment,
+    answer draft, first version of an Agira issue), and never over an edit of the person. The
+    person refines the drafts here; a read-only code research can add the cause and the places in
+    the code. Nothing leaves Jeeves from here: the issue and the answer draft become proposals
+    (category C) that the person approves like every other write.
+    """
+
+    class Status(models.TextChoices):
+        ANALYSING = "analysing", _("Wird ausgearbeitet")
+        READY = "ready", _("Ausgearbeitet")
+        FAILED = "failed", _("Fehlgeschlagen")
+        CLOSED = "closed", _("Abgeschlossen")
+
+    class Assessment(models.TextChoices):
+        NONE = "", _("–")
+        BUG = "bug", _("Fehler")
+        QUESTION = "question", _("Bedienfrage")
+        FEATURE = "feature", _("Wunsch / Feature")
+        OTHER = "other", _("Sonstiges")
+
+    class Research(models.TextChoices):
+        NONE = "", _("Keine")
+        RUNNING = "running", _("Läuft")
+        DONE = "done", _("Fertig")
+        UNCLEAR = "unclear", _("Ohne klares Ergebnis")
+        FAILED = "failed", _("Fehlgeschlagen")
+
+    OPEN = (Status.ANALYSING, Status.READY, Status.FAILED)
+
+    source_urn = models.CharField(_("Quelle"), max_length=200, db_index=True)
+    source_title = models.CharField(_("Titel der Quelle"), max_length=300, blank=True)
+    status = models.CharField(
+        _("Status"), max_length=10, choices=Status.choices, default=Status.ANALYSING
+    )
+    # Why the analysis gave nothing usable, as a code (metadata only, never model text).
+    error_type = models.CharField(max_length=100, blank=True)
+    assessment = models.CharField(
+        _("Einschätzung"), max_length=10, choices=Assessment.choices, blank=True, default=""
+    )
+    product = models.CharField(_("Produkt"), max_length=100, blank=True)
+    summary = models.TextField(_("Zusammenfassung"), blank=True)
+    related = models.TextField(_("Ähnliche Issues und Lösungen"), blank=True)
+    answer_text = models.TextField(_("Antwortentwurf"), blank=True)
+    issue_title = models.CharField(_("Issue-Titel"), max_length=200, blank=True)
+    issue_description = models.TextField(_("Issue-Beschreibung"), blank=True)
+    code_question = models.TextField(_("Frage an die Code-Recherche"), blank=True)
+    research_recommended = models.BooleanField(_("Code-Recherche empfohlen"), default=False)
+    research = models.CharField(
+        _("Code-Recherche"), max_length=10, choices=Research.choices, blank=True, default=""
+    )
+    research_repo = models.CharField(_("Repository"), max_length=200, blank=True)
+    # Structured result of the code research (answer, cause, locations, confidence, open
+    # questions), or ``{}``. Written by code from the validated session output.
+    research_result = models.JSONField(default=dict, blank=True)
+    research_error = models.CharField(max_length=100, blank=True)
+    analysis_task_urn = models.CharField(max_length=200, blank=True)
+    research_task_urn = models.CharField(max_length=200, blank=True)
+    issue_proposal_urn = models.CharField(max_length=200, blank=True)
+    answer_proposal_urn = models.CharField(max_length=200, blank=True)
+    analysed_at = models.DateTimeField(null=True, blank=True)
+    edited_at = models.DateTimeField(null=True, blank=True)
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = _("Support-Fall")
+        verbose_name_plural = _("Support-Fälle")
+        ordering = ["-created_at", "-pk"]
+
+    def __str__(self) -> str:
+        return self.issue_title or self.source_title or self.source_urn
+
+    @property
+    def urn(self) -> URN:
+        return URN("jeeves", "support", str(self.pk))
+
+    @property
+    def is_open(self) -> bool:
+        return self.status in self.OPEN
+
+    @property
+    def is_mail(self) -> bool:
+        return self.source_urn.startswith("jeeves:mail:")

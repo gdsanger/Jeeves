@@ -37,7 +37,13 @@ YAML_KEYS = {
     "vision",
 }
 # Prompt sections code gathers before the model call (``jeeves.skills.sources``).
-CONTEXT_SOURCES = ("sentry_issue", "search", "agira_open_items", "agira_projects")
+CONTEXT_SOURCES = (
+    "sentry_issue",
+    "search",
+    "agira_open_items",
+    "agira_projects",
+    "agira_similar",
+)
 SUGGEST_FOR = ("upload", "todo")
 LABEL_MAX = 80
 REQUIRED_YAML_KEYS = {"category", "model", "input_schema", "result_schema"}

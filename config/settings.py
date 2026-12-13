@@ -248,6 +248,20 @@ JEEVES_SUGGESTION_SKILL = env("JEEVES_SUGGESTION_SKILL", default="upload-suggest
 JEEVES_TODO_QUALIFY_SKILL = env("JEEVES_TODO_QUALIFY_SKILL", default="qualify-todo")
 # Skill that writes a reminder mail for a todo as an Outlook draft (ADR 0055).
 JEEVES_TODO_REMINDER_SKILL = env("JEEVES_TODO_REMINDER_SKILL", default="todo-reminder-mail")
+# Support cases (ADR 0057): the skill that works out a source, and the read-only code research
+# with the Claude Agent SDK. The research uses the API key above (not a subscription) and a
+# read-only GitHub token from the connection with this slug (kind "github").
+JEEVES_SUPPORT_SKILL = env("JEEVES_SUPPORT_SKILL", default="support-case")
+JEEVES_GITHUB_CONNECTION = env("JEEVES_GITHUB_CONNECTION", default="github")
+JEEVES_CODE_RESEARCH_MODEL = env("JEEVES_CODE_RESEARCH_MODEL", default="claude-opus-5-5")
+JEEVES_CODE_RESEARCH_EFFORT = env("JEEVES_CODE_RESEARCH_EFFORT", default="medium")
+# Hard cap per session (also bounded by the monthly budget left); a timed-out session is booked
+# at this cap because its real usage is unknown.
+JEEVES_CODE_RESEARCH_COST_LIMIT_EUR = env.str("JEEVES_CODE_RESEARCH_COST_LIMIT_EUR", default="2")
+JEEVES_CODE_RESEARCH_MAX_TURNS = env.int("JEEVES_CODE_RESEARCH_MAX_TURNS", default=40)
+# Clone timeout + session timeout must stay below LLM_TASK_TIMEOUT_MAX (contract test).
+JEEVES_CODE_RESEARCH_CLONE_TIMEOUT = 120
+JEEVES_CODE_RESEARCH_TIMEOUT = 20 * 60
 
 # Orchestration (ADR 0026): a running task or agent run whose last sign of life is older than
 # Q_CLUSTER["retry"] plus this margin counts as interrupted and is recovered.

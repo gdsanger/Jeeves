@@ -2,7 +2,7 @@ from django import forms
 from django.conf import settings
 from django.utils.translation import gettext_lazy as _
 
-from jeeves.orchestration.models import Todo
+from jeeves.orchestration.models import SupportCase, Todo
 from jeeves.skills.definition import all_skill_folders, valid_skills
 
 
@@ -64,6 +64,23 @@ class TodoForm(forms.ModelForm):
             "description": forms.Textarea(attrs={"rows": 8}),
             "due_on": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
             "follow_up_on": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+        }
+
+
+class SupportCaseForm(forms.ModelForm):
+    """The person's refinement of a support case's drafts (ADR 0057)."""
+
+    class Meta:
+        model = SupportCase
+        fields = ["product", "issue_title", "issue_description", "answer_text", "code_question"]
+        widgets = {
+            "issue_description": forms.Textarea(attrs={"rows": 16}),
+            "answer_text": forms.Textarea(attrs={"rows": 10}),
+            "code_question": forms.Textarea(attrs={"rows": 4}),
+        }
+        help_texts = {
+            "product": _("Nach dem Produkt wählen die Regeln Agira-Projekt und Repository."),
+            "code_question": _("Was soll die Code-Recherche (nur lesend) im Repository klären?"),
         }
 
 
