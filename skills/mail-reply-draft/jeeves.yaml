@@ -3,6 +3,7 @@ model: {provider: anthropic, model: claude-sonnet-5-5, effort: low}
 max_tokens: 2048
 cost_limit_eur: 0.10
 label: Antwort als Entwurf
+suggest_for: [mail]
 context_sources: [search]
 input_schema:
   type: object

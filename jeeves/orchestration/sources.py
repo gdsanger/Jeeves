@@ -39,7 +39,7 @@ from jeeves.context import service as context
 from jeeves.context.models import Source
 from jeeves.core.urn import URN, InvalidURN
 from jeeves.skills.models import SkillRun
-from jeeves.storage.models import Upload
+from jeeves.storage.models import Upload, is_pdf
 
 from . import mail as mail_intake
 from . import service, todos
@@ -327,7 +327,7 @@ def letters(source: Source, limit: int = 3) -> list[dict]:
 
 
 def attachments(source: Source) -> list[dict]:
-    """A mail's attachments as stored uploads (name and upload id)."""
+    """A mail's attachments as stored uploads (name, upload id, whether it opens inline)."""
     mail = mail_of(source)
     rows = []
     for item in (mail.attachments if mail else None) or []:
@@ -336,7 +336,14 @@ def attachments(source: Source) -> list[dict]:
         except (InvalidURN, AttributeError):
             continue
         if parsed.type == "upload" and parsed.id.isdigit():
-            rows.append({"name": item.get("name") or parsed.id, "upload_id": int(parsed.id)})
+            name = item.get("name") or parsed.id
+            rows.append(
+                {
+                    "name": name,
+                    "upload_id": int(parsed.id),
+                    "pdf": is_pdf(name),
+                }
+            )
     return rows
 
 

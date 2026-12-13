@@ -14,9 +14,15 @@ Decide:
   - `support`: a customer or business request that needs a reply or a business step, but no
     development work (questions, offers, appointments, contracts).
   - `invoice`: a supplier invoice or credit note addressed to Christian or Perculasoft,
-    usually as a PDF attachment. Payment reminders for such invoices count too. Not: invoices
-    Christian sent himself, order confirmations without an amount due, newsletters.
-  - `info`: information without a needed step (confirmations, notifications, receipts).
+    usually as a PDF attachment. Payment reminders for such invoices count too, and so do
+    **payment receipts** ("Receipt", "Zahlungsbeleg", "Quittung", "Payment Receipt") for a
+    subscription, licence, hosting or purchase that come with the billing document (PDF
+    attachment or itemised amount): already paid by card or direct debit, they still have to be
+    booked as an incoming invoice. Not: invoices Christian sent himself, order confirmations
+    without an amount, newsletters.
+  - `info`: information without a needed step (confirmations, notifications, delivery and
+    shipping notices). A receipt with an amount and a billing document is `invoice`, not
+    `info`.
   - `newsletter`: marketing, newsletters, automated mass mail.
   - `spam`: unsolicited, suspicious or phishing mail.
   - `personal`: private mail from people Christian knows.
@@ -28,5 +34,7 @@ Decide:
 - **urgent**: true only if the mail names a deadline within a few days or an outage.
 - **summary**: two sentences in German on what the mail wants.
 - **suggested_step**: one German sentence on what should happen next.
+
+The <memory> section may hold how Christian corrected mails like this one before; follow it.
 
 If you cannot tell, use status "unclear" and say why in the reasoning.
