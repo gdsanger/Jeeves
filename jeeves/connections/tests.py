@@ -359,9 +359,10 @@ class M365Tests(Base):
 
 
 class M365ReadOnlyContract(TestCase):
-    """Microsoft 365 is read-only (ADR 0019) except for the allow-list of ADR 0035 and ADR 0043:
-    the Graph client has GET plus one ``write`` method that only sends the allow-listed calls.
-    Moving goes to Deleted Items only; nothing is ever hard-deleted."""
+    """Microsoft 365 is read-only (ADR 0019) except for the allow-list of ADR 0035, ADR 0043 and
+    ADR 0054: the Graph client has GET plus one ``write`` method that only sends the
+    allow-listed calls. Moving goes to Deleted Items only; nothing is ever hard-deleted; a new
+    mail is only ever a draft, never sent."""
 
     def test_graph_client_has_no_write_methods(self):
         for name in ("post", "put", "patch", "delete", "send"):
@@ -373,15 +374,25 @@ class M365ReadOnlyContract(TestCase):
             for m, pattern, check in m365.WRITE_ALLOW_LIST
         )
 
-    def test_write_allow_list_is_categories_reply_and_trash_only(self):
+    def test_write_allow_list_is_categories_reply_trash_and_draft_only(self):
         self.assertEqual(
-            [method for method, _p, _c in m365.WRITE_ALLOW_LIST], ["PATCH", "POST", "POST", "POST"]
+            [method for method, _p, _c in m365.WRITE_ALLOW_LIST],
+            ["PATCH", "POST", "POST", "POST", "POST"],
         )
         allowed = [
             ("PATCH", "/users/a/messages/1", {"categories": ["Jeeves"]}),
             ("POST", "/users/a/messages/1/reply", {"comment": "x"}),
             ("POST", "/users/a/messages/1/move", {"destinationId": "deleteditems"}),
             ("POST", "/users/a/outlook/masterCategories", {"displayName": "Jeeves: Spam"}),
+            (
+                "POST",
+                "/users/a/messages",
+                {
+                    "subject": "Nachfrage",
+                    "body": {"contentType": "Text", "content": "Hallo"},
+                    "toRecipients": [{"emailAddress": {"address": "b@example.org"}}],
+                },
+            ),
         ]
         for call in allowed:
             self.assertTrue(self._allowed(*call), call)
@@ -395,6 +406,8 @@ class M365ReadOnlyContract(TestCase):
             ("POST", "/users/a/outlook/masterCategories", {"displayName": "Rot"}),
             ("POST", "/users/a/outlook/masterCategories", {"displayName": "Jeevesx"}),
             ("POST", "/users/a/messages/1/reply", {"comment": "x", "toRecipients": []}),
+            ("POST", "/users/a/messages/1/send", {}),
+            ("POST", "/users/a/sendMail", {"message": {}}),
         ]
         for call in refused:
             self.assertFalse(self._allowed(*call), call)

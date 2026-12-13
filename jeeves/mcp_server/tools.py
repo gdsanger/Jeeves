@@ -295,8 +295,8 @@ def capture_todo(user, text: str):
     "list_open_todos",
     "Offene Aufgaben",
     """Christian's open tasks in Jeeves, most urgent first: title, priority (1 high to 4 low),
-due date, product, Jeeves' recommendation and the link. Changing or closing them happens in
-the app.""",
+due date, follow-up date, product, Jeeves' recommendation and the link. Changing or closing
+them happens in the app.""",
     read_only=True,
 )
 def list_open_todos(user):
@@ -306,6 +306,9 @@ def list_open_todos(user):
             "title": entry["todo"].title,
             "priority": entry["todo"].priority,
             "due_on": entry["todo"].due_on.isoformat() if entry["todo"].due_on else None,
+            "follow_up_on": (
+                entry["todo"].follow_up_on.isoformat() if entry["todo"].follow_up_on else None
+            ),
             "product": entry["todo"].product,
             "recommendation": entry["todo"].next_step,
             "url": _app_url(f"/aufgaben/{entry['todo'].pk}/"),

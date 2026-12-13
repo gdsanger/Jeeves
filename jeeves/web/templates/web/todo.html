@@ -8,6 +8,7 @@
   <div class="s">
     <span class="tag prio">{{ todo.get_priority_display }}</span>
     {% if todo.due_on %}<span class="tag {% if todo.overdue %}cat-C{% endif %}">{% blocktranslate with d=todo.due_on|date:"d.m.Y" %}fällig {{ d }}{% endblocktranslate %}</span>{% endif %}
+    {% if todo.follow_up_on %}<span class="tag {% if todo.follow_up_due %}cat-B{% endif %}">{% blocktranslate with d=todo.follow_up_on|date:"d.m.Y" %}Wiedervorlage {{ d }}{% endblocktranslate %}</span>{% endif %}
     {% if todo.product %}<span class="tag ctx">{{ todo.product }}</span>{% endif %}
   </div>
   {% if todo.next_step %}<p class="why"><b>{% translate "Empfehlung:" %} {{ todo.get_next_step_display }}</b>{% if todo.next_reason %} · {{ todo.next_reason }}{% endif %}</p>{% endif %}
@@ -26,7 +27,27 @@
     {% endif %}
   </div>
 </section>
-{% if todo.is_open %}<section class="card">
+{% if todo.is_open %}<section class="card" id="nachfassen">
+  <h2>{% translate "Im Blick behalten" %}</h2>
+  <p class="muted small">{% translate "Ab dem Tag der Wiedervorlage steht die Aufgabe unter „Heute & morgen“, bis du einen neuen Tag setzt oder sie erledigst." %}</p>
+  <div class="btns">
+    {% for d in follow_up_days %}<form method="post" action="{% url 'web:todo_action' todo.pk 'wiedervorlage' %}" class="inline">{% csrf_token %}<input type="hidden" name="days" value="{{ d }}"><button class="btn">{% if d == 1 %}{% translate "Morgen" %}{% elif d == 7 %}{% translate "In einer Woche" %}{% elif d == 14 %}{% translate "In zwei Wochen" %}{% else %}{% blocktranslate %}In {{ d }} Tagen{% endblocktranslate %}{% endif %}</button></form>{% endfor %}
+    {% if todo.follow_up_on %}<form method="post" action="{% url 'web:todo_action' todo.pk 'wiedervorlage' %}" class="inline">{% csrf_token %}<input type="hidden" name="days" value=""><button class="btn no">{% translate "Wiedervorlage entfernen" %}</button></form>{% endif %}
+  </div>
+  <h3 class="sub">{% translate "Erinnerungsmail entwerfen" %}</h3>
+  {% if reminder_ready %}
+  <p class="muted small">{% translate "Ich schreibe den Text und lege ihn nach deiner Freigabe als Entwurf in Outlook ab. Gesendet wird nichts: das machst du selbst aus Outlook." %}</p>
+  <form method="post" action="{% url 'web:todo_reminder' todo.pk %}">{% csrf_token %}
+    {{ reminder_form.non_field_errors }}
+    {% for field in reminder_form %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% for e in field.errors %}<div class="msg error">{{ e }}</div>{% endfor %}{% endfor %}
+    <datalist id="reminder-addresses">{% for a in known_addresses %}<option value="{{ a }}">{% endfor %}</datalist>
+    <div class="btns" style="margin-top:12px"><button class="btn primary">{% translate "Entwurf vorschlagen" %}</button></div>
+  </form>
+  {% else %}
+  <p class="muted small">{% translate "Dafür braucht es ein aktives Postfach einer Microsoft-365-Verbindung." %}</p>
+  {% endif %}
+</section>
+<section class="card">
   <h2>{% translate "Bearbeiten" %}</h2>
   <form method="post">{% csrf_token %}
     {{ form.non_field_errors }}

@@ -59,11 +59,48 @@ class TodoCaptureForm(forms.Form):
 class TodoForm(forms.ModelForm):
     class Meta:
         model = Todo
-        fields = ["title", "description", "priority", "due_on", "product"]
+        fields = ["title", "description", "priority", "due_on", "follow_up_on", "product"]
         widgets = {
             "description": forms.Textarea(attrs={"rows": 8}),
             "due_on": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+            "follow_up_on": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
         }
+
+
+class ReminderForm(forms.Form):
+    """A reminder mail for a todo (ADR 0054): mailbox and recipient are the person's choice."""
+
+    mailbox = forms.ChoiceField(label=_("Absenden aus"))
+    to = forms.EmailField(
+        label=_("An"),
+        widget=forms.EmailInput(attrs={"list": "reminder-addresses", "autocomplete": "email"}),
+    )
+    to_name = forms.CharField(
+        label=_("Name (für die Anrede, optional)"), max_length=200, required=False
+    )
+    hint = forms.CharField(
+        label=_("Was soll drinstehen? (optional)"),
+        max_length=1000,
+        required=False,
+        widget=forms.Textarea(
+            attrs={"rows": 3, "placeholder": _("z. B. „freundlich nachfragen, Stand bis Freitag“")}
+        ),
+    )
+    follow_up_on = forms.DateField(
+        label=_("Wiedervorlage am (optional)"),
+        required=False,
+        widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+    )
+
+    def __init__(self, *args, mailboxes=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        self.mailboxes = {str(m.pk): m for m in mailboxes}
+        self.fields["mailbox"].choices = [
+            (str(m.pk), f"{m.address} ({m.connection.name})") for m in mailboxes
+        ]
+
+    def clean_mailbox(self):
+        return self.mailboxes[self.cleaned_data["mailbox"]]
 
 
 class ToolClassifyForm(forms.Form):

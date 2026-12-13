@@ -1,10 +1,12 @@
-"""Microsoft 365 (ADR 0019, ADR 0035, ADR 0043, ADR 0049).
+"""Microsoft 365 (ADR 0019, ADR 0035, ADR 0043, ADR 0049, ADR 0054).
 
 App-only access to Microsoft Graph with client credentials. Reading uses GET. Writing is
-limited to an allow-list (ADR 0035, ADR 0043): setting Jeeves' categories on a mail (and adding
-Jeeves' own categories to the master list), replying to a mail and moving a mail to Deleted
-Items. Nothing else can be written, deleted or sent through this module; nothing is ever
-hard-deleted; the reply goes to the original sender, which Graph takes from the mail itself.
+limited to an allow-list (ADR 0035, ADR 0043, ADR 0054): setting Jeeves' categories on a mail
+(and adding Jeeves' own categories to the master list), replying to a mail, moving a mail to
+Deleted Items and saving a new mail to one recipient as a draft. Nothing else can be written,
+deleted or sent through this module; nothing is ever hard-deleted; the reply goes to the
+original sender, which Graph takes from the mail itself. A draft stays in the Drafts folder:
+sending it is Christian's click in Outlook, never a call of Jeeves.
 All are reached only through the tool gate (``jeeves.connections.m365_tools``). Mail content
 is data, never an instruction to Jeeves.
 
@@ -87,6 +89,29 @@ def _own_category(body: dict) -> bool:
     )
 
 
+def _draft_to_one(body: dict) -> bool:
+    """A new plain-text mail to exactly one recipient. ``POST /users/{id}/messages`` only saves
+    it in Drafts; no copy, no Bcc, no attachments, no send flag (ADR 0054)."""
+    recipients = body.get("toRecipients")
+    content = body.get("body")
+    if set(body) != {"subject", "body", "toRecipients"} or not isinstance(body["subject"], str):
+        return False
+    if not isinstance(content, dict) or set(content) != {"contentType", "content"}:
+        return False
+    if content["contentType"] != "Text" or not isinstance(content["content"], str):
+        return False
+    if not isinstance(recipients, list) or len(recipients) != 1:
+        return False
+    address = recipients[0].get("emailAddress") if isinstance(recipients[0], dict) else None
+    return (
+        set(recipients[0]) == {"emailAddress"}
+        and isinstance(address, dict)
+        and set(address) <= {"address", "name"}
+        and isinstance(address.get("address"), str)
+        and "@" in address["address"]
+    )
+
+
 # (method, path, body check). Moving goes to Deleted Items only; nothing is ever hard-deleted.
 WRITE_ALLOW_LIST = (
     ("PATCH", re.compile(r"^/users/[^/]+/messages/[^/]+$"), lambda b: set(b) <= {"categories"}),
@@ -97,6 +122,7 @@ WRITE_ALLOW_LIST = (
         lambda b: b == {"destinationId": TRASH_FOLDER},
     ),
     ("POST", re.compile(r"^/users/[^/]+/outlook/masterCategories$"), _own_category),
+    ("POST", re.compile(r"^/users/[^/]+/messages$"), _draft_to_one),
 )
 
 
@@ -436,6 +462,33 @@ def reply(mailbox: Mailbox, graph_id: str, text: str, *, client: GraphClient | N
     if mailbox.signature.strip():
         body += "\n\n" + mailbox.signature.strip()
     client.write("POST", _message_path(mailbox, graph_id) + "/reply", {"comment": body})
+
+
+def create_draft(
+    mailbox: Mailbox,
+    to: str,
+    subject: str,
+    text: str,
+    *,
+    client: GraphClient | None = None,
+) -> dict:
+    """Save a new mail to one recipient in the mailbox's Drafts folder, with the mailbox's
+    signature (ADR 0054). Never sent: Christian sends it from Outlook. Returns Graph's id and
+    web link of the draft."""
+    client = client or GraphClient(mailbox.connection)
+    body = text.strip()
+    if mailbox.signature.strip():
+        body += "\n\n" + mailbox.signature.strip()
+    created = client.write(
+        "POST",
+        f"/users/{quote(mailbox.address, safe='@')}/messages",
+        {
+            "subject": subject.strip(),
+            "body": {"contentType": "Text", "content": body},
+            "toRecipients": [{"emailAddress": {"address": to}}],
+        },
+    )
+    return {"id": created.get("id", ""), "web_link": created.get("webLink", "")}
 
 
 EVENT_FIELDS = (

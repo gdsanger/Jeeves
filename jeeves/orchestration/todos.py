@@ -13,6 +13,11 @@
 - A todo ends in Jeeves (``done``) or is handed over: a click on a suggestion starts the
   hand-over skill, whose proposal waits in the inbox like every write (category C). The todo
   can be reopened if that proposal is rejected.
+- A todo Christian does himself often waits for someone else (ADR 0054). ``follow_up_on`` is
+  the day he wants to see it again: from then on it shows under "Heute & morgen" until he sets
+  a new day or closes it. ``draft_reminder`` starts the reminder skill
+  (``JEEVES_TODO_REMINDER_SKILL``) for one recipient he typed and one of his mailboxes he chose;
+  its proposal saves the mail as an Outlook draft after his approval, never sends it.
 """
 
 from __future__ import annotations
@@ -20,11 +25,14 @@ from __future__ import annotations
 from datetime import date
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
 from django.db import transaction
 from django.db.models import F
 from django.utils import timezone
 
 from jeeves.audit import service as audit
+from jeeves.connections.models import Connection, Mailbox, MailMessage
 from jeeves.context import service as context
 from jeeves.skills.definition import valid_skills
 from jeeves.skills.models import SkillRun
@@ -58,6 +66,8 @@ def _index(todo: Todo) -> None:
     meta = [f"Priorität: {todo.get_priority_display()}"]
     if todo.due_on:
         meta.append(f"Fällig am: {todo.due_on.isoformat()}")
+    if todo.follow_up_on:
+        meta.append(f"Wiedervorlage am: {todo.follow_up_on.isoformat()}")
     if todo.product:
         meta.append(f"Produkt: {todo.product}")
     meta.append(f"Erfasst am: {timezone.localtime(todo.created_at):%Y-%m-%d %H:%M}")
@@ -196,10 +206,10 @@ def apply_qualification(task: Task, run) -> bool:
 
 
 def update(todo: Todo, data: dict, *, by_user) -> Todo:
-    """The person's own edit: title, description, priority, due date, product."""
+    """The person's own edit: title, description, priority, due date, follow-up, product."""
     with transaction.atomic():
         todo = Todo.objects.select_for_update().get(pk=todo.pk)
-        for field in ("title", "description", "priority", "due_on", "product"):
+        for field in ("title", "description", "priority", "due_on", "follow_up_on", "product"):
             if field in data:
                 setattr(todo, field, data[field])
         todo.edited_at = timezone.now()
@@ -212,6 +222,111 @@ def update(todo: Todo, data: dict, *, by_user) -> Todo:
             object_urn=todo.urn,
         )
     return todo
+
+
+def set_follow_up(todo: Todo, day: date | None, *, by_user) -> Todo:
+    """The person sets (or clears) the day to see an open todo again."""
+    with transaction.atomic():
+        todo = Todo.objects.select_for_update().get(pk=todo.pk)
+        if todo.status != Todo.Status.OPEN:
+            raise TodoError("The todo is no longer open.", reason="not_open")
+        todo.follow_up_on = day
+        todo.edited_at = timezone.now()
+        todo.save(update_fields=["follow_up_on", "edited_at"])
+        _index(todo)
+        audit.record(
+            action="orchestration.todo_follow_up_set",
+            on_behalf_of=by_user,
+            actor_user=by_user,
+            object_urn=todo.urn,
+            details={"follow_up_on": day.isoformat() if day else None},
+        )
+    return todo
+
+
+def reminder_mailboxes() -> list[Mailbox]:
+    """The mailboxes a reminder can be drafted in: one per address of an active Microsoft 365
+    connection (a mailbox watched in several folders is one sender)."""
+    seen: dict[tuple[int, str], Mailbox] = {}
+    for mailbox in (
+        Mailbox.objects.filter(
+            enabled=True,
+            connection__kind=Connection.Kind.M365,
+            connection__enabled=True,
+        )
+        .select_related("connection")
+        .order_by("address", "pk")
+    ):
+        seen.setdefault((mailbox.connection_id, mailbox.address.lower()), mailbox)
+    return list(seen.values())
+
+
+def known_addresses(limit: int = 50) -> list[str]:
+    """Senders of recent mail, as suggestions for the recipient field. Only a suggestion: the
+    recipient is always what the person typed (ADR 0054)."""
+    addresses: list[str] = []
+    for sender in MailMessage.objects.exclude(sender="").values_list("sender", flat=True)[:500]:
+        address = sender.strip().lower()
+        if address not in addresses:
+            addresses.append(address)
+        if len(addresses) >= limit:
+            break
+    return sorted(addresses)
+
+
+def draft_reminder(
+    todo: Todo,
+    *,
+    mailbox: Mailbox,
+    to: str,
+    to_name: str = "",
+    hint: str = "",
+    follow_up_on: date | None = None,
+    by_user,
+) -> Task:
+    """Queue the reminder skill for an open todo (ADR 0054).
+
+    Mailbox and recipient are the person's choice and become the draft's targets; the skill
+    only writes subject and text. Nothing reaches Outlook before the proposal is approved, and
+    then only as a draft. A follow-up date given here is set right away.
+    """
+    skill = settings.JEEVES_TODO_REMINDER_SKILL
+    if not skill:
+        raise TodoError("No reminder skill configured.", reason="no_reminder_skill")
+    if mailbox not in reminder_mailboxes():
+        raise TodoError("Mailbox not available.", reason="mailbox")
+    to = (to or "").strip()
+    try:
+        validate_email(to)
+    except ValidationError as exc:
+        raise TodoError("Invalid recipient.", reason="recipient") from exc
+    inputs = {"todo_urn": str(todo.urn), "mailbox_urn": str(mailbox.urn), "to": to}
+    if to_name.strip():
+        inputs["to_name"] = " ".join(to_name.split())[:200]
+    if hint.strip():
+        inputs["hint"] = hint.strip()[:1000]
+    with transaction.atomic():
+        todo = Todo.objects.select_for_update().get(pk=todo.pk)
+        if todo.status != Todo.Status.OPEN:
+            raise TodoError("The todo is no longer open.", reason="not_open")
+        task = service.submit(
+            Task.Kind.SKILL,
+            skill,
+            inputs,
+            on_behalf_of=by_user,
+            origin=Task.Origin.USER,
+            origin_urn=str(todo.urn),
+        )
+        audit.record(
+            action="orchestration.todo_reminder_requested",
+            on_behalf_of=by_user,
+            actor_user=by_user,
+            object_urn=todo.urn,
+            details={"task": str(task.urn), "mailbox": str(mailbox.urn)},
+        )
+        if follow_up_on:
+            set_follow_up(todo, follow_up_on, by_user=by_user)
+    return task
 
 
 def _close(todo: Todo, *, to: str, by_user, action: str) -> Todo:

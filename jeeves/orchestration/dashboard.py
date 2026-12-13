@@ -6,6 +6,7 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
 from django.conf import settings
+from django.db.models import Q
 from django.utils import timezone
 
 from jeeves.agents.models import AgentRun
@@ -148,10 +149,33 @@ def _event_row(event: CalendarEvent, day: date, labels: dict) -> dict:
     }
 
 
+def _on(value, day, today) -> bool:
+    return bool(value) and (value == day or (day == today and value < today))
+
+
+def _todo_row(todo, day, today) -> dict | None:
+    """The todo's row on ``day``: due, up for follow-up, or both (shown once)."""
+    due = _on(todo.due_on, day, today)
+    follow_up = _on(todo.follow_up_on, day, today)
+    if not (due or follow_up):
+        return None
+    dates = [d for d, on in ((todo.due_on, due), (todo.follow_up_on, follow_up)) if on]
+    return {
+        "kind": "todo",
+        "todo": todo,
+        "date": min(dates),
+        "due": due,
+        "overdue": due and todo.due_on < today,
+        "follow_up": follow_up,
+        "follow_up_since": todo.follow_up_on if follow_up and todo.follow_up_on < today else None,
+    }
+
+
 def agenda(user, days: int = 2) -> dict:
     """The "Heute & morgen" card (ADR 0049): appointments from the calendar snapshot, the
-    person's open todos due on these days (overdue ones under today) and proposals that expire.
-    Read only; nothing here calls a calendar."""
+    person's open todos due or up for follow-up on these days (overdue ones and follow-ups not
+    yet dealt with under today, ADR 0054) and proposals that expire. Read only; nothing here
+    calls a calendar."""
     today = timezone.localdate()
     dates = [today + timedelta(days=n) for n in range(days)]
     start, end = _midnight(today), _midnight(today + timedelta(days=days))
@@ -159,9 +183,9 @@ def agenda(user, days: int = 2) -> dict:
         CalendarEvent.objects.filter(on_behalf_of=user, starts_at__lt=end, ends_at__gt=start)
     )
     todos = list(
-        Todo.objects.filter(
-            on_behalf_of=user, status=Todo.Status.OPEN, due_on__lte=dates[-1]
-        ).order_by("due_on", "priority", "pk")
+        Todo.objects.filter(on_behalf_of=user, status=Todo.Status.OPEN)
+        .filter(Q(due_on__lte=dates[-1]) | Q(follow_up_on__lte=dates[-1]))
+        .order_by("priority", "pk")
     )
     expiring = list(
         Proposal.objects.filter(
@@ -179,11 +203,8 @@ def agenda(user, days: int = 2) -> dict:
             and (e.ends_at > day_start or (e.ends_at == e.starts_at == day_start))
         ]
         rows.sort(key=lambda r: r["order"])
-        day_todos = [
-            {"kind": "todo", "todo": t, "overdue": t.due_on < today}
-            for t in todos
-            if t.due_on == day or (day == today and t.due_on < today)
-        ]
+        day_todos = [row for row in (_todo_row(t, day, today) for t in todos) if row]
+        day_todos.sort(key=lambda r: (r["date"], r["todo"].priority, r["todo"].pk))
         day_proposals = [
             {"kind": "proposal", "proposal": p}
             for p in expiring

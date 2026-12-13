@@ -37,13 +37,16 @@ Contract tests that guard these rules are named after the rule
     (ADR 0018). MCP annotations and tool names only *suggest* a classification; only tools a
     person ticks, with the fingerprint they saw, are classified (ADR 0037).
   - Microsoft 365 is read, plus an allow-list of writes (`GraphClient.write`, ADR 0035,
-    ADR 0043): Jeeves' categories on a mail (and its own entries in the master category list),
-    a reply to the sender, and moving a mail to Deleted Items. Nothing is ever hard-deleted or
-    moved elsewhere; calendars are only read (ADR 0049). All are built-in tools behind the tool gate
-    (`jeeves.connections.m365_tools`); the recipient comes from the mail, never from a model.
-    Their skills name no connection slug: the action goes to the connection of the mail's
-    mailbox (`connection: {from: mailbox, path: mail_urn}`), one connection per tenant. The
-    first mailbox sync is a baseline, old mail is never processed (ADR 0019).
+    ADR 0043, ADR 0054): Jeeves' categories on a mail (and its own entries in the master category
+    list), a reply to the sender, moving a mail to Deleted Items, and a new plain-text mail to one
+    recipient saved as a draft. Nothing is ever hard-deleted, moved elsewhere or sent except that
+    reply; a draft is sent by Christian in Outlook; calendars are only read (ADR 0049). All are
+    built-in tools behind the tool gate (`jeeves.connections.m365_tools`); the recipient comes
+    from the mail or, for a draft, from what the person typed, never from a model.
+    Their skills name no connection slug: the action goes to the connection of the mail's (or
+    the chosen mailbox's) mailbox (`connection: {from: mailbox, path: mail_urn | mailbox_urn}`),
+    one connection per tenant. The first mailbox sync is a baseline, old mail is never processed
+    (ADR 0019).
   - Appointments reach the dashboard only through `jeeves.orchestration.calendar`: the read tool
     `list_calendar_events` (classified *read*, calendars fixed by the connection, never by the
     caller) fills the `CalendarEvent` snapshot; a page view never calls Graph. A failed read keeps
@@ -112,7 +115,8 @@ Contract tests that guard these rules are named after the rule
     model or the embedding host; the raw text never changes. A qualification skill writes
     nothing: code applies its result field by field and never over a later edit by the person.
     Hand-overs to business applications are suggestions (`suggest_for: [todo]`) and go through
-    approval like every write (ADR 0042).
+    approval like every write (ADR 0042). A follow-up date is set only by the person; a todo
+    whose follow-up day has passed stays under "Heute & morgen" until the person acts (ADR 0054).
   - Reconcilers (`jeeves.orchestration.reconcile`) keep a business application in step without
     a model: a *read* tool finds the cases, each becomes one proposal with a declared action
     (idempotent per case via an event), rules decide, category A runs by rule unless paused.

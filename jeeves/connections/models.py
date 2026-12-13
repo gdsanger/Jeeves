@@ -209,6 +209,10 @@ class Mailbox(models.Model):
     def __str__(self) -> str:
         return f"{self.address} ({self.folder})"
 
+    @property
+    def urn(self) -> URN:
+        return URN("jeeves", "mailbox", str(self.pk))
+
 
 class MailMessage(models.Model):
     """One mail that arrived in a watched mailbox after its baseline (ADR 0034).
