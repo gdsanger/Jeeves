@@ -17,7 +17,7 @@ from jeeves.skills.models import SkillRun
 from jeeves.skills.runner import run_skill
 from jeeves.storage.models import Upload
 
-from . import calendar, mail, notices, reconcile, service, support, todos, vision
+from . import archive, calendar, mail, notices, reconcile, service, support, todos, vision
 from .models import Task
 
 
@@ -87,6 +87,8 @@ def _run_skill_task(task: Task) -> None:
         vision.apply_reading(task, run)
     if task.followup == Task.Followup.SUPPORT_CASE:
         support.apply_analysis(task, run)
+    if task.followup == Task.Followup.ARCHIVE_UPLOAD:
+        archive.apply_archive(task, run)
     service.finish_task(
         task,
         status=Task.Status.FAILED if run.status == SkillRun.Status.ERROR else Task.Status.DONE,

@@ -16,6 +16,7 @@ from jeeves.approvals.models import Proposal
 from jeeves.skills.models import SkillRun
 from jeeves.storage.models import Upload
 
+from .archive import followup_for
 from .models import Task
 from .service import OfferError, submit, upload_candidates, upload_inputs
 
@@ -68,4 +69,5 @@ def hand_on(proposal: Proposal, name: str, *, by_user) -> Task:
             on_behalf_of=by_user,
             origin=Task.Origin.USER,
             origin_urn=str(upload.urn),
+            followup=followup_for(skill.name),
         )

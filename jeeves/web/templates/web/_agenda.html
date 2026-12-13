@@ -23,7 +23,7 @@
   {% for row in day.proposals %}{% with p=row.proposal %}
   <div class="a">
     <span class="time">{{ p.expires_at|time:"H:i" }}</span>
-    <span><a href="{% url 'web:proposal' p.pk %}">{{ p.title }}</a> <span class="muted small">{% translate "Vorschlag läuft ab" %}</span></span>
+    <span><a href="{% url 'web:proposal' p.pk %}">{{ p.title }}</a> <span class="muted small">{% translate "Freigabe endet" %}</span></span>
   </div>
   {% endwith %}{% endfor %}
   {% if day.empty %}<p class="muted small">{% if day.today %}{% translate "Heute steht nichts an." %}{% else %}{% translate "Morgen steht nichts an." %}{% endif %}</p>{% endif %}

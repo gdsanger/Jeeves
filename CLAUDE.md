@@ -84,6 +84,10 @@ Contract tests that guard these rules are named after the rule
     `beleg_importieren`) and `incoming-invoice-to-kigis` (upload, then `eingangsbeleg_erfassen`),
     category C. KiGis checks, files "zu prüfen" and books; Jeeves never finalises. KiGis tools
     take no tenant; another tenant would be another connection (ADR 0052).
+  - Private uploads are archived inside Jeeves (`archive-private`, A, no actions): code adds the
+    labels `privat` + `aufbewahren`, the read fields and a neutral title built by code (kind,
+    issuer, date; never the model's title) through `jeeves.context`; the file stays where storage
+    put it, no second copy (ADR 0060).
   - An open proposal of an upload skill offers the other upload skills ("Stattdessen", only
     `jeeves.orchestration.uploads`): candidates from declarations, inputs rebuilt from the stored
     upload, nothing runs before the click; the click closes the old proposal (ADR 0052).

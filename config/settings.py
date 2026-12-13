@@ -244,6 +244,8 @@ JEEVES_SKILLS_DIR = env("JEEVES_SKILLS_DIR", default=str(BASE_DIR / "skills"))
 JEEVES_AGENTS_DIR = env("JEEVES_AGENTS_DIR", default=str(BASE_DIR / "agents"))
 # Skill that orders upload suggestions (ADR 0027); empty disables ranking.
 JEEVES_SUGGESTION_SKILL = env("JEEVES_SUGGESTION_SKILL", default="upload-suggestions")
+# Skill that archives a private upload (ADR 0060): code labels the source and stores the fields.
+JEEVES_ARCHIVE_SKILL = env("JEEVES_ARCHIVE_SKILL", default="archive-private")
 # Skill that qualifies a newly captured todo (ADR 0042); empty disables qualification.
 JEEVES_TODO_QUALIFY_SKILL = env("JEEVES_TODO_QUALIFY_SKILL", default="qualify-todo")
 # Skill that writes a reminder mail for a todo as an Outlook draft (ADR 0055).

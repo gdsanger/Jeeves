@@ -11,6 +11,15 @@
     {% elif upload %}<span class="muted small">{{ upload.original_name }} · {{ upload.size|filesizeformat }} · {{ upload.created_at|date:"d.m.Y H:i" }}{% if source.metadata.read_by == 'vision' %} · {% translate "per Bilderkennung gelesen" %}{% endif %}</span>
     {% elif source.metadata.updated_at %}<span class="muted small">{% translate "geändert" %} {{ source.metadata.updated_at|slice:":10" }}</span>{% endif %}
   </div>
+  {% with a=source.metadata.archive %}{% if a %}
+  <div class="result" style="margin-top:10px">
+    <div class="field"><span class="label">{% translate "Archiviert" %}</span> <span class="value">{{ a.archived_at|slice:":10" }}</span></div>
+    <div class="field"><span class="label">{% translate "Absender" %}</span> <span class="value">{{ a.issuer }}</span></div>
+    {% if a.document_date %}<div class="field"><span class="label">{% translate "Datum" %}</span> <span class="value">{{ a.document_date }}</span></div>{% endif %}
+    {% if a.amount %}<div class="field"><span class="label">{% translate "Betrag" %}</span> <span class="value">{{ a.amount }}</span></div>{% endif %}
+    {% if a.reference %}<div class="field"><span class="label">{% translate "Nummer" %}</span> <span class="value">{{ a.reference }}</span></div>{% endif %}
+  </div>
+  {% endif %}{% endwith %}
   <div class="btns" style="margin-top:10px">
     {% if has_original and source.status != 'removed' %}<a class="btn primary" href="{% url 'web:source_original' source.urn %}" target="_blank" rel="noopener">{% if mail %}{% translate "In Outlook öffnen" %}{% elif upload %}{% translate "Datei öffnen" %}{% elif todo %}{% translate "Zur Aufgabe" %}{% else %}{% translate "Original öffnen" %}{% endif %}</a>{% endif %}
     {% for a in attachments %}<a class="btn" href="{% url 'web:download' a.upload_id %}">📎 {{ a.name }}</a>{% endfor %}

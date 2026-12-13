@@ -12,6 +12,9 @@ skill's result says (``index_reading``), as text like any other source.
 A person can take a source out of the index (``remove_from_index``, ADR 0056): its chunks are
 deleted and the row stays as a tombstone, so a sync or a repeated upload does not index it
 again until ``restore`` lifts it. The original (mailbox, Outline, storage) is never touched.
+
+A private upload can be archived (``archive_source``, ADR 0060): labels, a neutral title and the
+fields its skill read; the file stays where ``jeeves.storage`` put it.
 """
 
 from __future__ import annotations
@@ -178,17 +181,23 @@ def index_upload(upload: Upload) -> Source:
     if existing is not None and (existing.metadata or {}).get("read_by") == "vision":
         # Uploads are content-addressed: the file cannot have changed, keep what was read.
         return existing
+    archive = (existing.metadata or {}).get("archive") if existing is not None else None
     try:
         text = _read_upload_text(upload)
         error = ""
     except (ExtractionError, OSError) as exc:
         text, error = "", getattr(exc, "reason", "read_failed")
+    metadata = {"content_type": upload.content_type, "size": upload.size}
+    if archive:
+        # An archived upload keeps its neutral title and labels when the file comes again.
+        metadata["archive"] = archive
     source = index_text(
         str(upload.urn),
         kind="upload",
-        title=upload.original_name,
+        title=existing.title if archive else upload.original_name,
         text=text,
-        metadata={"content_type": upload.content_type, "size": upload.size},
+        contexts=existing.contexts if archive else (),
+        metadata=metadata,
     )
     if error:
         source.status, source.error_type = Source.Status.FAILED, error
@@ -268,6 +277,32 @@ def index_reading(
         contexts=source.contexts,
         metadata=metadata,
     )
+
+
+ARCHIVE_CONTEXTS = ("privat", "aufbewahren")
+
+
+def archive_source(urn: str, *, title: str, fields: dict, run_urn: str = "") -> Source | None:
+    """Archive an indexed upload as a private document (ADR 0060).
+
+    Code writes this; the archive skill only returned the fields. The source gets a neutral
+    title, the labels ``privat`` and ``aufbewahren`` (added to the ones it has) and the fields
+    under ``metadata["archive"]``. Its text and chunks are not touched, so the search finds it
+    as before. Returns ``None`` for an unknown or removed source."""
+    with transaction.atomic():
+        source = Source.objects.select_for_update().filter(urn=str(urn)).first()
+        if source is None or source.status == Source.Status.REMOVED:
+            return None
+        contexts = list(source.contexts or [])
+        contexts += [c for c in ARCHIVE_CONTEXTS if c not in contexts]
+        source.title = title[:300]
+        source.contexts = contexts
+        source.metadata = {
+            **(source.metadata or {}),
+            "archive": {**fields, "archived_at": timezone.now().isoformat(), "run": run_urn},
+        }
+        source.save(update_fields=["title", "contexts", "metadata", "updated_at"])
+    return source
 
 
 def text_for(urn: str, *, max_chars: int | None = None) -> str:
