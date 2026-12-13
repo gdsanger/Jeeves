@@ -4,13 +4,7 @@
 <p class="greet serif">{{ greeting }}, <b>{{ user.get_short_name|default:user.username }}</b>.{% if not open_count and not core.working %} {% translate "Es ist alles vorbereitet." %}{% endif %}</p>
 
 <section class="col">
-  <div class="card {% if open_count %}needs{% endif %}">
-    <h2>{% translate "Braucht dich" %}<span class="count">{{ open_count }}</span></h2>
-    {% for proposal in open_proposals %}{% include "web/_proposal_item.html" with proposal=proposal only %}{% endfor %}
-    {% for notice in open_notices %}{% include "web/_notice_item.html" with notice=notice only %}{% endfor %}
-    {% if not open_count %}<p class="muted">{% translate "Nichts offen. Alles erledigt." %}</p>{% endif %}
-    {% if proposal_count > open_proposals|length or notice_count > open_notices|length %}<p class="small"><a href="{% url 'web:inbox' %}">{% blocktranslate with n=open_count %}Alle {{ n }} anzeigen{% endblocktranslate %}</a></p>{% endif %}
-  </div>
+  {% include "web/_needs.html" %}
   <div class="card agenda">
     <h2>{% translate "Heute & morgen" %}</h2>
     {% for proposal in due_soon %}

@@ -78,10 +78,6 @@ def _own_proposals(request):
 def home(request):
     open_qs = _own_proposals(request).filter(status__in=Proposal.OPEN)
     suggestions = orchestration.offered_suggestions(request.user)
-    open_proposals = list(open_qs[:4])
-    open_notices = list(notices.open_notices(request.user)[:6])
-    proposal_count = open_qs.count()
-    notice_count = notices.open_notices(request.user).count()
     return render(
         request,
         "web/home.html",
@@ -89,11 +85,7 @@ def home(request):
             "nav": "home",
             "greeting": _greeting(),
             "core": dashboard.core(request.user),
-            "open_count": proposal_count + notice_count,
-            "proposal_count": proposal_count,
-            "open_proposals": open_proposals,
-            "notice_count": notice_count,
-            "open_notices": open_notices,
+            **_needs(request),
             "now": _now_item(suggestions, open_qs),
             "running": dashboard.running(request.user),
             "due_soon": dashboard.due_soon(request.user),
@@ -103,6 +95,25 @@ def home(request):
             "upload_form": UploadForm(),
         },
     )
+
+
+def _needs(request) -> dict:
+    """What the "Braucht dich" card shows: open proposals and open notices."""
+    open_qs = _own_proposals(request).filter(status__in=Proposal.OPEN)
+    proposal_count = open_qs.count()
+    notice_count = notices.open_notices(request.user).count()
+    return {
+        "open_count": proposal_count + notice_count,
+        "proposal_count": proposal_count,
+        "open_proposals": list(open_qs[:4]),
+        "notice_count": notice_count,
+        "open_notices": list(notices.open_notices(request.user)[:6]),
+    }
+
+
+@login_required
+def live_needs(request):
+    return render(request, "web/_needs.html", _needs(request))
 
 
 def _now_item(suggestions, open_qs):
