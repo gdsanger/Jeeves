@@ -36,3 +36,13 @@ class Upload(models.Model):
     @property
     def urn(self) -> URN:
         return URN("jeeves", "upload", str(self.pk))
+
+    @property
+    def is_pdf(self) -> bool:
+        """PDFs open in the browser (inline, new tab); every other type stays a download."""
+        return is_pdf(self.original_name, self.content_type)
+
+
+def is_pdf(name: str, content_type: str = "") -> bool:
+    """By type or, for mail attachments sent as ``application/octet-stream``, by file name."""
+    return content_type.lower() == "application/pdf" or str(name).lower().endswith(".pdf")

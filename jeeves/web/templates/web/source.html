@@ -13,7 +13,7 @@
   </div>
   <div class="btns" style="margin-top:10px">
     {% if has_original and source.status != 'removed' %}<a class="btn primary" href="{% url 'web:source_original' source.urn %}" target="_blank" rel="noopener">{% if mail %}{% translate "In Outlook öffnen" %}{% elif upload %}{% translate "Datei öffnen" %}{% elif todo %}{% translate "Zur Aufgabe" %}{% else %}{% translate "Original öffnen" %}{% endif %}</a>{% endif %}
-    {% for a in attachments %}<a class="btn" href="{% url 'web:download' a.upload_id %}">📎 {{ a.name }}</a>{% endfor %}
+    {% for a in attachments %}<a class="btn" href="{% url 'web:download' a.upload_id %}"{% if a.pdf %} target="_blank" rel="noopener"{% endif %}>📎 {{ a.name }}</a>{% endfor %}
   </div>
   {% if source.status == 'removed' %}
   <p class="why">{% blocktranslate with d=source.removed_at|date:"d.m.Y H:i" %}Am {{ d }} aus dem Kontext entfernt. Jeeves findet die Quelle nicht mehr und gibt sie keinem Skill mehr; das Original ist unverändert.{% endblocktranslate %}</p>

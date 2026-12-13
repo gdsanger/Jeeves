@@ -569,7 +569,10 @@ class PageTests(Base):
         self.assertContains(page, "Packstation 131")
         self.assertContains(page, "In Outlook öffnen")
         self.assertContains(page, "Weiterleiten")
-        self.assertContains(page, reverse("web:download", args=[self.upload.pk]))
+        self.assertContains(
+            page,
+            f'href="{reverse("web:download", args=[self.upload.pk])}" target="_blank"',
+        )
         self.assertEqual(
             self.client.get(reverse("web:source", args=["jeeves:mail:999"])).status_code, 404
         )

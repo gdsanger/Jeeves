@@ -170,11 +170,30 @@ class WebTests(TestCase):
         self.assertNotIn("rechnung", upload.file.name)
         response = self.client.get(reverse("web:download", args=[upload.pk]))
         self.assertEqual(response["X-Content-Type-Options"], "nosniff")
+        self.assertEqual(response["Content-Type"], "application/pdf")
+        self.assertTrue(response["Content-Disposition"].startswith("inline"))
         self.assertEqual(b"".join(response.streaming_content), b"%PDF-1.4 test")
         self.client.force_login(self.other)
         self.assertEqual(
             self.client.get(reverse("web:download", args=[upload.pk])).status_code, 404
         )
+
+    def test_pdf_opens_inline_other_files_download(self):
+        def store(name, content_type):
+            f = SimpleUploadedFile(name, name.encode(), content_type)
+            self.client.post(reverse("web:upload"), {"file": f})
+            return Upload.objects.get(original_name=name)
+
+        # Mail attachments often arrive as octet-stream: the name decides then.
+        pdf = store("scan.PDF", "application/octet-stream")
+        text = store("notiz.txt", "text/plain")
+        response = self.client.get(reverse("web:download", args=[pdf.pk]))
+        self.assertEqual(response["Content-Type"], "application/pdf")
+        self.assertTrue(response["Content-Disposition"].startswith("inline"))
+        response = self.client.get(reverse("web:download", args=[text.pk]))
+        self.assertTrue(response["Content-Type"].startswith("text/plain"))
+        self.assertTrue(response["Content-Disposition"].startswith("attachment"))
+        self.assertEqual(response["X-Content-Type-Options"], "nosniff")
 
     def test_upload_with_skill_queues_a_run(self):
         folder = Path(self.tmp.name) / "skills" / "ablage"
