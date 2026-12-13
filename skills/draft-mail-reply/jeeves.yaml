@@ -1,0 +1,25 @@
+category: C
+model: {provider: anthropic, model: claude-sonnet-5-5, effort: low}
+max_tokens: 2048
+cost_limit_eur: 0.10
+label: Antwort entwerfen
+input_schema:
+  type: object
+  properties:
+    mail_urn: {type: string, pattern: "^jeeves:mail:[0-9]+$"}
+    hint: {type: string, maxLength: 1000}
+  required: [mail_urn]
+result_schema:
+  type: object
+  properties:
+    text: {type: string, minLength: 1}
+    purpose: {type: string}
+  required: [text, purpose]
+  additionalProperties: false
+actions:
+  - name: send_reply
+    connection: m365
+    tool: reply_to_mail
+    arguments:
+      mail_urn: {from: input, path: mail_urn}
+      text: {from: result, path: text}

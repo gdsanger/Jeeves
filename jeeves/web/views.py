@@ -22,13 +22,14 @@ from jeeves.approvals import service as approvals
 from jeeves.approvals.models import Proposal
 from jeeves.connections import oauth
 from jeeves.connections.mcp_client import McpError
-from jeeves.connections.models import Connection, Tool
+from jeeves.connections.models import Connection, Mailbox, Tool
 from jeeves.connections.tools import sync_connection_tools
 from jeeves.context import service as context
 from jeeves.context.models import Source, SyncState
 from jeeves.memory import service as memory
 from jeeves.memory.models import Experience, Fact
 from jeeves.orchestration import dashboard
+from jeeves.orchestration import mail as mail_intake
 from jeeves.orchestration import service as orchestration
 from jeeves.orchestration.models import Autonomy, Suggestion, Task
 from jeeves.rules.models import Rule
@@ -434,6 +435,19 @@ def context_search(request):
 
 
 @login_required
+def mail_page(request):
+    return render(
+        request,
+        "web/mail.html",
+        {
+            "nav": "mail",
+            "mailboxes": Mailbox.objects.select_related("connection"),
+            "rows": mail_intake.overview(),
+        },
+    )
+
+
+@login_required
 def memory_page(request):
     return render(
         request,
@@ -555,7 +569,9 @@ def oauth_callback(request):
 @login_required
 @require_POST
 def connection_sync_tools(request, pk: int):
-    connection = get_object_or_404(Connection, pk=pk, kind=Connection.Kind.MCP)
+    connection = get_object_or_404(
+        Connection, pk=pk, kind__in=[Connection.Kind.MCP, Connection.Kind.M365]
+    )
     try:
         sync_connection_tools(connection, on_behalf_of=request.user)
         messages.success(

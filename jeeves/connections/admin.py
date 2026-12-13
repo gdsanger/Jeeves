@@ -5,7 +5,7 @@ from django.contrib import admin
 from django.utils.translation import gettext_lazy as _
 
 from .catalogue import classify_tool
-from .models import Connection, Mailbox, OAuthGrant, Tool, ToolInvocation
+from .models import Connection, Mailbox, MailMessage, OAuthGrant, Tool, ToolInvocation
 
 
 class ConnectionForm(forms.ModelForm):
@@ -92,6 +92,24 @@ class ToolInvocationAdmin(admin.ModelAdmin):
 @admin.register(Mailbox)
 class MailboxAdmin(admin.ModelAdmin):
     list_display = ["address", "folder", "connection", "enabled", "baseline_at", "last_sync_at"]
+
+
+@admin.register(MailMessage)
+class MailMessageAdmin(admin.ModelAdmin):
+    """Read-only: mail is recorded by the intake job, never by hand."""
+
+    list_display = ["subject", "sender", "mailbox", "received_at", "status", "error_type"]
+    list_filter = ["status", "mailbox"]
+    readonly_fields = [f.name for f in MailMessage._meta.fields]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(OAuthGrant)

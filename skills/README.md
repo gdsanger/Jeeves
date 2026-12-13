@@ -23,4 +23,14 @@ actions:                    # writes, executed by code after approval, at most o
       project: {from: input, path: project_id}   # targets: input, rule or value only
       title: {from: result, path: title}
       priority: {value: normal}
+  - name: upload
+    connection: kigis
+    tool: dokument_hochladen
+    arguments:
+      inhalt: {from: file, path: attachment_urn}   # stored file, read as base64 when it runs
+  - name: record
+    connection: kigis
+    tool: eingangsbeleg_erfassen
+    arguments:
+      dokument_id: {from: previous, path: 0.id}    # output of an earlier action (ADR 0034)
 ```

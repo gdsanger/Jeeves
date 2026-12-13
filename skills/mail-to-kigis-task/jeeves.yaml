@@ -1,0 +1,27 @@
+category: C
+model: {provider: anthropic, model: claude-haiku-5-5, effort: low}
+max_tokens: 1024
+cost_limit_eur: 0.03
+label: Als Aufgabe nach KiGis
+input_schema:
+  type: object
+  properties:
+    mail_urn: {type: string, pattern: "^jeeves:mail:[0-9]+$"}
+  required: [mail_urn]
+result_schema:
+  type: object
+  properties:
+    title: {type: string}
+    description: {type: string}
+    priority: {type: integer, minimum: 1, maximum: 4}
+    due_date: {type: string}
+  required: [title, description, priority, due_date]
+  additionalProperties: false
+actions:
+  - name: create_task
+    connection: kigis
+    tool: aufgabe_anlegen
+    arguments:
+      titel: {from: result, path: title}
+      beschreibung: {from: result, path: description}
+      prioritaet: {from: result, path: priority}

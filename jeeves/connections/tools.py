@@ -98,7 +98,7 @@ def call_tool(
         _refuse(connection, tool_name, tool, reason, on_behalf_of, is_write)
 
     started = time.monotonic()
-    client = client or McpClient.for_connection(connection)
+    client = client or client_for(connection)
     error_type = ""
     try:
         result = client.call_tool(tool_name, arguments)
@@ -124,9 +124,29 @@ def call_tool(
     return result
 
 
-def sync_connection_tools(connection: Connection, *, on_behalf_of, client: McpClient | None = None):
-    """Fetch the tool list of an MCP connection and update the catalogue."""
+def client_for(connection: Connection):
+    """The tool client of a connection: MCP, or Jeeves' built-in Microsoft 365 tools."""
+    if connection.kind == Connection.Kind.M365:
+        from .m365_tools import M365Tools
+
+        return M365Tools(connection)
+    return McpClient.for_connection(connection)
+
+
+def sync_connection_tools(connection: Connection, *, on_behalf_of, client=None):
+    """Fetch the tool list of a connection and update the catalogue.
+
+    Built-in Microsoft 365 tools come with their target arguments preset (ADR 0035); they are
+    still blocked until a person classifies them."""
     from .catalogue import sync_tools
 
-    client = client or McpClient.for_connection(connection)
-    return sync_tools(connection, client.list_tools(), on_behalf_of=on_behalf_of)
+    client = client or client_for(connection)
+    report = sync_tools(connection, client.list_tools(), on_behalf_of=on_behalf_of)
+    if connection.kind == Connection.Kind.M365:
+        from .m365_tools import TARGET_ARGS
+
+        for tool in Tool.objects.filter(connection=connection, name__in=list(TARGET_ARGS)):
+            if tool.target_args != TARGET_ARGS[tool.name]:
+                tool.target_args = TARGET_ARGS[tool.name]
+                tool.save(update_fields=["target_args"])
+    return report

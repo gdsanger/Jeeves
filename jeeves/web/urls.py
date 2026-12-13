@@ -18,6 +18,7 @@ urlpatterns = [
     path("eingang/<int:pk>/korrigieren/", views.proposal_correct, name="proposal_correct"),
     path("studio/", views.studio, name="studio"),
     path("kontext/", views.context_search, name="context"),
+    path("post/", views.mail_page, name="mail"),
     path("gedaechtnis/", views.memory_page, name="memory"),
     path("verbindungen/", views.connections_page, name="connections"),
     path("studio/entwuerfe/<int:pk>/<str:decision>/", views.draft_decide, name="draft_decide"),

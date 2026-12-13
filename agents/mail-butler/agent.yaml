@@ -1,0 +1,9 @@
+runtime: jeeves
+model: {provider: anthropic, model: claude-haiku-5-5, effort: low}
+max_tokens: 1024
+skills: [triage-mail, mail-to-agira-issue, mail-to-kigis-invoice, mail-to-kigis-task, draft-mail-reply, mark-mail]
+triggers:
+  events: [mail.received]
+limits:
+  max_steps: 6
+  cost_limit_eur: 0.40

@@ -1,8 +1,11 @@
-"""Microsoft 365, read-only (ADR 0019).
+"""Microsoft 365 (ADR 0019, ADR 0035).
 
-App-only access to Microsoft Graph with client credentials. ``GraphClient`` only knows GET:
-writing to Microsoft 365 is not possible through this module. Mail content is data, never an
-instruction to Jeeves.
+App-only access to Microsoft Graph with client credentials. Reading uses GET. Writing is
+limited to an allow-list of exactly two calls (ADR 0035): setting Jeeves' categories on a mail
+and replying to a mail. Nothing else can be written, deleted or sent through this module; the
+reply goes to the original sender, which Graph takes from the mail itself. Both are reached
+only through the tool gate (``jeeves.connections.m365_tools``). Mail content is data, never
+an instruction to Jeeves.
 
 Mailboxes are read with delta queries. The first sync of a mailbox is a baseline: it walks the
 current state and discards it, so Jeeves only sees mail that arrives afterwards ("from now on").
@@ -10,9 +13,13 @@ current state and discards it, so Jeeves only sees mail that arrives afterwards 
 
 from __future__ import annotations
 
+import base64
+import re
 import time
 from dataclasses import dataclass
 from datetime import datetime
+from html.parser import HTMLParser
+from urllib.parse import quote
 
 import httpx
 from django.conf import settings
@@ -55,8 +62,16 @@ class MailHeader:
     conversation_id: str = ""
 
 
+# The only writes Jeeves may send to Graph (ADR 0035): method, path pattern, allowed body keys.
+WRITE_ALLOW_LIST = (
+    ("PATCH", re.compile(r"^/users/[^/]+/messages/[^/]+$"), {"categories"}),
+    ("POST", re.compile(r"^/users/[^/]+/messages/[^/]+/reply$"), {"comment"}),
+)
+JEEVES_CATEGORY = "Jeeves"
+
+
 class GraphClient:
-    """Read-only Graph client. Deliberately has no POST/PATCH/DELETE for Graph resources."""
+    """Graph client: GET, plus the allow-listed writes in ``WRITE_ALLOW_LIST``."""
 
     def __init__(self, connection: Connection, http: httpx.Client | None = None):
         if connection.kind != Connection.Kind.M365:
@@ -111,6 +126,32 @@ class GraphClient:
             if response.status_code == 410 or code in ("SyncStateNotFound", "syncStateNotFound"):
                 raise DeltaExpired("Delta link expired.", status=response.status_code, code=code)
             raise GraphError("Graph request failed.", status=response.status_code, code=code)
+        return response.json()
+
+    def write(self, method: str, path: str, body: dict) -> dict:
+        """One allow-listed write; anything else is refused before a request is made.
+
+        Never retried: a write that may have reached Graph is not sent again."""
+        for allowed_method, pattern, keys in WRITE_ALLOW_LIST:
+            if method == allowed_method and pattern.match(path) and set(body) <= keys:
+                break
+        else:
+            raise GraphError("Write not on the allow-list.", code="write_refused")
+        response = self.http.request(
+            method,
+            GRAPH_BASE + path,
+            json=body,
+            headers={"Authorization": f"Bearer {self._access_token()}"},
+        )
+        if response.status_code >= 400:
+            code = ""
+            try:
+                code = response.json().get("error", {}).get("code", "")
+            except ValueError:
+                pass
+            raise GraphError("Graph write failed.", status=response.status_code, code=code)
+        if response.status_code == 204 or not response.content:
+            return {}
         return response.json()
 
 
@@ -173,3 +214,141 @@ def sync_mailbox(mailbox: Mailbox, *, on_behalf_of, client: GraphClient | None =
         },
     )
     return headers
+
+
+@dataclass(frozen=True)
+class Attachment:
+    name: str
+    content_type: str
+    data: bytes
+
+
+@dataclass(frozen=True)
+class MailContent:
+    to: list[str]
+    cc: list[str]
+    text: str
+    attachments: list[Attachment]
+    skipped_attachments: int = 0
+
+
+class _TextExtractor(HTMLParser):
+    """Plain text from a mail's HTML body: block tags become line breaks, scripts and styles
+    are dropped. Good enough for prompts and search, not for display."""
+
+    BLOCKS = {"p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "table", "hr"}
+    SKIP = {"script", "style", "head"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self._skip = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.SKIP:
+            self._skip += 1
+        elif tag in self.BLOCKS:
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag):
+        if tag in self.SKIP and self._skip:
+            self._skip -= 1
+        elif tag in self.BLOCKS:
+            self.parts.append("\n")
+
+    def handle_data(self, data):
+        if not self._skip:
+            self.parts.append(data)
+
+    def text(self) -> str:
+        raw = "".join(self.parts).replace("\xa0", " ")
+        lines = [" ".join(line.split()) for line in raw.splitlines()]
+        return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+
+def html_to_text(html: str) -> str:
+    parser = _TextExtractor()
+    parser.feed(html or "")
+    parser.close()
+    return parser.text()
+
+
+def _addresses(items) -> list[str]:
+    return [
+        (entry.get("emailAddress") or {}).get("address", "")
+        for entry in items or []
+        if (entry.get("emailAddress") or {}).get("address")
+    ]
+
+
+def fetch_message(
+    mailbox: Mailbox, graph_id: str, *, client: GraphClient | None = None
+) -> MailContent:
+    """Body and file attachments of one mail, in a single GET (fits the job timeout).
+
+    Inline images, item and reference attachments are skipped; so are files above
+    ``max_bytes``. Nothing is changed in the mailbox.
+    """
+    client = client or GraphClient(mailbox.connection)
+    data = client.get(
+        _message_path(mailbox, graph_id),
+        params={"$select": "toRecipients,ccRecipients,body", "$expand": "attachments"},
+    )
+    body = data.get("body") or {}
+    content = body.get("content") or ""
+    text = html_to_text(content) if body.get("contentType") == "html" else content.strip()
+    attachments, skipped = [], 0
+    for item in data.get("attachments") or []:
+        if (
+            item.get("@odata.type") != "#microsoft.graph.fileAttachment"
+            or item.get("isInline")
+            or not item.get("contentBytes")
+        ):
+            skipped += 1
+            continue
+        raw = base64.b64decode(item["contentBytes"])
+        if not raw or len(raw) > settings.JEEVES_UPLOAD_MAX_BYTES:
+            skipped += 1
+            continue
+        attachments.append(
+            Attachment(
+                name=(item.get("name") or "anhang")[:255],
+                content_type=item.get("contentType") or "application/octet-stream",
+                data=raw,
+            )
+        )
+    return MailContent(
+        to=_addresses(data.get("toRecipients")),
+        cc=_addresses(data.get("ccRecipients")),
+        text=text,
+        attachments=attachments,
+        skipped_attachments=skipped,
+    )
+
+
+def _message_path(mailbox: Mailbox, graph_id: str) -> str:
+    return f"/users/{quote(mailbox.address, safe='@')}/messages/{quote(graph_id, safe='')}"
+
+
+def set_category(
+    mailbox: Mailbox, graph_id: str, label: str, *, client: GraphClient | None = None
+) -> list[str]:
+    """Put ``Jeeves`` and ``Jeeves: <label>`` on a mail. Christian's own categories stay;
+    earlier ``Jeeves: …`` labels are replaced."""
+    client = client or GraphClient(mailbox.connection)
+    path = _message_path(mailbox, graph_id)
+    current = client.get(path, params={"$select": "categories"}).get("categories") or []
+    keep = [c for c in current if c != JEEVES_CATEGORY and not c.startswith("Jeeves: ")]
+    categories = [*keep, JEEVES_CATEGORY, f"Jeeves: {label}"]
+    client.write("PATCH", path, {"categories": categories})
+    return categories
+
+
+def reply(mailbox: Mailbox, graph_id: str, text: str, *, client: GraphClient | None = None):
+    """Reply to the sender of a mail from its mailbox. Graph picks the recipient from the mail;
+    the mailbox's signature is appended by code."""
+    client = client or GraphClient(mailbox.connection)
+    body = text.strip()
+    if mailbox.signature.strip():
+        body += "\n\n" + mailbox.signature.strip()
+    client.write("POST", _message_path(mailbox, graph_id) + "/reply", {"comment": body})
