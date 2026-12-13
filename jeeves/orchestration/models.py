@@ -185,8 +185,9 @@ class Notice(models.Model):
     detail = models.CharField(_("Details"), max_length=300, blank=True)
     url = models.URLField(_("Link"), max_length=500, blank=True)
     links = models.JSONField(_("Weitere Links"), default=list, blank=True)
-    # Code-built identifiers of the source object (e.g. a Sentry issue's short id and project),
-    # read by follow-ups such as ``jeeves.orchestration.sentry``. Never model output.
+    # Code-built values of the source object (e.g. a Sentry issue's short id and project, a KiGis
+    # invoice's open amount and due date), read by follow-ups such as
+    # ``jeeves.orchestration.sentry`` and the KiGis tile. Never model output.
     data = models.JSONField(_("Daten"), default=dict, blank=True)
     on_behalf_of = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
