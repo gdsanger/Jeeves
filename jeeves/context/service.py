@@ -6,7 +6,7 @@ model. If the embedding host is unreachable, chunks are still stored and found b
 full-text search (German) by reciprocal rank fusion.
 
 Images and scans carry no text layer. They are read by a skill through the AI gateway (ADR
-0046); this module only hands out the prepared file (``attachment_for``) and indexes what the
+0047); this module only hands out the prepared file (``attachment_for``) and indexes what the
 skill's result says (``index_reading``), as text like any other source.
 """
 
