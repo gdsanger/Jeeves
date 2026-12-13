@@ -1,4 +1,4 @@
-"""Microsoft 365 (ADR 0019, ADR 0035, ADR 0043).
+"""Microsoft 365 (ADR 0019, ADR 0035, ADR 0043, ADR 0049).
 
 App-only access to Microsoft Graph with client credentials. Reading uses GET. Writing is
 limited to an allow-list (ADR 0035, ADR 0043): setting Jeeves' categories on a mail (and adding
@@ -13,6 +13,9 @@ for mail received from now on (``$filter=receivedDateTime ge <now>``, the one fi
 supports on message delta and keeps in the delta link) and discards it, so Jeeves only sees mail
 that arrives afterwards. Walking the whole folder instead takes one request per 100 mails and
 outlasts the short cluster timeout on a large inbox; the baseline was then never stored.
+
+Calendars are only read (ADR 0049): ``list_events`` asks ``calendarView`` for the occurrences in
+a time window, with a field list that leaves out the body and the attendees.
 """
 
 from __future__ import annotations
@@ -419,3 +422,94 @@ def reply(mailbox: Mailbox, graph_id: str, text: str, *, client: GraphClient | N
     if mailbox.signature.strip():
         body += "\n\n" + mailbox.signature.strip()
     client.write("POST", _message_path(mailbox, graph_id) + "/reply", {"comment": body})
+
+
+EVENT_FIELDS = (
+    "subject,start,end,isAllDay,isCancelled,location,showAs,sensitivity,webLink,onlineMeeting"
+)
+EVENT_PAGES_MAX = 3  # 300 occurrences: more than a few days ever hold; keeps the job short.
+
+
+@dataclass(frozen=True)
+class CalendarEntry:
+    graph_id: str
+    subject: str
+    start: datetime
+    end: datetime
+    all_day: bool
+    location: str = ""
+    show_as: str = ""
+    private: bool = False
+    web_link: str = ""
+    join_url: str = ""
+
+
+def _graph_time(value) -> datetime | None:
+    """``{"dateTime": "2026-12-13T09:00:00.0000000", "timeZone": "UTC"}`` as aware UTC.
+
+    ``calendarView`` answers in UTC unless a ``Prefer: outlook.timezone`` header says otherwise;
+    Jeeves never sends one. Graph's seven fractional digits are cut to what Python reads."""
+    if not isinstance(value, dict) or not isinstance(value.get("dateTime"), str):
+        return None
+    if (value.get("timeZone") or "UTC") != "UTC":
+        return None
+    raw = value["dateTime"]
+    if "." in raw:
+        head, frac = raw.split(".", 1)
+        raw = f"{head}.{frac[:6]}"
+    parsed = parse_datetime(raw)
+    if parsed is None:
+        return None
+    return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
+
+
+def _event(item: dict) -> CalendarEntry | None:
+    """One occurrence of ``calendarView``; None for cancelled or unreadable ones."""
+    graph_id = item.get("id")
+    start, end = _graph_time(item.get("start")), _graph_time(item.get("end"))
+    if not isinstance(graph_id, str) or not graph_id or start is None or end is None:
+        return None
+    if item.get("isCancelled"):
+        return None
+    location = (item.get("location") or {}).get("displayName") or ""
+    meeting = item.get("onlineMeeting") or {}
+    return CalendarEntry(
+        graph_id=graph_id,
+        subject=(item.get("subject") or "")[:300],
+        start=start,
+        end=end,
+        all_day=bool(item.get("isAllDay")),
+        location=str(location)[:200],
+        show_as=str(item.get("showAs") or "")[:20],
+        private=item.get("sensitivity") in ("private", "confidential"),
+        web_link=str(item.get("webLink") or ""),
+        join_url=str(meeting.get("joinUrl") or "") if isinstance(meeting, dict) else "",
+    )
+
+
+def list_events(
+    connection: Connection,
+    calendar: str,
+    start: datetime,
+    end: datetime,
+    *,
+    client: GraphClient | None = None,
+) -> list[CalendarEntry]:
+    """Occurrences (recurring series expanded) in the default calendar of ``calendar`` between
+    ``start`` and ``end``. Read only; needs ``Calendars.Read`` (application) in the tenant."""
+    client = client or GraphClient(connection)
+    url = f"/users/{quote(calendar, safe='@')}/calendarView"
+    params: dict | None = {
+        "startDateTime": start.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "endDateTime": end.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "$select": EVENT_FIELDS,
+        "$orderby": "start/dateTime",
+    }
+    entries: list[CalendarEntry] = []
+    for _page in range(EVENT_PAGES_MAX):
+        page = client.get(url, params=params)
+        entries.extend(e for e in (_event(i) for i in page.get("value", [])) if e)
+        url, params = page.get("@odata.nextLink"), None
+        if not url:
+            break
+    return entries

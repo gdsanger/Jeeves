@@ -1,0 +1,36 @@
+{% load i18n %}<div id="agenda" class="card agenda" hx-get="{% url 'web:live_agenda' %}" hx-trigger="every 60s" hx-swap="outerHTML">
+  <h2>{% translate "Heute & morgen" %}</h2>
+  {% for day in agenda.days %}
+  <h3 class="sub">{% if day.today %}{% translate "Heute" %}{% else %}{% translate "Morgen" %}{% endif %} <span class="muted">· {{ day.date|date:"l, d.m." }}</span></h3>
+  {% for row in day.events %}{% with e=row.event %}
+  <div class="a{% if row.free %} free{% endif %}">
+    <span class="time">{% if row.mode == "all_day" %}{% translate "ganztägig" %}{% elif row.mode == "until" %}{% blocktranslate with t=row.end|time:"H:i" %}bis {{ t }}{% endblocktranslate %}{% elif row.mode == "from" %}{% blocktranslate with t=row.start|time:"H:i" %}ab {{ t }}{% endblocktranslate %}{% else %}{{ row.start|time:"H:i" }}<span class="muted small">–{{ row.end|time:"H:i" }}</span>{% endif %}</span>
+    <span>
+      {% if e.url %}<a href="{{ e.url }}" target="_blank" rel="noopener noreferrer">{% endif %}{% if e.title %}{{ e.title }}{% else %}{% translate "Belegt" %}{% endif %}{% if e.url %}</a>{% endif %}
+      {% if e.private %}<span class="tag" title="{% translate 'Als privat markiert' %}">{% translate "privat" %}</span>{% endif %}
+      {% if e.show_as == "tentative" %}<span class="tag">{% translate "vorläufig" %}</span>{% elif e.show_as == "oof" %}<span class="tag cat-B">{% translate "abwesend" %}</span>{% elif row.free %}<span class="tag">{% translate "frei" %}</span>{% endif %}
+      {% if e.join_url %}<a class="tag ctx" href="{{ e.join_url }}" target="_blank" rel="noopener noreferrer">{% translate "Online beitreten" %}</a>{% endif %}
+      <span class="muted small">{% if e.location %}{{ e.location }} · {% endif %}{{ row.source }}</span>
+    </span>
+  </div>
+  {% endwith %}{% endfor %}
+  {% for row in day.todos %}{% with t=row.todo %}
+  <div class="a">
+    <span class="time">{% translate "Aufgabe" %}</span>
+    <span><a href="{% url 'web:todo' t.pk %}">{{ t.title }}</a>{% if row.overdue %} <span class="tag cat-C">{% blocktranslate with d=t.due_on|date:"d.m." %}überfällig seit {{ d }}{% endblocktranslate %}</span>{% endif %}{% if t.priority == 1 %} <span class="tag prio">{{ t.get_priority_display }}</span>{% endif %}</span>
+  </div>
+  {% endwith %}{% endfor %}
+  {% for row in day.proposals %}{% with p=row.proposal %}
+  <div class="a">
+    <span class="time">{{ p.expires_at|time:"H:i" }}</span>
+    <span><a href="{% url 'web:proposal' p.pk %}">{{ p.title }}</a> <span class="muted small">{% translate "Vorschlag läuft ab" %}</span></span>
+  </div>
+  {% endwith %}{% endfor %}
+  {% if day.empty %}<p class="muted small">{% if day.today %}{% translate "Heute steht nichts an." %}{% else %}{% translate "Morgen steht nichts an." %}{% endif %}</p>{% endif %}
+  {% endfor %}
+  {% if agenda.calendars %}
+  <p class="muted small">{% translate "Termine nur gelesen, alle 5 Minuten." %}{% if agenda.as_of %} {% translate "Stand" %} {{ agenda.as_of|date:"d.m. H:i" }}.{% endif %}</p>
+  {% else %}
+  <p class="muted small">{% translate "Noch kein Kalender eingerichtet: bei einer Microsoft-365-Verbindung „Werkzeuge abgleichen“ und „list_calendar_events“ als „Lesend“ einstufen." %}</p>
+  {% endif %}
+</div>

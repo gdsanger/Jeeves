@@ -92,7 +92,7 @@ def home(request):
             "now": _now_item(suggestions, open_qs),
             "running": dashboard.running(request.user),
             "kigis": dashboard.kigis(request.user),
-            "due_soon": dashboard.due_soon(request.user),
+            "agenda": dashboard.agenda(request.user),
             "systems": dashboard.systems(),
             "quick_actions": orchestration.quick_actions(),
             "suggestions": suggestions,
@@ -138,6 +138,11 @@ def live_core(request):
 @login_required
 def live_kigis(request):
     return render(request, "web/_kigis.html", {"kigis": dashboard.kigis(request.user)})
+
+
+@login_required
+def live_agenda(request):
+    return render(request, "web/_agenda.html", {"agenda": dashboard.agenda(request.user)})
 
 
 @login_required

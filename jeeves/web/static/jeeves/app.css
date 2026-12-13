@@ -91,6 +91,7 @@ main.dashboard > .msg{grid-column:1/-1}
 @keyframes glow{from{filter:brightness(.85)}to{filter:brightness(1.2)}}
 .agenda .a{display:grid;grid-template-columns:70px 1fr;gap:10px;padding:7px 0;border-top:1px solid var(--line)}.agenda .a:first-of-type{border-top:0}
 .agenda .time{color:var(--brass2);font-variant-numeric:tabular-nums}
+.agenda .a{grid-template-columns:96px 1fr}.agenda .time{white-space:nowrap}.agenda .a.free{opacity:.65}.agenda .sub:first-of-type{margin-top:0}.agenda h3.sub+.a{border-top:0}
 .sys{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px}
 .sys div{display:flex;align-items:center;gap:8px;font-size:13px}
 .costs{display:flex;gap:14px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
@@ -163,7 +164,7 @@ input[type=date],input[type=number]{background:var(--ink);color:var(--text);bord
 .auto-cand{margin:10px 0 0;color:var(--green)}
 /* KiGis tile (ADR 0046): open invoices and KiGis tasks, overdue in coral. */
 .kigis.late{border-color:rgba(224,122,95,.35)}
-.kigis .sub{margin:14px 0 4px;font-size:11.5px;text-transform:uppercase;letter-spacing:.12em;color:var(--muted);font-weight:600}
+.kigis .sub,.agenda .sub{margin:14px 0 4px;font-size:11.5px;text-transform:uppercase;letter-spacing:.12em;color:var(--muted);font-weight:600}
 .kigis-sums{margin:0 0 4px;padding-top:0;border-top:0}
 .kigis-sums .overdue b{color:var(--coral)}
 .kigis-row{position:relative}

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
 from django.conf import settings
@@ -13,8 +13,8 @@ from jeeves.ai import gateway
 from jeeves.approvals.models import Proposal
 from jeeves.connections.health import overview
 
-from . import backup
-from .models import Autonomy, Task
+from . import backup, calendar
+from .models import Autonomy, CalendarEvent, Task, Todo
 from .notices import WATCHES, board_notices, open_notices, watch_ready
 
 
@@ -59,16 +59,6 @@ def running(user, limit: int = 6) -> list[dict]:
         for run in AgentRun.objects.filter(task_urn__in=[str(t.urn) for t in tasks])
     }
     return [{"task": t, "agent_run": runs.get(t.run_urn)} for t in tasks]
-
-
-def due_soon(user, limit: int = 5) -> list[Proposal]:
-    """Open proposals that expire by the end of tomorrow (Europe/Berlin)."""
-    end = _today_start() + timedelta(days=2)
-    return list(
-        Proposal.objects.filter(
-            on_behalf_of=user, status__in=Proposal.OPEN, expires_at__lt=end
-        ).order_by("expires_at")[:limit]
-    )
 
 
 def systems() -> dict:
@@ -126,5 +116,93 @@ def kigis(user, limit: int = 6) -> dict:
         "tasks": tasks[:limit],
         "task_count": len(tasks),
         "task_overdue": sum(r["overdue"] for r in tasks),
+        "as_of": max(seen) if seen else None,
+    }
+
+
+def _midnight(day: date) -> datetime:
+    return timezone.make_aware(datetime.combine(day, time.min), timezone.get_current_timezone())
+
+
+def _event_row(event: CalendarEvent, day: date, labels: dict) -> dict:
+    """One appointment on one day. Times are shown in Europe/Berlin; an appointment that began
+    the day before shows when it ends, one that goes on into the next day when it begins."""
+    start, end = timezone.localtime(event.starts_at), timezone.localtime(event.ends_at)
+    if event.all_day or (start.date() < day and end.date() > day):
+        mode = "all_day"
+    elif start.date() < day:
+        mode = "until"
+    elif end.date() > day and end != _midnight(day + timedelta(days=1)):
+        mode = "from"
+    else:
+        mode = "range"
+    return {
+        "kind": "event",
+        "order": (mode != "all_day", start),
+        "event": event,
+        "mode": mode,
+        "start": start,
+        "end": end,
+        "free": event.show_as == "free",
+        "source": labels.get(event.source, event.source),
+    }
+
+
+def agenda(user, days: int = 2) -> dict:
+    """The "Heute & morgen" card (ADR 0049): appointments from the calendar snapshot, the
+    person's open todos due on these days (overdue ones under today) and proposals that expire.
+    Read only; nothing here calls a calendar."""
+    today = timezone.localdate()
+    dates = [today + timedelta(days=n) for n in range(days)]
+    start, end = _midnight(today), _midnight(today + timedelta(days=days))
+    events = list(
+        CalendarEvent.objects.filter(on_behalf_of=user, starts_at__lt=end, ends_at__gt=start)
+    )
+    todos = list(
+        Todo.objects.filter(
+            on_behalf_of=user, status=Todo.Status.OPEN, due_on__lte=dates[-1]
+        ).order_by("due_on", "priority", "pk")
+    )
+    expiring = list(
+        Proposal.objects.filter(
+            on_behalf_of=user, status__in=Proposal.OPEN, expires_at__lt=end
+        ).order_by("expires_at")
+    )
+    labels = calendar.labels()
+    result = []
+    for day in dates:
+        day_start, day_end = _midnight(day), _midnight(day + timedelta(days=1))
+        rows = [
+            _event_row(e, day, labels)
+            for e in events
+            if e.starts_at < day_end
+            and (e.ends_at > day_start or (e.ends_at == e.starts_at == day_start))
+        ]
+        rows.sort(key=lambda r: r["order"])
+        day_todos = [
+            {"kind": "todo", "todo": t, "overdue": t.due_on < today}
+            for t in todos
+            if t.due_on == day or (day == today and t.due_on < today)
+        ]
+        day_proposals = [
+            {"kind": "proposal", "proposal": p}
+            for p in expiring
+            if timezone.localtime(p.expires_at).date() == day
+            or (day == today and p.expires_at < day_start)
+        ]
+        result.append(
+            {
+                "date": day,
+                "today": day == today,
+                "events": rows,
+                "todos": day_todos,
+                "proposals": day_proposals,
+                "empty": not (rows or day_todos or day_proposals),
+            }
+        )
+    seen = [e.last_seen_at for e in events]
+    return {
+        "days": result,
+        "calendars": bool(list(calendar.sources())),
         "as_of": max(seen) if seen else None,
     }

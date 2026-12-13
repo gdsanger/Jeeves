@@ -39,11 +39,15 @@ Contract tests that guard these rules are named after the rule
   - Microsoft 365 is read, plus an allow-list of writes (`GraphClient.write`, ADR 0035,
     ADR 0043): Jeeves' categories on a mail (and its own entries in the master category list),
     a reply to the sender, and moving a mail to Deleted Items. Nothing is ever hard-deleted or
-    moved elsewhere. All are built-in tools behind the tool gate
+    moved elsewhere; calendars are only read (ADR 0049). All are built-in tools behind the tool gate
     (`jeeves.connections.m365_tools`); the recipient comes from the mail, never from a model.
     Their skills name no connection slug: the action goes to the connection of the mail's
     mailbox (`connection: {from: mailbox, path: mail_urn}`), one connection per tenant. The
     first mailbox sync is a baseline, old mail is never processed (ADR 0019).
+  - Appointments reach the dashboard only through `jeeves.orchestration.calendar`: the read tool
+    `list_calendar_events` (classified *read*, calendars fixed by the connection, never by the
+    caller) fills the `CalendarEvent` snapshot; a page view never calls Graph. A failed read keeps
+    the snapshot. Bodies and attendees are never read (ADR 0049).
   - Mail enters only through `jeeves.orchestration.mail`: poll records it, one job per mail
     fetches it, stores attachments, indexes the text and accepts one `mail.received` event per
     internet message id (ADR 0034). Mail text reaches a skill only in its own `<mail>` section

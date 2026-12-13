@@ -326,9 +326,13 @@ class GraphWriteTests(MailBase):
     def test_catalogue_sync_presets_the_mail_as_target(self):
         sync_connection_tools(self.conn, on_behalf_of=self.user)
         tools = {t.name: t for t in Tool.objects.filter(connection=self.conn)}
-        self.assertEqual(set(tools), {"mark_mail", "reply_to_mail", "trash_mail"})
+        self.assertEqual(
+            set(tools), {"mark_mail", "reply_to_mail", "trash_mail", "list_calendar_events"}
+        )
         for tool in tools.values():
-            self.assertEqual(tool.target_args, ["mail_urn"])
+            # The calendar read has no target: it writes nothing (ADR 0049).
+            expected = [] if tool.name == "list_calendar_events" else ["mail_urn"]
+            self.assertEqual(tool.target_args, expected)
             self.assertEqual(tool.classification, Tool.Classification.UNCLASSIFIED)
 
 
