@@ -99,7 +99,9 @@ Contract tests that guard these rules are named after the rule
     notice, no model. A notice never becomes an action by itself; a failed poll resolves nothing
     (ADR 0036). Board watches (`needs_you=False`, e.g. KiGis invoices and tasks, Agira issues and
     running queue jobs) feed a dashboard tile and never count towards "Braucht dich"; overdue is
-    judged at display time (ADR 0046, ADR 0053). Only a person's click on a Sentry notice starts its analysis skill, once per
+    judged at display time (ADR 0046, ADR 0053). KiGis invoice drafts (`kigis-drafts`) are no
+    board watch: a draft waits for Christian and counts towards "Braucht dich"; Jeeves never
+    finalises or sends it (ADR 0054). Only a person's click on a Sentry notice starts its analysis skill, once per
     Sentry issue (ADR 0040). One Sentry error is one entry under "Braucht dich": the notice steps
     back once an analysis or its proposal exists; a dismissed notice stays dismissed until the
     source resolves the case (ADR 0041).
