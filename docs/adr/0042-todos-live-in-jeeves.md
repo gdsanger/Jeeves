@@ -63,3 +63,13 @@ further work (an Agira issue, a time entry in KiGis).
   labels on todos.
 - iOS has no share target and no manifest shortcuts; there the home-screen icon opens the app
   and the dashboard card captures.
+
+## Amendment (2026-12-13)
+
+- The first qualifications failed with HTTP 400: Anthropic's structured outputs reject numeric
+  and length constraints (`minimum`, `maximum`, `minLength`, …) such as `priority: {minimum: 1,
+  maximum: 4}`. The Anthropic provider now drops those keywords from the schema it sends; the
+  runner still validates the answer against the full result schema, so the constraint holds.
+  This also fixes `mail-to-kigis-task`, `draft-mail-reply` and `receipt-to-moneyplan-expense`.
+- A failed qualification keeps its reason (`Todo.qualification_error`: the run's error type,
+  `unclear` or `timeout`, never model text), shown on the todo in German.

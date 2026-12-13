@@ -273,6 +273,9 @@ class Todo(models.Model):
     qualification = models.CharField(
         _("Qualifizierung"), max_length=10, choices=Qualification.choices, blank=True, default=""
     )
+    # Why the last qualification failed: the run's error type (e.g. ``http_400``,
+    # ``budget_exceeded``), ``unclear`` or ``timeout``. Metadata only, never model text.
+    qualification_error = models.CharField(max_length=100, blank=True)
     qualified_at = models.DateTimeField(null=True, blank=True)
     edited_at = models.DateTimeField(null=True, blank=True)
     status = models.CharField(
@@ -300,6 +303,34 @@ class Todo(models.Model):
     @property
     def is_open(self) -> bool:
         return self.status == self.Status.OPEN
+
+    QUALIFICATION_PROBLEMS = {
+        "unclear": _("Ich konnte mit der Notiz nichts Eindeutiges anfangen."),
+        "timeout": _("Die Qualifizierung hat zu lange gedauert und wurde abgebrochen."),
+        "budget_exceeded": _("Das monatliche KI-Budget ist aufgebraucht."),
+        "no_price": _("Für das Modell des Skills fehlt ein Preis in der Preistabelle."),
+        "not_configured": _("Der KI-Zugang ist nicht eingerichtet (API-Schlüssel fehlt)."),
+        "connection": _("Die KI war nicht erreichbar."),
+        "refusal": _("Das Modell hat die Anfrage abgelehnt."),
+        "skill_invalid": _("Der Qualifizierungs-Skill ist ungültig (Studio prüfen)."),
+        "input_invalid": _("Die Eingaben passten nicht zum Skill."),
+    }
+
+    @property
+    def qualification_problem(self) -> str:
+        """German reason for a failed qualification, for the person."""
+        error = self.qualification_error
+        if not error:
+            return ""
+        if error in self.QUALIFICATION_PROBLEMS:
+            return str(self.QUALIFICATION_PROBLEMS[error])
+        if error.startswith("http_5"):
+            return str(
+                _("Die KI hatte eine Störung (%(code)s). Später neu anstoßen.") % {"code": error}
+            )
+        if error.startswith("http_"):
+            return str(_("Die KI hat die Anfrage abgelehnt (%(code)s).") % {"code": error})
+        return str(_("Technischer Fehler: %(code)s") % {"code": error})
 
     @property
     def overdue(self) -> bool:

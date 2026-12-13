@@ -4,8 +4,9 @@
     <span class="tag prio">{{ todo.get_priority_display }}</span>
     {% if todo.due_on %}<span class="tag {% if todo.overdue %}cat-C{% endif %}">{% blocktranslate with d=todo.due_on|date:"d.m." %}fällig {{ d }}{% endblocktranslate %}</span>{% endif %}
     {% if todo.product %}<span class="tag ctx">{{ todo.product }}</span>{% endif %}
-    {% if todo.qualification == "running" %}<span class="tag">{% translate "wird qualifiziert …" %}</span>{% elif todo.qualification == "failed" %}<span class="tag cat-C">{% translate "Qualifizierung fehlgeschlagen" %}</span>{% elif todo.next_step %}<span class="tag cat-A" title="{{ todo.next_reason }}">{% translate "Empfehlung:" %} {{ todo.get_next_step_display }}</span>{% endif %}
+    {% if todo.qualification == "running" %}<span class="tag">{% translate "wird qualifiziert …" %}</span>{% elif todo.qualification == "failed" %}<span class="tag cat-C" title="{{ todo.qualification_problem }}">{% translate "Qualifizierung fehlgeschlagen" %}</span>{% elif todo.next_step %}<span class="tag cat-A" title="{{ todo.next_reason }}">{% translate "Empfehlung:" %} {{ todo.get_next_step_display }}</span>{% endif %}
     <span class="muted small">{{ todo.created_at|date:"d.m. H:i" }}</span>
+    {% if todo.qualification == "failed" and todo.qualification_problem %}<div class="muted small">{{ todo.qualification_problem }}</div>{% endif %}
   </div>
   <div class="btns">
     <form method="post" action="{% url 'web:todo_action' todo.pk 'erledigt' %}" class="inline">{% csrf_token %}<input type="hidden" name="next" value="list"><button class="btn ok">{% translate "Erledigt" %}</button></form>
