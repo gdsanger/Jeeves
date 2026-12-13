@@ -39,7 +39,7 @@
   <h2>{% translate "Aktionen" %}</h2>
   <p class="muted small">{% translate "Alles, was nach außen geht, landet erst im Eingang zur Freigabe und dann als Entwurf in Outlook. Gesendet wird nichts: das machst du selbst." %}</p>
   <datalist id="source-addresses">{% for a in known_addresses %}<option value="{{ a }}">{% endfor %}</datalist>
-  {# support button #}
+  {% include "web/_support_button.html" with source_urn=source.urn only %}
 
   {% if 'reply' in offered %}
   <details id="aktion-reply"><summary><b>{% translate "Antwort per Mail" %}</b> <span class="muted small">{% translate "an den Absender, als Entwurf im Mailverlauf" %}</span></summary>

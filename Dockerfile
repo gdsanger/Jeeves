@@ -9,11 +9,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 # gettext: compilemessages (the .mo files are not in the repository).
 # age + postgresql-client: database backup and restore test in the worker (ADR 0044).
+# git: shallow clone for the read-only code research (ADR 0057); the Claude Code CLI itself
+# comes bundled with the claude-agent-sdk wheel.
 # The client comes from the PostgreSQL apt repository so that its major version matches the
 # server (pgvector/pgvector:pg16 in deploy/compose.yaml); Debian ships only its own major.
 ARG PG_MAJOR=16
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends gettext age ca-certificates curl \
+    && apt-get install -y --no-install-recommends gettext age ca-certificates curl git \
     && install -d /usr/share/postgresql-common/pgdg \
     && curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
         https://www.postgresql.org/media/keys/ACCC4CF8.asc \

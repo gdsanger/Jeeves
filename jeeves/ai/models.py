@@ -65,6 +65,8 @@ class AiCall(models.Model):
         COMPLETE = "complete", _("Text")
         STRUCTURED = "structured", _("Strukturiert")
         EMBED = "embed", _("Embedding")
+        # A whole Agent SDK session (code research, ADR 0057), booked once at its end.
+        AGENT = "agent", _("Agenten-Sitzung")
 
     class Status(models.TextChoices):
         OK = "ok", _("Erfolgreich")

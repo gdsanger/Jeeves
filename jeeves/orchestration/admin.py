@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Autonomy, BackupRun, Event, Notice, Task
+from .models import Autonomy, BackupRun, Event, Notice, SupportCase, Task
 
 
 @admin.register(Task)
@@ -49,4 +49,16 @@ class BackupRunAdmin(admin.ModelAdmin):
         return False
 
     def has_change_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(SupportCase)
+class SupportCaseAdmin(admin.ModelAdmin):
+    """Read-only: cases are edited in the app (ADR 0057)."""
+
+    list_display = ("id", "source_title", "assessment", "product", "status", "research")
+    list_filter = ("status", "assessment", "research")
+    readonly_fields = [f.name for f in SupportCase._meta.fields]
+
+    def has_add_permission(self, request):
         return False

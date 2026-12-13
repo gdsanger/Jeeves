@@ -1,0 +1,2 @@
+{% load i18n %}{# A source can be worked out as a support case (ADR 0057). Include with: source_urn, optional next. #}
+<form method="post" action="{% url 'web:support_start' %}" class="inline">{% csrf_token %}<input type="hidden" name="source_urn" value="{{ source_urn }}">{% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}<button class="btn small" title="{% translate 'Einschätzung, ähnliche Issues, Antwort- und Issue-Entwurf; bei Bedarf Code-Recherche' %}">{% translate "Support ausarbeiten" %}</button></form>

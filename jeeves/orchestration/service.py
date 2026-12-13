@@ -267,6 +267,12 @@ def recover(now=None) -> int:
             touched += 1
             if agent_run is not None:
                 _recover_agent_task(task, agent_run)
+            elif task.kind == Task.Kind.RESEARCH:
+                # Never restarted: a second session would cost again (ADR 0057).
+                from .support import research_interrupted
+
+                research_interrupted(task, "interrupted")
+                _interrupted(task, "interrupted")
             else:
                 _recover_skill_task(task)
     return touched

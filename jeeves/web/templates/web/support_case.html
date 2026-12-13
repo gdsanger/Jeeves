@@ -1,0 +1,70 @@
+{% extends "web/base.html" %}{% load i18n jeeves_text %}
+{% block title %}{{ case }} · Jeeves{% endblock %}
+{% block content %}
+<p><a href="{% url 'web:support_cases' %}" class="muted">← {% translate "Support" %}</a></p>
+<section class="card{% if case.status == 'failed' %} needs{% endif %}">
+  <h2>{% translate "Support-Fall" %} · {{ case.get_status_display }}{% if case.status == "analysing" %} …{% endif %}</h2>
+  <div class="big serif">{{ case.issue_title|default:case.source_title }}</div>
+  <div class="s">
+    {% if case.assessment %}<span class="tag">{{ case.get_assessment_display }}</span>{% endif %}
+    {% if case.product %}<span class="tag ctx">{{ case.product }}</span>{% endif %}
+    <span class="muted small">{% translate "Quelle:" %} {% if source_link %}<a href="{{ source_link }}">{{ case.source_title }}</a>{% else %}{{ case.source_title }}{% endif %} <span class="muted">({{ case.source_urn }})</span></span>
+  </div>
+  {% if case.status == "analysing" %}<p class="why">{% translate "Ich arbeite den Fall aus. Lade die Seite in einer Minute neu." %}</p>{% endif %}
+  {% if case.status == "failed" %}<p class="why">{% translate "Die Ausarbeitung ist fehlgeschlagen." %} {{ error_text }}</p>{% endif %}
+  {% if case.summary %}<div class="prose md">{{ case.summary|markdown }}</div>{% endif %}
+  {% if case.related %}<h3 class="sub">{% translate "Ähnliche Issues und Lösungen in Agira" %}</h3><div class="md">{{ case.related|markdown }}</div>{% endif %}
+  <p class="muted small">{% blocktranslate with a=costs.analysis|floatformat:3 r=costs.research|floatformat:3 t=costs.total|floatformat:3 %}KI-Kosten: Ausarbeitung {{ a }} €, Code-Recherche {{ r }} €, zusammen {{ t }} €.{% endblocktranslate %}</p>
+  <div class="btns">
+    {% if case.is_open %}
+      {% if case.status == "ready" %}
+        {% if case.issue_title %}<form method="post" action="{% url 'web:support_action' case.pk 'issue' %}" class="inline">{% csrf_token %}<button class="btn primary"{% if 'agira_project' in missing_rule or 'agira_type' in missing_rule %} disabled{% endif %}>{% translate "Issue in Agira vorschlagen" %}</button></form>{% endif %}
+        {% if case.is_mail and case.answer_text %}<form method="post" action="{% url 'web:support_action' case.pk 'antwort' %}" class="inline">{% csrf_token %}<button class="btn">{% translate "Antwort als Entwurf vorschlagen" %}</button></form>{% endif %}
+      {% endif %}
+      {% if case.status != "analysing" %}<form method="post" action="{% url 'web:support_action' case.pk 'neu' %}" class="inline">{% csrf_token %}<button class="btn no">{% translate "Neu ausarbeiten" %}</button></form>{% endif %}
+      <form method="post" action="{% url 'web:support_action' case.pk 'abschliessen' %}" class="inline">{% csrf_token %}<button class="btn no">{% translate "Abschließen" %}</button></form>
+    {% endif %}
+  </div>
+  {% if issue_proposal %}<p class="small">{% translate "Issue-Vorschlag:" %} <a href="{% url 'web:proposal' issue_proposal.pk %}">{{ issue_proposal.title }}</a> <span class="tag status-{{ issue_proposal.status }}">{{ issue_proposal.get_status_display }}</span></p>{% endif %}
+  {% if answer_proposal %}<p class="small">{% translate "Antwort-Vorschlag:" %} <a href="{% url 'web:proposal' answer_proposal.pk %}">{{ answer_proposal.title }}</a> <span class="tag status-{{ answer_proposal.status }}">{{ answer_proposal.get_status_display }}</span></p>{% endif %}
+</section>
+
+{% if missing_rule %}<section class="card needs">
+  <h2>{% translate "Regel fehlt" %}</h2>
+  <p class="small">{% blocktranslate with p=case.product|default:"–" %}Für das Produkt „{{ p }}“ nennt keine Regel alle Ziele. Agira-Projekt, Issue-Typ und GitHub-Repository kommen nur aus Regeln, nie aus der KI.{% endblocktranslate %}
+  {% translate "Fehlt:" %} {% for m in missing_rule %}<code>{{ m }}</code> {% endfor %}</p>
+  <div class="btns"><a class="btn" href="{{ rule_add_url }}">{% translate "Regel anlegen" %}</a></div>
+</section>{% endif %}
+
+<section class="card" id="code">
+  <h2>{% translate "Code-Recherche" %}{% if case.research %} · {{ case.get_research_display }}{% endif %}</h2>
+  <p class="muted small">{% translate "Claude Code liest das Repository aus der Regel, nur lesend (Lesen, Suchen, keine Shell, kein Schreiben). Kosten laufen über den API-Schlüssel und das Monatsbudget." %}{% if case.research_repo %} {% translate "Repository:" %} <code>{{ case.research_repo }}</code>{% endif %}</p>
+  {% if case.research_recommended and not case.research %}<p class="why">{% translate "Empfehlung: Hier hilft ein Blick in den Code." %}</p>{% endif %}
+  {% if case.research == "running" %}<p class="why">{% translate "Läuft. Das dauert einige Minuten; lade die Seite später neu." %}{% if research_task %} ({{ research_task.get_status_display }}){% endif %}</p>{% endif %}
+  {% if case.research == "failed" %}<p class="why">{% translate "Fehlgeschlagen:" %} {{ research_error_text }}</p>{% endif %}
+  {% with r=case.research_result %}{% if r %}
+  <div class="result">
+    {% if r.answer %}<div class="field"><span class="label">{% translate "Antwort" %}</span><div class="md">{{ r.answer|markdown }}</div></div>{% endif %}
+    {% if r.cause %}<div class="field"><span class="label">{% translate "Ursache (Hypothese)" %}</span><div class="md">{{ r.cause|markdown }}</div></div>{% endif %}
+    {% if r.locations %}<div class="field"><span class="label">{% translate "Stellen im Code" %}</span><ul class="small">{% for loc in r.locations %}<li><code>{{ loc.path }}</code> {{ loc.lines }}: {{ loc.note }}</li>{% endfor %}</ul></div>{% endif %}
+    {% if r.fix_idea %}<div class="field"><span class="label">{% translate "Lösungsvorschlag" %}</span><div class="md">{{ r.fix_idea|markdown }}</div></div>{% endif %}
+    {% if r.open_questions %}<div class="field"><span class="label">{% translate "Offen" %}</span><ul class="small">{% for q in r.open_questions %}<li>{{ q }}</li>{% endfor %}</ul></div>{% endif %}
+    <p class="muted small">{% translate "Konfidenz:" %} {{ r.confidence }}{% if r.dropped_locations %} · {% blocktranslate count n=r.dropped_locations %}{{ n }} genannte Stelle gab es im Repository nicht und wurde verworfen.{% plural %}{{ n }} genannte Stellen gab es im Repository nicht und wurden verworfen.{% endblocktranslate %}{% endif %}</p>
+  </div>
+  {% endif %}{% endwith %}
+  {% if case.is_open and case.status == "ready" %}<div class="btns">
+    {% if case.research != "running" %}<form method="post" action="{% url 'web:support_action' case.pk 'recherche' %}" class="inline">{% csrf_token %}<button class="btn{% if case.research_recommended and not case.research %} primary{% endif %}"{% if not research_ready %} disabled{% endif %}>{% if case.research %}{% translate "Erneut recherchieren" %}{% else %}{% translate "Im Code recherchieren" %}{% endif %}</button></form>{% endif %}
+    {% if case.research_result %}<form method="post" action="{% url 'web:support_action' case.pk 'uebernehmen' %}" class="inline">{% csrf_token %}<button class="btn">{% translate "Ergebnis ins Issue übernehmen" %}</button></form>{% endif %}
+  </div>{% if not case.code_question %}<p class="muted small">{% translate "Trag unten eine Frage an den Code ein, dann lässt sich die Recherche starten." %}</p>{% endif %}{% endif %}
+</section>
+
+{% if case.is_open and case.status != "analysing" %}<section class="card">
+  <h2>{% translate "Entwürfe bearbeiten" %}</h2>
+  <p class="muted small">{% translate "Was du hier speicherst, bleibt auch bei „Neu ausarbeiten“ stehen. Issue und Antwort gehen genau so in den Vorschlag, den du danach freigibst." %}</p>
+  <form method="post">{% csrf_token %}
+    {{ form.non_field_errors }}
+    {% for field in form %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% if field.help_text %}<div class="muted small">{{ field.help_text }}</div>{% endif %}{% for e in field.errors %}<div class="msg error">{{ e }}</div>{% endfor %}{% endfor %}
+    <div class="btns" style="margin-top:12px"><button class="btn primary">{% translate "Speichern" %}</button></div>
+  </form>
+</section>{% endif %}
+{% endblock %}

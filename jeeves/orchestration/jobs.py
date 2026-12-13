@@ -17,7 +17,7 @@ from jeeves.skills.models import SkillRun
 from jeeves.skills.runner import run_skill
 from jeeves.storage.models import Upload
 
-from . import calendar, mail, notices, reconcile, service, todos, vision
+from . import calendar, mail, notices, reconcile, service, support, todos, vision
 from .models import Task
 
 
@@ -48,6 +48,8 @@ def run_task(task_id: int) -> None:
         return
     if task.kind == Task.Kind.SKILL:
         _run_skill_task(task)
+    elif task.kind == Task.Kind.RESEARCH:
+        _run_research_task(task)
     else:
         _start_agent_task(task)
 
@@ -73,6 +75,8 @@ def _run_skill_task(task: Task) -> None:
             todos.apply_qualification(task, None)
         if task.followup == Task.Followup.READ_UPLOAD:
             vision.apply_reading(task, None)
+        if task.followup == Task.Followup.SUPPORT_CASE:
+            support.apply_analysis(task, None)
         raise
     task.run_urn = str(run.urn)
     if task.followup == Task.Followup.RANK_SUGGESTIONS and run.status == SkillRun.Status.OK:
@@ -81,12 +85,25 @@ def _run_skill_task(task: Task) -> None:
         todos.apply_qualification(task, run)
     if task.followup == Task.Followup.READ_UPLOAD:
         vision.apply_reading(task, run)
+    if task.followup == Task.Followup.SUPPORT_CASE:
+        support.apply_analysis(task, run)
     service.finish_task(
         task,
         status=Task.Status.FAILED if run.status == SkillRun.Status.ERROR else Task.Status.DONE,
         result_status=run.status,
         error_type=run.error_type if run.status == SkillRun.Status.ERROR else "",
     )
+
+
+def _run_research_task(task: Task) -> None:
+    """One read-only Agent SDK session (ADR 0057). It never writes, but it is never restarted
+    automatically either: a second session would cost again."""
+    try:
+        support.run_research(task)
+    except TimeoutException:
+        support.research_interrupted(task, "timeout")
+        service.finish_task(task, status=Task.Status.FAILED, error_type="timeout")
+        raise
 
 
 def _start_agent_task(task: Task) -> None:

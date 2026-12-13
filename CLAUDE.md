@@ -23,8 +23,8 @@ Contract tests that guard these rules are named after the rule
   `audit` → `core`. Nothing imports upwards.
 - Every building block has **one** entry point; its package docstring states the
   invariant. In short:
-  - Model calls only through `jeeves.ai.gateway` (except the agent runner for Agent
-    SDK / Claude Code). Costs come from our own price table; a call without a price
+  - Model calls only through `jeeves.ai.gateway` (except the Agent SDK session of the code
+    research, which the gateway still prices and books, ADR 0057). Costs come from our own price table; a call without a price
     is refused; the monthly budget is checked before every call (ADR 0016).
   - External services only through a `Connection` in `jeeves.connections`;
     secrets encrypted (`jeeves.core.crypto`), never shown again (ADR 0017).
@@ -129,6 +129,15 @@ Contract tests that guard these rules are named after the rule
     Hand-overs to business applications are suggestions (`suggest_for: [todo]`) and go through
     approval like every write (ADR 0042). A follow-up date is set only by the person; a todo
     whose follow-up day has passed stays under "Heute & morgen" until the person acts (ADR 0055).
+  - Support cases live only in `jeeves.orchestration.support`: a click on a source starts the
+    skill `support-case`, which writes nothing; code applies its result and never over the
+    person's edit. Issue and answer leave Jeeves only as category C proposals built from the
+    case as the person left it (`create_item` with project/type from rules, `draft_mail` to the
+    mail's sender). The code research (`jeeves.agents.code_research`, the one Agent SDK runtime)
+    only reads: `Read`/`Grep`/`Glob` inside a fresh shallow clone, a `PreToolUse` guard on every
+    call, no repository settings; the repository comes from a rule (`github_repo`), the GitHub
+    token is read-only. Price and budget are checked before, the session is capped and booked
+    from our price table; an interrupted research is never restarted (ADR 0057).
   - Reconcilers (`jeeves.orchestration.reconcile`) keep a business application in step without
     a model: a *read* tool finds the cases, each becomes one proposal with a declared action
     (idempotent per case via an event), rules decide, category A runs by rule unless paused.

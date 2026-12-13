@@ -219,3 +219,57 @@ class RepositorySkillTests(TestCase):
         args = proposal.actions[0]["arguments"]
         self.assertEqual((args["project_id"], args["type_id"]), (25, 3))
         self.assertEqual(args["title"], "TypeError beim Mail-Abruf")
+
+
+class AgiraSimilarRankingTests(SimpleTestCase):
+    """Similar Agira items are ranked by code, not by a model (ADR 0057)."""
+
+    def test_rank_by_shared_title_words(self):
+        from jeeves.skills.sources import rank_items
+
+        items = [
+            {"id": 1, "title": "Login schlägt fehl"},
+            {"id": 2, "title": "Export liefert leere Datei"},
+            {"id": 3, "title": "Export im Kalender"},
+            {"id": "x", "title": "Export kaputt"},
+            {"id": 4},
+        ]
+        ranked = rank_items("Der Export liefert eine leere Datei beim Kunden", items)
+        self.assertEqual([item["id"] for _, item in ranked], [2, 3])
+        self.assertEqual(rank_items("", items), [])
+
+
+class SupportSourceSectionTests(TestCase):
+    """``agira_similar`` section for the support skill (ADR 0057)."""
+
+    def test_similar_items_with_details_of_the_best_ones(self):
+        from jeeves.connections.mcp_client import ToolResult
+        from jeeves.context.models import Source
+        from jeeves.skills import sources
+
+        Source.objects.create(urn="jeeves:mail:5", kind="mail", title="Export", status="indexed")
+        overview = {
+            "open": {"items": [{"id": 7, "title": "Export liefert leere Datei", "status": "x"}]},
+            "closed": {"items": [{"id": 3, "title": "Login hakt"}]},
+        }
+
+        def fake_call(slug, tool, arguments, on_behalf_of):
+            if tool == "list_items_overview":
+                return ToolResult(is_error=False, structured=overview[arguments["state"]])
+            if tool == "get_item":
+                self.assertEqual(arguments, {"item_id": 7})
+                return ToolResult(
+                    is_error=False,
+                    structured={"description": "Leer", "solution_description": "Cache leeren"},
+                )
+            raise AssertionError(tool)
+
+        inputs = {"source_urn": "jeeves:mail:5", "title": "Export liefert leere Datei"}
+        with (
+            mock.patch.object(sources, "_call", fake_call),
+            mock.patch.object(sources.context, "text_for", return_value="Der Export ist leer."),
+        ):
+            similar = sources.agira_similar(inputs, on_behalf_of=None)
+        self.assertIn("#7 [x] Export liefert leere Datei", similar)
+        self.assertIn("Lösung:\nCache leeren", similar)
+        self.assertNotIn("Login", similar)

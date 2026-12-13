@@ -1,0 +1,23 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{% translate "Support" %} · Jeeves{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>{% translate "Offene Support-Fälle" %}<span class="count">{{ open|length }}</span></h2>
+  <p class="muted small">{% translate "Einen Fall startest du an einer Quelle (z. B. einer Mail unter „Post“) mit „Support ausarbeiten“. Jeeves schätzt ihn ein, sucht ähnliche Agira-Issues und schreibt Entwürfe für Antwort und Issue. Hinaus geht nichts ohne deine Freigabe." %}</p>
+  {% for c in open %}
+  <div class="item">
+    <div class="t"><a href="{% url 'web:support_case' c.pk %}">{{ c.issue_title|default:c.source_title }}</a>
+      {% if c.assessment %}<span class="tag">{{ c.get_assessment_display }}</span>{% endif %}
+      {% if c.product %}<span class="tag ctx">{{ c.product }}</span>{% endif %}
+      <span class="tag{% if c.status == 'failed' %} status-error{% elif c.status == 'analysing' %} status-pending{% endif %}">{{ c.get_status_display }}</span>
+      {% if c.research == 'running' %}<span class="tag status-pending">{% translate "Code-Recherche läuft" %}</span>{% endif %}
+    </div>
+    <div class="s small muted">{{ c.source_title }} · {{ c.created_at|date:"d.m. H:i" }}</div>
+  </div>
+  {% empty %}<p class="muted">{% translate "Kein offener Fall." %}</p>{% endfor %}
+</section>
+{% if closed %}<section class="card">
+  <h2>{% translate "Abgeschlossen" %}</h2>
+  {% for c in closed %}<div class="item"><div class="t"><a href="{% url 'web:support_case' c.pk %}">{{ c.issue_title|default:c.source_title }}</a> <span class="muted small">{{ c.updated_at|date:"d.m.Y" }}</span></div></div>{% endfor %}
+</section>{% endif %}
+{% endblock %}
