@@ -111,6 +111,45 @@ class ApprovalTests(TestCase):
         )
         self.assertEqual(service.reject(unclear, by_user=self.user).status, "dismissed")
 
+    def unclear(self):
+        return service.create(
+            skill="s",
+            run_urn="jeeves:run:3",
+            category="C",
+            title="?",
+            actions=[],
+            on_behalf_of=self.user,
+            unclear=True,
+        )
+
+    def test_discard_closes_only_unclear_proposals(self):
+        p = service.discard(self.unclear(), by_user=self.user, note="Newsletter")
+        self.assertEqual((p.status, p.decision_note), (Proposal.Status.REJECTED, "Newsletter"))
+        with self.assertRaises(service.ProposalError) as ctx:
+            service.discard(self.proposal(), by_user=self.user)
+        self.assertEqual(ctx.exception.reason, "not_unclear")
+        with self.assertRaises(service.ProposalError):
+            service.discard(p, by_user=self.user)
+
+    def test_fold_leaves_pending_and_target_alone(self):
+        into, other, pending = self.unclear(), self.unclear(), self.proposal()
+        self.assertEqual(service.fold([into, other, pending], into=into), 1)
+        statuses = {p.pk: p.status for p in Proposal.objects.all()}
+        self.assertEqual(statuses[other.pk], Proposal.Status.FOLDED)
+        self.assertEqual(statuses[into.pk], Proposal.Status.UNCLEAR)
+        self.assertEqual(statuses[pending.pk], Proposal.Status.PENDING)
+
+    def test_short_title_never_ends_mid_word(self):
+        self.assertEqual(service.short_title("  Kurz   und gut "), "Kurz und gut")
+        sentence = "Der erste Satz ist lang genug, um als Titel zu taugen. " + "Wort " * 60
+        self.assertEqual(
+            service.short_title(sentence), "Der erste Satz ist lang genug, um als Titel zu taugen."
+        )
+        cut = service.short_title("Wort " * 60)
+        self.assertTrue(cut.endswith("Wort…"))
+        self.assertLessEqual(len(cut), service.TITLE_MAX)
+        self.assertEqual(len(service.short_title("x" * 400)), service.TITLE_MAX)
+
     def test_only_category_a_is_approved_by_rule(self):
         with self.assertRaises(service.ProposalError):
             service.approve_by_rule(self.proposal("C"))

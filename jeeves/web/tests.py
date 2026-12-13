@@ -124,6 +124,32 @@ class WebTests(TestCase):
         self.client.post(reverse("web:proposal_reject", args=[p.pk]))
         self.assertEqual(Proposal.objects.get().status, Proposal.Status.REJECTED)
 
+    def test_unclear_proposal_offers_done_and_discard(self):
+        p = self.proposal(unclear=True)
+        response = self.client.get(reverse("web:proposal", args=[p.pk]))
+        self.assertContains(response, reverse("web:proposal_reject", args=[p.pk]))
+        self.assertContains(response, reverse("web:proposal_discard", args=[p.pk]))
+        self.assertContains(response, "Verwerfen: nichts zu tun")
+        self.assertNotContains(response, "Ablehnen")
+        response = self.client.post(
+            reverse("web:proposal_discard", args=[p.pk]), {"note": "Newsletter"}, follow=True
+        )
+        self.assertContains(response, "Verworfen: nichts zu tun.")
+        self.assertEqual(Proposal.objects.get().status, Proposal.Status.REJECTED)
+
+    def test_unclear_proposal_done(self):
+        p = self.proposal(unclear=True)
+        response = self.client.post(reverse("web:proposal_reject", args=[p.pk]), follow=True)
+        self.assertContains(response, "Erledigt.")
+        self.assertEqual(Proposal.objects.get().status, Proposal.Status.DISMISSED)
+        self.assertNotContains(self.client.get(reverse("web:home")), p.title)
+
+    def test_discard_of_a_pending_proposal_is_refused(self):
+        p = self.proposal()
+        response = self.client.post(reverse("web:proposal_discard", args=[p.pk]), follow=True)
+        self.assertContains(response, "Nur ein unklarer Vorschlag")
+        self.assertEqual(Proposal.objects.get().status, Proposal.Status.PENDING)
+
     def test_studio_shows_raw_skill_files(self):
         folder = Path(self.tmp.name) / "skills" / "kaputt"
         folder.mkdir(parents=True)

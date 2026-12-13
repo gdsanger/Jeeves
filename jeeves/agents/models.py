@@ -62,3 +62,11 @@ class AgentRun(models.Model):
 
     def step_urn(self, index: int) -> URN:
         return URN("jeeves", "agentstep", f"{self.pk}-{index}")
+
+    def step_proposals(self):
+        """Proposals made by the skill runs of this agent's steps."""
+        from jeeves.approvals.models import Proposal
+        from jeeves.skills.models import SkillRun
+
+        runs = SkillRun.objects.filter(source_urn__startswith=f"jeeves:agentstep:{self.pk}-")
+        return Proposal.objects.filter(run_urn__in=[str(r.urn) for r in runs.only("pk")])

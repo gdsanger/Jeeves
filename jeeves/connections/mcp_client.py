@@ -54,15 +54,31 @@ def _leaf(exc: BaseException) -> BaseException:
     return exc
 
 
-def error_type_of(exc: BaseException) -> str:
-    """A short, secret-free cause: ``HTTP 401`` for a status error, else the leaf's class name.
+# The SDK turns a non-2xx answer without a JSON-RPC body into a JSON-RPC error of its own:
+# 404 before a session exists becomes METHOD_NOT_FOUND "Not Found", anything else
+# INTERNAL_ERROR "Server returned an error response". Map those back to what happened.
+_SDK_STAND_INS = {
+    (-32601, "Not Found"): "HTTP 404",
+    (-32603, "Server returned an error response"): "HTTP error",
+}
 
-    The SDK wraps transport errors in ``ExceptionGroup``; its name alone says nothing."""
+
+def error_type_of(exc: BaseException) -> str:
+    """A short, secret-free cause: ``HTTP 401`` for a status error, ``MCP -32602`` for a
+    JSON-RPC error of the server, else the leaf's class name.
+
+    The SDK wraps transport errors in ``ExceptionGroup``; its name alone says nothing. The
+    server's error message is never part of the cause: it is free text and ends up in the
+    audit log and on screen."""
     leaf = _leaf(exc)
     response = getattr(leaf, "response", None)
     status = getattr(response, "status_code", None)
     if isinstance(status, int):
         return f"HTTP {status}"
+    error = getattr(leaf, "error", None)
+    code = getattr(error, "code", None)
+    if isinstance(code, int):
+        return _SDK_STAND_INS.get((code, getattr(error, "message", None)), f"MCP {code}")
     return type(leaf).__name__
 
 

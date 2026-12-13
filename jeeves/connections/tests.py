@@ -231,6 +231,22 @@ class McpClientTests(Base):
         self.assertEqual(error_type_of(ExceptionGroup("g", [connect])), "ConnectError")
         self.assertEqual(error_type_of(ValueError("x")), "ValueError")
 
+    def test_error_type_of_sdk_json_rpc_errors(self):
+        from mcp.shared.exceptions import MCPError
+
+        from jeeves.connections.mcp_client import error_type_of
+
+        # What the SDK makes of a plain 404 page (e.g. a web app without the MCP route).
+        self.assertEqual(error_type_of(MCPError(-32601, "Not Found")), "HTTP 404")
+        self.assertEqual(
+            error_type_of(
+                ExceptionGroup("g", [MCPError(-32603, "Server returned an error response")])
+            ),
+            "HTTP error",
+        )
+        # A real JSON-RPC error of the server: the code, never its free-text message.
+        self.assertEqual(error_type_of(MCPError(-32602, "secret detail")), "MCP -32602")
+
     def test_connection_without_url_is_rejected(self):
         self.conn.config = {}
         with self.assertRaises(McpError):

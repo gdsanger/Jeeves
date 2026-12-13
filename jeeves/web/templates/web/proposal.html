@@ -23,6 +23,19 @@
   {% endif %}
 </section>
 
+{% if step_proposals %}
+<section class="card">
+  <h2>{% translate "Aus den Schritten des Agenten" %}</h2>
+  {% for p in step_proposals %}
+  <div class="item">
+    <div class="t"><a href="{% url 'web:proposal' p.pk %}">{{ p.title }}</a></div>
+    <div class="s">{{ p.summary }}</div>
+    <span class="tag status-{{ p.status }}">{{ p.get_status_display }}</span> <span class="muted small">{{ p.skill }}</span>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+
 {% if missing_rule_project %}
 <section class="card needs">
   <h2>{% translate "Regel fehlt" %}</h2>
@@ -50,7 +63,7 @@
     </details>
     {% endif %}
   </div>
-  {% empty %}<p class="muted">{% translate "Keine Aktionen. Bitte prüfen und erledigen." %}</p>{% endfor %}
+  {% empty %}<p class="muted">{% if proposal.status == "unclear" %}{% translate "Keine Aktionen. Jeeves war sich nicht sicher: sieh es dir an, dann „Erledigt“, wenn du dich selbst darum gekümmert hast, oder „Verwerfen“, wenn nichts zu tun war." %}{% else %}{% translate "Keine Aktionen." %}{% endif %}</p>{% endfor %}
 </section>
 
 {% if hand_on %}
@@ -70,8 +83,13 @@
     <input type="text" name="note" placeholder="{% translate 'Notiz (optional)' %}" style="max-width:360px">
     {% if proposal.status == "pending" %}<button class="btn ok" formaction="{% url 'web:proposal_approve' proposal.pk %}">{% translate "Freigeben" %}</button>{% endif %}
     {% if sentry_notice and not sentry_notice.resolved_at and proposal.status == "unclear" %}<button class="btn" formaction="{% url 'web:proposal_reanalyse' proposal.pk %}">{% translate "Neu analysieren" %}</button>{% endif %}
+    {% if proposal.status == "unclear" %}
+    <button class="btn ok" formaction="{% url 'web:proposal_reject' proposal.pk %}" title="{% translate 'Schließt den Vorschlag: du hast dich selbst darum gekümmert' %}">{% translate "Erledigt" %}</button>
+    <button class="btn no" formaction="{% url 'web:proposal_discard' proposal.pk %}" title="{% if sentry_issue %}{% translate 'Schließt den Vorschlag und stellt den Sentry-Hinweis ruhig' %}{% else %}{% translate 'Schließt den Vorschlag: hier war nichts zu tun' %}{% endif %}">{% blocktranslate %}Verwerfen: nichts zu tun{% endblocktranslate %}</button>
+    {% else %}
     {% if sentry_issue %}<button class="btn no" formaction="{% url 'web:proposal_discard' proposal.pk %}" title="{% translate 'Schließt den Vorschlag und stellt den Sentry-Hinweis ruhig' %}">{% blocktranslate %}Verwerfen: nichts zu tun{% endblocktranslate %}</button>{% endif %}
-    <button class="btn no" formaction="{% url 'web:proposal_reject' proposal.pk %}">{% if proposal.status == "unclear" %}{% translate "Erledigt" %}{% else %}{% translate "Ablehnen" %}{% endif %}</button>
+    <button class="btn no" formaction="{% url 'web:proposal_reject' proposal.pk %}">{% translate "Ablehnen" %}</button>
+    {% endif %}
   </form>
 </section>
 {% endif %}
