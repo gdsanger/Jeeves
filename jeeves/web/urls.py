@@ -24,6 +24,7 @@ urlpatterns = [
     path("studio/entwuerfe/<int:pk>/<str:decision>/", views.draft_decide, name="draft_decide"),
     path("verbindungen/<int:pk>/anmelden/", views.connection_login, name="connection_login"),
     path("verbindungen/<int:pk>/werkzeuge/", views.connection_sync_tools, name="connection_tools"),
+    path("verbindungen/werkzeuge/einstufen/", views.tools_classify, name="tools_classify"),
     path("verbindungen/oauth/callback/", views.oauth_callback, name="oauth_callback"),
     path("gedaechtnis/neu/", views.fact_add, name="fact_add"),
     path("gedaechtnis/<int:pk>/<str:decision>/", views.fact_decide, name="fact_decide"),

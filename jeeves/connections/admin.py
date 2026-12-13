@@ -4,7 +4,7 @@ from django import forms
 from django.contrib import admin
 from django.utils.translation import gettext_lazy as _
 
-from .catalogue import classify_tool
+from .catalogue import classify_tool, classify_tools
 from .models import Connection, Mailbox, MailMessage, OAuthGrant, Tool, ToolInvocation
 
 
@@ -62,8 +62,32 @@ class ToolAdmin(admin.ModelAdmin):
         "removed_at",
     ]
 
+    actions = ["classify_read", "classify_write", "classify_blocked"]
+
     def has_add_permission(self, request):
         return False
+
+    def _classify(self, request, queryset, classification):
+        """Fallback bulk action; the app page is the normal way (ADR 0036)."""
+        seen = {tool.pk: tool.schema_hash for tool in queryset}
+        report = classify_tools(seen, classification, by_user=request.user)
+        self.message_user(
+            request,
+            _("%(done)d eingestuft, %(skipped)d übersprungen.")
+            % {"done": len(report.classified), "skipped": len(report.skipped)},
+        )
+
+    @admin.action(description=_("Ausgewählte als lesend einstufen"))
+    def classify_read(self, request, queryset):
+        self._classify(request, queryset, Tool.Classification.READ)
+
+    @admin.action(description=_("Ausgewählte als schreibend einstufen"))
+    def classify_write(self, request, queryset):
+        self._classify(request, queryset, Tool.Classification.WRITE)
+
+    @admin.action(description=_("Ausgewählte sperren"))
+    def classify_blocked(self, request, queryset):
+        self._classify(request, queryset, Tool.Classification.BLOCKED)
 
     def save_model(self, request, obj, form, change):
         classify_tool(

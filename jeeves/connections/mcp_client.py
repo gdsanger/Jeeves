@@ -23,6 +23,14 @@ from .models import Connection
 StreamsFactory = Callable[[], AbstractAsyncContextManager[Any]]
 
 
+def _annotations(tool) -> dict:
+    """The tool's MCP annotations in wire form (``readOnlyHint`` ...); empty if none."""
+    annotations = getattr(tool, "annotations", None)
+    if annotations is None:
+        return {}
+    return annotations.model_dump(by_alias=True, exclude_none=True, mode="json")
+
+
 class McpError(Exception):
     def __init__(self, message: str, *, error_type: str = "mcp"):
         super().__init__(message)
@@ -101,6 +109,7 @@ class McpClient:
                             name=tool.name,
                             description=tool.description or "",
                             input_schema=dict(tool.input_schema or {}),
+                            annotations=_annotations(tool),
                         )
                     )
                 cursor = result.next_cursor

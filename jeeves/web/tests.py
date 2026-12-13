@@ -391,6 +391,79 @@ class ConnectionsPageTests(TestCase):
         self.assertEqual(finish.call_args.args[0]["state"], "s1")
         self.assertNotIn("jeeves_oauth_pending", self.client.session)
 
+    def _tools(self):
+        from jeeves.connections.catalogue import ToolSpec, sync_tools
+        from jeeves.connections.models import Tool
+
+        sync_tools(
+            self.conn,
+            [
+                ToolSpec("belege_suchen", "Sucht Belege", {}, {"readOnlyHint": True}),
+                ToolSpec("beleg_anlegen", "", {}, {"readOnlyHint": False}),
+                ToolSpec("vertrag_kuendigen", "", {}, {"destructiveHint": True}),
+            ],
+            on_behalf_of=self.user,
+        )
+        return {t.name: t for t in Tool.objects.all()}
+
+    def test_tool_list_shows_unclassified_tools_with_suggestions(self):
+        from jeeves.connections.catalogue import classify_tool
+
+        tools = self._tools()
+        classify_tool(tools["beleg_anlegen"], "write", by_user=self.user)
+        response = self.client.get("/verbindungen/")
+        self.assertContains(response, "Werkzeuge einstufen")
+        self.assertContains(response, f'value="{tools["belege_suchen"].pk}:')
+        self.assertNotContains(response, f'value="{tools["beleg_anlegen"].pk}:')
+        self.assertContains(response, 'data-suggestion="blocked"')
+        self.assertContains(response, "kritisch")
+        response = self.client.get("/verbindungen/", {"einstufung": "", "q": "anlegen"})
+        self.assertContains(response, f'value="{tools["beleg_anlegen"].pk}:')
+        self.assertNotContains(response, f'value="{tools["belege_suchen"].pk}:')
+
+    def test_bulk_classify_only_ticked_tools_and_keeps_the_filter(self):
+        from jeeves.connections.models import Tool
+
+        tools = self._tools()
+        ticked = [f"{t.pk}:{t.schema_hash}" for t in tools.values() if t.name != "beleg_anlegen"]
+        response = self.client.post(
+            "/verbindungen/werkzeuge/einstufen/",
+            {"tool": ticked, "classification": "suggested", "verbindung": str(self.conn.pk)},
+        )
+        self.assertRedirects(
+            response,
+            f"/verbindungen/?verbindung={self.conn.pk}&einstufung=unclassified&q=#werkzeuge",
+            fetch_redirect_response=False,
+        )
+        self.assertEqual(
+            dict(Tool.objects.values_list("name", "classification")),
+            {
+                "belege_suchen": "read",
+                "beleg_anlegen": "unclassified",
+                "vertrag_kuendigen": "blocked",
+            },
+        )
+
+    def test_bulk_classify_refuses_a_stale_fingerprint_and_bad_input(self):
+        from jeeves.connections.models import Tool
+
+        tool = self._tools()["beleg_anlegen"]
+        response = self.client.post(
+            "/verbindungen/werkzeuge/einstufen/",
+            {"tool": [f"{tool.pk}:{'0' * 64}"], "classification": "write"},
+            follow=True,
+        )
+        self.assertContains(response, "übersprungen")
+        for data in (
+            {"classification": "write"},
+            {"tool": ["x"], "classification": "write"},
+            {"tool": [f"{tool.pk}:{tool.schema_hash}"], "classification": "unclassified"},
+        ):
+            response = self.client.post("/verbindungen/werkzeuge/einstufen/", data, follow=True)
+            self.assertContains(response, "mindestens ein Werkzeug")
+        self.assertEqual(Tool.objects.get(pk=tool.pk).classification, "unclassified")
+        self.assertEqual(self.client.get("/verbindungen/werkzeuge/einstufen/").status_code, 405)
+
     def test_login_without_https_is_refused_in_production(self):
         response = self.client.post(f"/verbindungen/{self.conn.pk}/anmelden/", follow=True)
         self.assertContains(response, "not_https")

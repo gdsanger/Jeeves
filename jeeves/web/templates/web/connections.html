@@ -1,9 +1,9 @@
-{% extends "web/base.html" %}{% load i18n %}
+{% extends "web/base.html" %}{% load i18n static %}
 {% block title %}{% translate "Verbindungen" %} · Jeeves{% endblock %}
 {% block content %}
 <section class="card">
   <h2>{% translate "Verbindungen" %}<span class="count">{{ rows|length }}</span></h2>
-  <p class="muted small">{% translate "Anlegen und Geheimnisse setzen geht vorerst im Admin. Werkzeuge stufst du dort ein." %} <a href="{% url 'admin:jeeves_connections_connection_add' %}">{% translate "Neue Verbindung" %}</a></p>
+  <p class="muted small">{% translate "Anlegen und Geheimnisse setzen geht vorerst im Admin. Werkzeuge stufst du unten ein." %} <a href="{% url 'admin:jeeves_connections_connection_add' %}">{% translate "Neue Verbindung" %}</a></p>
   <table><tr><th>{% translate "Name" %}</th><th>{% translate "Art" %}</th><th>{% translate "Anmeldung" %}</th><th>{% translate "Werkzeuge / Dokumente" %}</th><th></th></tr>
   {% for row in rows %}{% with c=row.connection %}
   <tr>
@@ -17,7 +17,7 @@
       {% else %}<span class="muted">{% translate "kein Geheimnis" %}</span>{% endif %}
     </td>
     <td class="small">
-      {% if c.kind == 'mcp' or c.kind == 'm365' %}{{ row.tools }} {% translate "Werkzeuge" %}{% if row.unclassified %} · <span class="status-pending">{{ row.unclassified }} {% translate "nicht eingestuft" %}</span>{% endif %}
+      {% if c.kind == 'mcp' or c.kind == 'm365' %}{{ row.tools }} {% translate "Werkzeuge" %}{% if row.unclassified %} · <a class="status-pending" href="?verbindung={{ c.pk }}&amp;einstufung=unclassified#werkzeuge">{{ row.unclassified }} {% translate "nicht eingestuft" %}</a>{% endif %}
       {% elif row.sync %}{{ row.sync.documents }} {% translate "Dokumente" %} · {{ row.sync.last_sync_at|date:"d.m. H:i" }}{% endif %}
     </td>
     <td><div class="btns">
@@ -27,4 +27,41 @@
   </tr>{% endwith %}
   {% empty %}<tr><td colspan="5" class="muted">{% translate "Noch keine Verbindungen." %}</td></tr>{% endfor %}</table>
 </section>
+{% if tool_connections %}
+<section class="card" id="werkzeuge">
+  <h2>{% translate "Werkzeuge einstufen" %}<span class="count">{{ tool_rows|length }}</span></h2>
+  <p class="muted small">{% translate "Ein Werkzeug ist gesperrt, bis du es einstufst. Der Vorschlag kommt aus den Hinweisen des Servers oder aus dem Namen und wählt nur vor; eingestuft wird erst, was du ankreuzt und bestätigst. Ziel-Argumente pflegst du im Admin." %}</p>
+  <form method="get" action="#werkzeuge" class="btns">
+    <select name="verbindung"><option value="">{% translate "Alle Verbindungen" %}</option>{% for c in tool_connections %}<option value="{{ c.pk }}"{% if filters.verbindung == c.pk|stringformat:"d" %} selected{% endif %}>{{ c.name }}</option>{% endfor %}</select>
+    <select name="einstufung"><option value="">{% translate "Alle Einstufungen" %}</option>{% for value, label in classifications %}<option value="{{ value }}"{% if filters.einstufung == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    <input type="text" name="q" value="{{ filters.q }}" placeholder="{% translate 'Name enthält …' %}">
+    <button class="btn small">{% translate "Filtern" %}</button>
+  </form>
+  <form method="post" action="{% url 'web:tools_classify' %}">{% csrf_token %}
+    {% for key, value in filters.items %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
+    <div class="btns tool-bar">
+      <span class="small muted">{% translate "Vorschläge ankreuzen:" %}</span>
+      <button type="button" class="btn small" data-pick="read">{% translate "Lesend" %}</button>
+      <button type="button" class="btn small" data-pick="write">{% translate "Schreibend" %}</button>
+      <button type="button" class="btn small" data-pick="blocked">{% translate "Gesperrt" %}</button>
+      <span class="spacer"></span>
+      {{ classify_form.classification }}
+      <button class="btn primary small">{% translate "Ausgewählte einstufen" %}</button>
+    </div>
+    <table>
+      <tr><th><input type="checkbox" data-pick-all title="{% translate 'Alle auswählen' %}" aria-label="{% translate 'Alle auswählen' %}"></th><th>{% translate "Werkzeug" %}</th><th>{% translate "Verbindung" %}</th><th>{% translate "Einstufung" %}</th><th>{% translate "Vorschlag" %}</th></tr>
+      {% for row in tool_rows %}{% with t=row.tool %}
+      <tr>
+        <td><input type="checkbox" name="tool" value="{{ t.pk }}:{{ t.schema_hash }}" data-suggestion="{{ row.suggestion }}" aria-label="{{ t.name }}"></td>
+        <td><details><summary>{{ t.name }}</summary><div class="small muted">{{ t.description|default:_("Keine Beschreibung.")|linebreaksbr }}</div></details>{% if t.target_args %}<div class="small muted">{% translate "Ziel-Argumente:" %} {{ t.target_args|join:", " }}</div>{% endif %}</td>
+        <td class="small">{{ t.connection.name }}</td>
+        <td><span class="{% if t.classification == 'unclassified' %}status-pending{% else %}tag{% endif %}">{{ t.get_classification_display }}</span></td>
+        <td>{% if row.suggestion %}<span class="tag">{{ row.suggestion_label }}</span>{% else %}<span class="muted small">—</span>{% endif %}{% if row.destructive %}<span class="tag cat-C">{% translate "kritisch" %}</span>{% endif %}</td>
+      </tr>{% endwith %}
+      {% empty %}<tr><td colspan="5" class="muted">{% translate "Keine Werkzeuge für diesen Filter." %}</td></tr>{% endfor %}
+    </table>
+  </form>
+</section>
+<script src="{% static 'jeeves/tools.js' %}" defer></script>
+{% endif %}
 {% endblock %}
