@@ -29,7 +29,7 @@ from jeeves.context import service as context
 from jeeves.context.models import Source, SyncState
 from jeeves.memory import service as memory
 from jeeves.memory.models import Experience, Fact
-from jeeves.orchestration import dashboard
+from jeeves.orchestration import dashboard, notices
 from jeeves.orchestration import mail as mail_intake
 from jeeves.orchestration import service as orchestration
 from jeeves.orchestration.models import Autonomy, Suggestion, Task
@@ -68,6 +68,9 @@ def home(request):
     open_qs = _own_proposals(request).filter(status__in=Proposal.OPEN)
     suggestions = orchestration.offered_suggestions(request.user)
     open_proposals = list(open_qs[:4])
+    open_notices = list(notices.open_notices(request.user)[:6])
+    proposal_count = open_qs.count()
+    notice_count = notices.open_notices(request.user).count()
     return render(
         request,
         "web/home.html",
@@ -75,8 +78,11 @@ def home(request):
             "nav": "home",
             "greeting": _greeting(),
             "core": dashboard.core(request.user),
-            "open_count": open_qs.count(),
+            "open_count": proposal_count + notice_count,
+            "proposal_count": proposal_count,
             "open_proposals": open_proposals,
+            "notice_count": notice_count,
+            "open_notices": open_notices,
             "now": _now_item(suggestions, open_qs),
             "running": dashboard.running(request.user),
             "due_soon": dashboard.due_soon(request.user),
@@ -115,6 +121,7 @@ def inbox(request):
         {
             "nav": "inbox",
             "open_proposals": own.filter(status__in=Proposal.OPEN),
+            "open_notices": notices.open_notices(request.user),
             "recent": own.exclude(status__in=Proposal.OPEN)[:20],
         },
     )

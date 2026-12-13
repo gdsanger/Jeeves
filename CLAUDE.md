@@ -60,6 +60,9 @@ Contract tests that guard these rules are named after the rule
     Experience is condensed by code from the audit log, never by a model (ADR 0030).
   - Scheduled jobs run with the short cluster timeout; bulk work (sync, reindex) defers
     embeddings or stops after a time budget instead of raising the timeout.
+  - Notices ("Braucht dich" pointers to business applications) come only from declared watches in
+    `jeeves.orchestration.notices`: code calls a tool classified as *read*, a parser builds the
+    notice, no model. A notice never becomes an action; a failed poll resolves nothing (ADR 0036).
   - Audit entries only through `jeeves.audit.service.record()`.
   - Work starts only through `jeeves.orchestration.service` (submit, accept_event, schedules).
     Every skill or agent run carries the URN of its task (ADR 0026).

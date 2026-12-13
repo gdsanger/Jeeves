@@ -198,6 +198,17 @@ class McpClientTests(Base):
         )
         self.assertIn("Projekt A", result.texts)
 
+    def test_secret_goes_into_bearer_or_configured_header(self):
+        from jeeves.connections.mcp_client import auth_headers
+
+        self.assertEqual(auth_headers(self.conn, "s3"), {"Authorization": "Bearer s3"})
+        self.assertIsNone(auth_headers(self.conn, ""))
+        self.conn.config = {"url": "https://x/mcp/", "token_header": "x-agira-user-token"}
+        self.assertEqual(auth_headers(self.conn, "s3"), {"x-agira-user-token": "s3"})
+        self.conn.config["token_header"] = "bad header\r\n"
+        with self.assertRaises(McpError):
+            auth_headers(self.conn, "s3")
+
     def test_connection_without_url_is_rejected(self):
         self.conn.config = {}
         with self.assertRaises(McpError):

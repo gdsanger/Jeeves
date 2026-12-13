@@ -8,6 +8,7 @@ sent as a bearer token.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
@@ -46,6 +47,23 @@ class ToolResult:
     structured: dict | None = None
 
 
+_HEADER_NAME = re.compile(r"^[A-Za-z0-9-]{1,64}$")
+
+
+def auth_headers(connection: Connection, token: str) -> dict | None:
+    """How the secret travels: ``Authorization: Bearer`` by default, or the header named in
+    ``config.token_header`` (e.g. Agira's ``x-agira-user-token``). Never in the URL, so the
+    secret stays encrypted and out of the visible configuration."""
+    if not token:
+        return None
+    header = (connection.config or {}).get("token_header")
+    if header:
+        if not isinstance(header, str) or not _HEADER_NAME.match(header):
+            raise McpError("Invalid 'token_header' in config.", error_type="not_configured")
+        return {header: token}
+    return {"Authorization": f"Bearer {token}"}
+
+
 class McpClient:
     def __init__(self, streams_factory: StreamsFactory):
         self._streams_factory = streams_factory
@@ -65,13 +83,14 @@ class McpClient:
         else:
             token = connection.get_secret()
 
+        headers = auth_headers(connection, token)
+
         def factory():
             from mcp.client.streamable_http import (
                 create_mcp_http_client,
                 streamable_http_client,
             )
 
-            headers = {"Authorization": f"Bearer {token}"} if token else None
             http = create_mcp_http_client(headers=headers)
             return streamable_http_client(url, http_client=http)
 
