@@ -56,6 +56,13 @@ class ComposeFileTests(SimpleTestCase):
         published = {name for name, svc in self.compose["services"].items() if svc.get("ports")}
         self.assertEqual(published, {"web"})
 
+    def test_only_web_joins_the_proxy_network_under_a_stable_alias(self):
+        services = self.compose["services"]
+        joined = {name for name, svc in services.items() if "proxy" in svc.get("networks", {})}
+        self.assertEqual(joined, {"web"})
+        self.assertEqual(services["web"]["networks"]["proxy"]["aliases"], ["jeeves-web"])
+        self.assertTrue(self.compose["networks"]["proxy"]["external"])
+
     def test_database_password_is_required_not_defaulted(self):
         db_env = self.compose["services"]["db"]["environment"]
         self.assertIn(":?", db_env["POSTGRES_PASSWORD"])

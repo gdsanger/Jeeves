@@ -64,6 +64,13 @@ services:
 
   web:
     <<: *app
+    networks:
+      default: {}
+      # Shared with the reverse proxy when it runs in Docker (e.g. Nginx Proxy Manager).
+      # Proxy target: http://jeeves-web:8000 (stable alias, unlike the container name).
+      proxy:
+        aliases:
+          - jeeves-web
     ports:
       # Loopback only: the reverse proxy on the box terminates TLS (see deploy/Caddyfile.example).
       - "${JEEVES_WEB_BIND:-127.0.0.1:8010}:8000"
@@ -92,6 +99,13 @@ services:
         condition: service_completed_successfully
       ollama:
         condition: service_started
+
+networks:
+  # External so that it outlives this stack; deploy.sh creates it if missing. Set
+  # JEEVES_PROXY_NETWORK to the network of a proxy container to join that one instead.
+  proxy:
+    external: true
+    name: ${JEEVES_PROXY_NETWORK:-jeeves-proxy}
 
 volumes:
   pgdata:

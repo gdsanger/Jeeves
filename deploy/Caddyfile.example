@@ -1,6 +1,6 @@
 # Example for /etc/caddy/Caddyfile on the Linux box. Caddy obtains and renews the
 # Let's Encrypt certificate itself. Static files are served by the container (WhiteNoise).
-jeeves.example.de {
+jeeves.angerlabs.de {
 	encode zstd gzip
 	reverse_proxy 127.0.0.1:8010
 }

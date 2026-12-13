@@ -25,6 +25,11 @@ echo "Building image for $REF ($JEEVES_REVISION) ..."
 "${compose[@]}" build --pull web
 # migrate, web and worker share the image tag; only one build is needed.
 
+# The proxy network is external (shared with a reverse proxy container); create it once.
+proxy_network="$(sed -n 's/^JEEVES_PROXY_NETWORK=//p' "$ENV_FILE" | tail -n 1)"
+proxy_network="${proxy_network:-jeeves-proxy}"
+docker network inspect "$proxy_network" >/dev/null 2>&1 || docker network create "$proxy_network" >/dev/null
+
 "${compose[@]}" up -d db ollama
 model="$(sed -n 's/^JEEVES_EMBEDDINGS_MODEL=//p' "$ENV_FILE" | tail -n 1)"
 model="${model:-bge-m3}"
