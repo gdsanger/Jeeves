@@ -24,7 +24,9 @@ accepts only a git ref and runs a deploy script. KiGis itself runs natively (ven
   the commit. No registry: nothing to authenticate, nothing published. The current and the
   previous image are kept.
 - Static files are collected at build time and served by WhiteNoise; TLS is terminated by a
-  reverse proxy on the box, `web` is published on loopback only.
+  reverse proxy on the box. `web` is published on loopback only (proxy on the host) and joins
+  an external network under the alias `jeeves-web` (proxy in a container, e.g. Nginx Proxy
+  Manager).
 - Secrets live only in `/etc/jeeves/jeeves.env` on the box (root:jeeves, 0640), used for
   compose substitution and as the containers' environment. Never in the repository or in
   GitHub; GitHub holds only the SSH deploy key and host data.

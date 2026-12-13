@@ -62,8 +62,34 @@ cd /srv/jeeves/app && sudo -u jeeves docker compose -f deploy/compose.yaml \
 
 The username of the superuser should match `JEEVES_PRINCIPAL_USERNAME`.
 
-Reverse proxy: see `deploy/Caddyfile.example` (Caddy obtains the certificate itself). Any
-proxy works if it forwards to `JEEVES_WEB_BIND` and sets `X-Forwarded-Proto`.
+## Reverse proxy
+
+The proxy terminates TLS and must set `X-Forwarded-Proto` (both Caddy and Nginx Proxy
+Manager do). In `/etc/jeeves/jeeves.env`, the public host name goes into both
+`DJANGO_ALLOWED_HOSTS` (keep `localhost`) and `DJANGO_CSRF_TRUSTED_ORIGINS`, e.g.:
+
+```
+DJANGO_ALLOWED_HOSTS=jeeves.angerlabs.de,localhost
+DJANGO_CSRF_TRUSTED_ORIGINS=https://jeeves.angerlabs.de
+```
+
+**Proxy in Docker (Nginx Proxy Manager, Traefik).** A proxy container cannot reach
+`127.0.0.1:8010` on the host, and container names such as `jeeves-web-1` are not stable.
+`web` therefore also joins an external network, `JEEVES_PROXY_NETWORK`, under the alias
+`jeeves-web`:
+
+1. Find the proxy's network: `docker inspect -f '{{json .NetworkSettings.Networks}}' npm`
+   (for a compose stack usually `<stack>_default`).
+2. Set `JEEVES_PROXY_NETWORK=<that network>` in `/etc/jeeves/jeeves.env` and deploy again
+   (`sudo -u jeeves deploy/deploy.sh main`).
+3. Proxy host target: scheme `http`, host `jeeves-web`, port `8000`.
+
+Alternatively keep the default `jeeves-proxy` (created by `deploy.sh`) and attach the proxy
+once with `docker network connect jeeves-proxy npm`; that attachment is lost when the proxy
+container is recreated, so the first way is preferred.
+
+**Proxy on the host (Caddy).** See `deploy/Caddyfile.example`; it forwards to
+`JEEVES_WEB_BIND` (`127.0.0.1:8010`).
 
 ## GitHub settings
 
