@@ -5,8 +5,12 @@ from __future__ import annotations
 from django.conf import settings
 from django.db import models
 from django.utils.translation import gettext_lazy as _
+from pgvector.django import VectorField
 
 from jeeves.core.urn import URN
+
+# BGE-M3, like the context index. Memory may not import jeeves.context (same layer).
+EMBEDDING_DIMENSIONS = 1024
 
 
 class Fact(models.Model):
@@ -37,6 +41,18 @@ class Fact(models.Model):
     decided_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
+    # A richer proposal for a confirmed fact: confirming it retires the older one (ADR 0050).
+    supersedes = models.ForeignKey(
+        "self",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="superseded_by",
+        verbose_name=_("Ersetzt"),
+    )
+    # Only used to find similar facts; never shown, never part of a prompt.
+    embedding = VectorField(dimensions=EMBEDDING_DIMENSIONS, null=True, blank=True)
+    embedding_model = models.CharField(max_length=100, blank=True)
 
     class Meta:
         verbose_name = _("Fakt")

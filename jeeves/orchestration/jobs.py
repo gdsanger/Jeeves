@@ -184,6 +184,9 @@ def sync_sources() -> None:
 
 def condense_experience() -> None:
     memory.condense_experience()
+    # Facts without a vector (host was down, older facts) are embedded here, one batch an
+    # hour, so the memory page can point out similar facts (ADR 0050).
+    memory.embed_pending_facts()
 
 
 def poll_mailboxes() -> None:

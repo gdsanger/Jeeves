@@ -2,6 +2,11 @@
 
 - Facts: a run may *propose* facts; only a person confirms them in the app. A fact a person
   types in is confirmed at once. Only confirmed facts reach a prompt.
+- Before a proposal is stored it is compared with the known facts (ADR 0050): a fact like a
+  rejected or confirmed one is skipped, a richer version of a pending proposal replaces its
+  text, a richer version of a confirmed fact becomes a proposal that retires the older fact
+  once confirmed. Facts about newsletters and marketing mail are never proposed. Nothing is
+  deleted; a confirmed fact changes only by a person's click.
 - Experience: condensed deterministically from the audit log (no model call), per skill.
 - ``prompt_section`` is what skills see, in its own named section. Memory shapes judgement and
   tone; it never decides approvals or targets (``jeeves.rules`` and code do).
@@ -17,13 +22,18 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from jeeves.ai import gateway
 from jeeves.audit import service as audit
 from jeeves.audit.models import AuditEntry
 
+from . import similarity
 from .models import Experience, Fact
 
 MAX_PROPOSALS_PER_RUN = 3
 MAX_FACT_CHARS = 300
+EMBED_BATCH = 8
+# Facts a new proposal is compared with. Retired facts no longer hold and may come back.
+_KNOWN = (Fact.Status.PROPOSED, Fact.Status.CONFIRMED, Fact.Status.REJECTED)
 
 
 class MemoryError(Exception):
@@ -36,32 +46,181 @@ def _clean(text: str) -> str:
     return " ".join(str(text or "").split())[:MAX_FACT_CHARS]
 
 
+def _embed(texts: list[str], *, run_urn=None) -> list | None:
+    """Vectors for ``texts``, or ``None`` if the gateway refuses or the host is down."""
+    if not texts:
+        return []
+    choice = gateway.ModelChoice("embeddings", settings.JEEVES_EMBEDDINGS_MODEL)
+    try:
+        result = gateway.embed(choice, texts, skill="memory", run_urn=run_urn)
+    except gateway.GatewayError:
+        return None
+    return result.vectors if len(result.vectors) == len(texts) else None
+
+
+def _vector(fact: Fact):
+    if fact.embedding is None or fact.embedding_model != settings.JEEVES_EMBEDDINGS_MODEL:
+        return None
+    return fact.embedding
+
+
+def similarity_of(text: str, vector, fact: Fact) -> float:
+    """How alike a text (with its vector, if any) and a stored fact are, 0..1."""
+    score = similarity.word_similarity(text, fact.text)
+    if score >= settings.JEEVES_MEMORY_SIMILAR_WORDS:
+        return score
+    cosine = similarity.cosine(vector, _vector(fact))
+    if cosine >= settings.JEEVES_MEMORY_SIMILAR_COSINE:
+        return cosine
+    return 0.0
+
+
+def most_similar(text: str, vector, facts) -> tuple[Fact, float] | None:
+    best = None
+    for fact in facts:
+        score = similarity_of(text, vector, fact)
+        if score and (best is None or score > best[1]):
+            best = (fact, score)
+    return best
+
+
+def _richer(new: str, old: str) -> bool:
+    return similarity.richness(new) > similarity.richness(old)
+
+
+def _skipped(text_reason: str, *, run_urn, on_behalf_of, contexts, similar: Fact | None = None):
+    details = {"run_urn": str(run_urn), "reason": text_reason}
+    if similar is not None:
+        details["similar_to"] = str(similar.urn)
+    audit.record(
+        action="memory.fact_skipped",
+        on_behalf_of=on_behalf_of,
+        contexts=list(contexts),
+        details=details,
+    )
+
+
 def propose_facts(texts, *, run_urn: str, contexts=(), on_behalf_of) -> list[Fact]:
-    """Store up to three suggestions of a run as proposals. Duplicates are skipped."""
-    created = []
+    """Store up to three suggestions of a run as proposals (ADR 0030, 0050).
+
+    Returns the proposals created or enriched. Similar facts are skipped or merged, facts about
+    newsletters and marketing mail are refused; each such case is audited.
+    """
+    candidates = []
     for raw in list(texts or [])[:MAX_PROPOSALS_PER_RUN]:
         text = _clean(raw)
-        if (
-            not text
-            or Fact.objects.filter(text__iexact=text).exclude(status=Fact.Status.RETIRED).exists()
-        ):
+        if not text:
             continue
-        fact = Fact.objects.create(
-            text=text,
-            contexts=list(contexts),
-            origin=Fact.Origin.SKILL,
-            run_urn=str(run_urn),
-            on_behalf_of=on_behalf_of,
+        if similarity.low_value_reason(text):
+            _skipped("low_value", run_urn=run_urn, on_behalf_of=on_behalf_of, contexts=contexts)
+            continue
+        candidates.append(text)
+    if not candidates:
+        return []
+    vectors = _embed(candidates, run_urn=run_urn) or [None] * len(candidates)
+    model = settings.JEEVES_EMBEDDINGS_MODEL
+    known = list(Fact.objects.filter(status__in=_KNOWN))
+    changed = []
+    for text, vector in zip(candidates, vectors, strict=True):
+        match = most_similar(text, vector, known)
+        embedding = {"embedding": vector, "embedding_model": model if vector is not None else ""}
+        if match is None:
+            fact = _create_proposal(text, embedding, run_urn, contexts, on_behalf_of)
+            known.append(fact)
+            changed.append(fact)
+            continue
+        similar, _score = match
+        if not _richer(text, similar.text) or similar.status == Fact.Status.REJECTED:
+            _skipped(
+                "duplicate",
+                run_urn=run_urn,
+                on_behalf_of=on_behalf_of,
+                contexts=contexts,
+                similar=similar,
+            )
+            continue
+        if similar.status == Fact.Status.PROPOSED:
+            similar.text = text
+            similar.contexts = sorted(set(similar.contexts) | set(contexts))
+            similar.embedding = embedding["embedding"]
+            similar.embedding_model = embedding["embedding_model"]
+            similar.save(update_fields=["text", "contexts", "embedding", "embedding_model"])
+            audit.record(
+                action="memory.fact_merged",
+                on_behalf_of=on_behalf_of,
+                object_urn=similar.urn,
+                contexts=similar.contexts,
+                details={"run_urn": str(run_urn)},
+            )
+            changed.append(similar)
+            continue
+        # A richer version of a confirmed fact: a person decides whether it replaces it.
+        fact = _create_proposal(
+            text, embedding, run_urn, contexts, on_behalf_of, supersedes=similar
         )
-        audit.record(
-            action="memory.fact_proposed",
-            on_behalf_of=on_behalf_of,
-            object_urn=fact.urn,
-            contexts=fact.contexts,
-            details={"run_urn": str(run_urn)},
-        )
-        created.append(fact)
-    return created
+        known.append(fact)
+        changed.append(fact)
+    return changed
+
+
+def _create_proposal(text, embedding, run_urn, contexts, on_behalf_of, supersedes=None) -> Fact:
+    fact = Fact.objects.create(
+        text=text,
+        contexts=list(contexts),
+        origin=Fact.Origin.SKILL,
+        run_urn=str(run_urn),
+        on_behalf_of=on_behalf_of,
+        supersedes=supersedes,
+        **embedding,
+    )
+    details = {"run_urn": str(run_urn)}
+    if supersedes is not None:
+        details["supersedes"] = str(supersedes.urn)
+    audit.record(
+        action="memory.fact_proposed",
+        on_behalf_of=on_behalf_of,
+        object_urn=fact.urn,
+        contexts=fact.contexts,
+        details=details,
+    )
+    return fact
+
+
+def embed_pending_facts() -> int:
+    """Embed one batch of known facts that have no vector of the current model yet.
+
+    For the comparison only; fits the short cluster timeout (one HTTP call). Returns how
+    many facts got a vector.
+    """
+    model = settings.JEEVES_EMBEDDINGS_MODEL
+    facts = list(
+        Fact.objects.filter(status__in=(Fact.Status.PROPOSED, Fact.Status.CONFIRMED))
+        .filter(Q(embedding__isnull=True) | ~Q(embedding_model=model))
+        .order_by("pk")[:EMBED_BATCH]
+    )
+    vectors = _embed([fact.text for fact in facts])
+    if not vectors:
+        return 0
+    for fact, vector in zip(facts, vectors, strict=True):
+        fact.embedding, fact.embedding_model = vector, model
+        fact.save(update_fields=["embedding", "embedding_model"])
+    return len(facts)
+
+
+def similar_facts() -> dict[int, list[Fact]]:
+    """For the memory page: per pending or confirmed fact, the others that look alike.
+
+    Uses stored vectors and words only; a page view never calls a model. A hint for the
+    person, who retires what is outdated. Nothing is deleted or merged here.
+    """
+    facts = list(Fact.objects.filter(status__in=(Fact.Status.PROPOSED, Fact.Status.CONFIRMED)))
+    result: dict[int, list[Fact]] = {}
+    for i, fact in enumerate(facts):
+        for other in facts[i + 1 :]:
+            if similarity_of(fact.text, _vector(fact), other):
+                result.setdefault(fact.pk, []).append(other)
+                result.setdefault(other.pk, []).append(fact)
+    return result
 
 
 def add_fact(text: str, *, by_user, contexts=()) -> Fact:
@@ -106,6 +265,18 @@ def decide(fact: Fact, decision: str, *, by_user) -> Fact:
         fact.decided_at = timezone.now()
         fact.decided_by = by_user
         fact.save(update_fields=["status", "decided_at", "decided_by"])
+        retired = None
+        if new_status == Fact.Status.CONFIRMED and fact.supersedes_id:
+            retired = (
+                Fact.objects.select_for_update()
+                .filter(pk=fact.supersedes_id, status=Fact.Status.CONFIRMED)
+                .first()
+            )
+            if retired is not None:
+                retired.status = Fact.Status.RETIRED
+                retired.decided_at = fact.decided_at
+                retired.decided_by = by_user
+                retired.save(update_fields=["status", "decided_at", "decided_by"])
     audit.record(
         action=action,
         actor_user=by_user,
@@ -113,6 +284,15 @@ def decide(fact: Fact, decision: str, *, by_user) -> Fact:
         object_urn=fact.urn,
         contexts=fact.contexts,
     )
+    if retired is not None:
+        audit.record(
+            action="memory.fact_retired",
+            actor_user=by_user,
+            on_behalf_of=by_user,
+            object_urn=retired.urn,
+            contexts=retired.contexts,
+            details={"superseded_by": str(fact.urn)},
+        )
     return fact
 
 

@@ -228,6 +228,10 @@ JEEVES_VISION_MAX_PDF_PAGES = env.int("JEEVES_VISION_MAX_PDF_PAGES", default=20)
 JEEVES_REINDEX_BUDGET_SECONDS = 60
 JEEVES_EXPERIENCE_WINDOW_DAYS = 90
 JEEVES_MEMORY_MAX_FACTS_IN_PROMPT = 30
+# Two facts count as the same (ADR 0050): cosine similarity of their embeddings, or, where one
+# has none, the share of the shorter fact's words that the other contains.
+JEEVES_MEMORY_SIMILAR_COSINE = 0.88
+JEEVES_MEMORY_SIMILAR_WORDS = 0.8
 JEEVES_AI_MONTHLY_BUDGET_EUR = env.str("JEEVES_AI_MONTHLY_BUDGET_EUR", default="50")
 # Provider prices in USD are converted with this rate. Maintained by hand.
 JEEVES_USD_EUR_RATE = env.str("JEEVES_USD_EUR_RATE", default="0.86")
