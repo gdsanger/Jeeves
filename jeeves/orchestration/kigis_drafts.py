@@ -10,7 +10,8 @@ invoice that is still a draft. From the notice the person can
   creates one proposal with one declared action, ``beleg_senden(beleg_id, bestaetigt=true)``
   (classified *write*). KiGis finalises the draft (number, final PDF) and mails it to the
   recipients it keeps for the customer; Jeeves passes no recipient. Subject and cover text
-  are KiGis' own suggestion, shown in the proposal and correctable before approval.
+  are KiGis' own suggestion; the person edits them right on the proposal page and approves
+  with what they left there (``approve_and_send``, ADR 0059).
 
 No model call. The category is always C: sending an invoice cannot be undone, so no rule may
 lower it. The document id comes from the notice, never from a model. One open proposal per
@@ -217,3 +218,48 @@ def send_view(proposal: Proposal) -> dict | None:
         "text": arguments.get("text", ""),
         "notice": notice,
     }
+
+
+def _mail_changes(proposal: Proposal, subject: str, text: str) -> dict:
+    arguments = (proposal.actions[0].get("arguments") or {}) if proposal.actions else {}
+    subject, text = _mail_text(subject, 300), _mail_text(text, 5000)
+    if not subject or not text:
+        raise OfferError("Betreff und Anschreiben dürfen nicht leer sein.", reason="empty_mail")
+    changes = {}
+    if subject != arguments.get("betreff"):
+        changes["betreff"] = subject
+    if text != arguments.get("text"):
+        changes["text"] = text
+    return changes
+
+
+def _send_proposal(proposal: Proposal) -> None:
+    if proposal.skill != SKILL or not proposal.actions:
+        raise OfferError("Kein Versand-Vorschlag für eine KiGis-Rechnung.", reason="not_send")
+
+
+def edit_mail(proposal: Proposal, *, by_user, subject: str, text: str) -> Proposal:
+    """The person rewrites subject and cover text of a pending send proposal. Only these two
+    arguments change; the document id and ``bestaetigt`` stay as code set them."""
+    _send_proposal(proposal)
+    changes = _mail_changes(proposal, subject, text)
+    if not changes:
+        return proposal
+    return approvals.correct(proposal, by_user=by_user, action_index=0, arguments=changes)
+
+
+def approve_and_send(
+    proposal: Proposal, *, by_user, expected_fingerprint: str, subject: str, text: str, note=""
+) -> Proposal:
+    """Approve with the mail as the person left it on the page: a changed subject or text is
+    stored first, then the proposal is approved and sent. The fingerprint the page showed must
+    still be the proposal's, so a page that is out of date never sends."""
+    _send_proposal(proposal)
+    if proposal.fingerprint != expected_fingerprint:
+        raise approvals.ProposalError("Proposal changed.", reason="stale")
+    changes = _mail_changes(proposal, subject, text)
+    if changes:
+        proposal = approvals.correct(proposal, by_user=by_user, action_index=0, arguments=changes)
+    return approvals.approve(
+        proposal, by_user=by_user, expected_fingerprint=proposal.fingerprint, note=note
+    )

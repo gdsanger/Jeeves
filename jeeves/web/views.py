@@ -379,6 +379,40 @@ def proposal_correct(request, pk: int):
     return redirect("web:proposal", pk=pk)
 
 
+@login_required
+@require_POST
+def proposal_kigis_send(request, pk: int):
+    """The mail block of a KiGis send proposal: save subject and text, or approve and send."""
+    proposal = get_object_or_404(_own_proposals(request), pk=pk)
+    subject, text = request.POST.get("betreff", ""), request.POST.get("text", "")
+    try:
+        if "send" in request.POST:
+            proposal = kigis_drafts.approve_and_send(
+                proposal,
+                by_user=request.user,
+                expected_fingerprint=request.POST.get("fingerprint", ""),
+                subject=subject,
+                text=text,
+                note=request.POST.get("note", "")[:2000],
+            )
+        else:
+            kigis_drafts.edit_mail(proposal, by_user=request.user, subject=subject, text=text)
+    except orchestration.OfferError as exc:
+        _offer_problem(request, exc)
+    except approvals.ProposalError as exc:
+        _report(request, exc)
+    else:
+        if "send" not in request.POST:
+            messages.success(request, _("Anschreiben gespeichert."))
+        elif proposal.status == Proposal.Status.EXECUTED:
+            messages.success(
+                request, _("Freigegeben: KiGis hat die Rechnung festgeschrieben und gesendet.")
+            )
+        else:
+            messages.error(request, _("Freigegeben, aber der Versand in KiGis ist fehlgeschlagen."))
+    return redirect("web:proposal", pk=pk)
+
+
 def _read(path) -> str:
     return path.read_text(encoding="utf-8") if path.is_file() else ""
 

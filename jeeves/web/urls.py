@@ -33,6 +33,11 @@ urlpatterns = [
     path("eingang/<int:pk>/freigeben/", views.proposal_approve, name="proposal_approve"),
     path("eingang/<int:pk>/ablehnen/", views.proposal_reject, name="proposal_reject"),
     path("eingang/<int:pk>/korrigieren/", views.proposal_correct, name="proposal_correct"),
+    path(
+        "eingang/<int:pk>/rechnung-senden/",
+        views.proposal_kigis_send,
+        name="proposal_kigis_send",
+    ),
     path("support/", views.support_cases, name="support_cases"),
     path("support/neu/", views.support_start, name="support_start"),
     path("support/<int:pk>/", views.support_case, name="support_case"),

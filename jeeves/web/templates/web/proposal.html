@@ -25,13 +25,28 @@
 </section>
 
 {% if kigis_send %}
-<section class="card">
+<section class="card {% if proposal.status == 'pending' %}needs{% endif %}">
   <h2>{% translate "Versand aus KiGis" %}</h2>
   <div class="field"><span class="label">{% translate "An" %}</span> <span class="value">{{ kigis_send.to|join:", " }}</span></div>
   {% if kigis_send.bcc %}<div class="field"><span class="label">{% translate "Blindkopie" %}</span> <span class="value">{{ kigis_send.bcc|join:", " }}</span></div>{% endif %}
+  {% if proposal.status == "pending" %}
+  <form method="post" action="{% url 'web:proposal_kigis_send' proposal.pk %}" class="mail-form">{% csrf_token %}
+    <input type="hidden" name="fingerprint" value="{{ proposal.fingerprint }}">
+    <p><label class="label" for="kigis-betreff">{% translate "Betreff" %}</label><br>
+    <input type="text" id="kigis-betreff" name="betreff" value="{{ kigis_send.subject }}" maxlength="300" required style="width:100%"></p>
+    <p><label class="label" for="kigis-text">{% translate "Anschreiben" %}</label><br>
+    <textarea id="kigis-text" name="text" rows="12" maxlength="5000" required style="width:100%">{{ kigis_send.text }}</textarea></p>
+    <p class="muted small">{% translate "{nummer}, {betrag} und {faellig_am} setzt KiGis beim Festschreiben ein. Die Empfänger bestimmt KiGis aus den Kundendaten." %}</p>
+    <p class="btns">
+      <input type="text" name="note" placeholder="{% translate 'Notiz (optional)' %}" style="max-width:280px">
+      <button class="btn ok" name="send" value="1">{% translate "Freigeben und senden" %}</button>
+      <button class="btn" name="save" value="1">{% translate "Nur Anschreiben speichern" %}</button>
+    </p>
+  </form>
+  {% else %}
   <div class="field"><span class="label">{% translate "Betreff" %}</span> <span class="value">{{ kigis_send.subject|default:"–" }}</span></div>
-  <div class="field"><span class="label">{% translate "Anschreiben" %}</span><pre class="mail-text">{{ kigis_send.text|default:"–" }}</pre></div>
-  <p class="muted small">{% translate "Platzhalter wie {nummer} setzt KiGis beim Festschreiben ein. Die Empfänger bestimmt KiGis aus den Kundendaten; ändern lassen sich hier Betreff und Anschreiben über „Korrigieren“." %}</p>
+  <div class="field"><span class="label">{% translate "Anschreiben" %}</span><pre>{{ kigis_send.text|default:"–" }}</pre></div>
+  {% endif %}
   {% if kigis_send.notice and not kigis_send.notice.resolved_at %}<form method="post" action="{% url 'web:notice_preview' kigis_send.notice.pk %}" class="inline" target="_blank">{% csrf_token %}<button class="btn">{% translate "Rechnung ansehen (PDF)" %}</button></form>{% endif %}
 </section>
 {% endif %}
@@ -58,7 +73,7 @@
 </section>
 {% endif %}
 
-<section class="card">
+{% if kigis_send %}<details class="card"><summary class="muted small">{% translate "Technische Details der Aktion" %}</summary>{% else %}<section class="card">{% endif %}
   <h2>{% translate "Aktionen" %}</h2>
   {% for action in actions %}
   <div class="item">
@@ -77,7 +92,7 @@
     {% endif %}
   </div>
   {% empty %}<p class="muted">{% if proposal.status == "unclear" %}{% translate "Keine Aktionen. Jeeves war sich nicht sicher: sieh es dir an, dann „Erledigt“, wenn du dich selbst darum gekümmert hast, oder „Verwerfen“, wenn nichts zu tun war." %}{% else %}{% translate "Keine Aktionen." %}{% endif %}</p>{% endfor %}
-</section>
+{% if kigis_send %}</details>{% else %}</section>{% endif %}
 
 {% if hand_on %}
 <section class="card">
@@ -94,7 +109,7 @@
   <form method="post" class="btns">{% csrf_token %}
     <input type="hidden" name="fingerprint" value="{{ proposal.fingerprint }}">
     <input type="text" name="note" placeholder="{% translate 'Notiz (optional)' %}" style="max-width:360px">
-    {% if proposal.status == "pending" %}<button class="btn ok" formaction="{% url 'web:proposal_approve' proposal.pk %}">{% translate "Freigeben" %}</button>{% endif %}
+    {% if proposal.status == "pending" and not kigis_send %}<button class="btn ok" formaction="{% url 'web:proposal_approve' proposal.pk %}">{% translate "Freigeben" %}</button>{% endif %}
     {% if sentry_notice and not sentry_notice.resolved_at and proposal.status == "unclear" %}<button class="btn" formaction="{% url 'web:proposal_reanalyse' proposal.pk %}">{% translate "Neu analysieren" %}</button>{% endif %}
     {% if proposal.status == "unclear" %}
     <button class="btn ok" formaction="{% url 'web:proposal_reject' proposal.pk %}" title="{% translate 'Schließt den Vorschlag: du hast dich selbst darum gekümmert' %}">{% translate "Erledigt" %}</button>
