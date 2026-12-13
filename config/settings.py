@@ -7,6 +7,8 @@ from pathlib import Path
 
 import environ
 
+from config.sentry import init_sentry
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 env = environ.Env(
@@ -228,6 +230,18 @@ JEEVES_PROPOSAL_TTL_DAYS = 7
 
 # Microsoft Graph / MCP HTTP timeout in seconds.
 JEEVES_CONNECTION_HTTP_TIMEOUT = 60
+
+# Error reporting (ADR 0038). Off without a DSN; the DSN lives only in /etc/jeeves/jeeves.env.
+# Tracing is off by default: spans carry outgoing URLs (mailbox addresses, delta tokens).
+SENTRY_DSN = env("SENTRY_DSN", default="")
+SENTRY_ENVIRONMENT = env("SENTRY_ENVIRONMENT", default="production")
+SENTRY_TRACES_SAMPLE_RATE = env.float("SENTRY_TRACES_SAMPLE_RATE", default=0.0)
+init_sentry(
+    SENTRY_DSN,
+    environment=SENTRY_ENVIRONMENT,
+    release=env("JEEVES_REVISION", default=""),
+    traces_sample_rate=SENTRY_TRACES_SAMPLE_RATE,
+)
 
 LOGGING = {
     "version": 1,
