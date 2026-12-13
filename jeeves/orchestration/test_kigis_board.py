@@ -236,6 +236,10 @@ class TileViewTests(TestCase):
         self.assertContains(response, 'id="kigis"')
         self.assertContains(response, "Noch nicht eingerichtet")
 
+    def test_tile_comes_after_the_systems_card(self):
+        html = self.client.get(reverse("web:home")).content.decode()
+        self.assertLess(html.index("Systeme"), html.index('id="kigis"'))
+
     def test_tile_shows_invoices_and_tasks_and_refreshes(self):
         conn = Connection.objects.create(
             name="KiGis", slug="kigis", kind="mcp", config={"url": "https://kigis.example.com/mcp"}
