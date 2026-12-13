@@ -68,6 +68,13 @@ Contract tests that guard these rules are named after the rule
   - Expense claims belong to MoneyPlan: Jeeves only proposes an open claim with its receipt
     (skill `receipt-to-moneyplan-expense`, category C, tool `create_expense_claim`). Submitting
     and mailing the claim stay in MoneyPlan; Jeeves gets no tool for them (ADR 0048).
+  - Uploaded invoices go to KiGis as proposals: `outgoing-invoice-to-kigis` (upload, then
+    `beleg_importieren`) and `incoming-invoice-to-kigis` (upload, then `eingangsbeleg_erfassen`),
+    category C. KiGis checks, files "zu prüfen" and books; Jeeves never finalises. KiGis tools
+    take no tenant; another tenant would be another connection (ADR 0052).
+  - An open proposal of an upload skill offers the other upload skills ("Stattdessen", only
+    `jeeves.orchestration.uploads`): candidates from declarations, inputs rebuilt from the stored
+    upload, nothing runs before the click; the click closes the old proposal (ADR 0052).
   - Outline is read-only: `OutlineClient` sends only allow-listed reading endpoints (its API is
     POST-only, so the verb proves nothing). Sync is incremental with a daily full pass (ADR 0029).
   - Memory is written only through `jeeves.memory`; durable facts only after confirmation.

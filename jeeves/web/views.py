@@ -34,6 +34,7 @@ from jeeves.orchestration import autonomy as autonomy_degree
 from jeeves.orchestration import dashboard, notices, sentry, todos
 from jeeves.orchestration import mail as mail_intake
 from jeeves.orchestration import service as orchestration
+from jeeves.orchestration import uploads as upload_hand_on
 from jeeves.orchestration.models import Autonomy, Notice, Suggestion, Task, Todo
 from jeeves.rules.models import Rule
 from jeeves.skills import drafts as skill_drafts
@@ -192,6 +193,7 @@ def proposal_detail(request, pk: int):
             "run_result": json.dumps(run.result, ensure_ascii=False, indent=2) if run else "",
             "sentry_issue": sentry.short_id_of(proposal),
             "sentry_notice": sentry.notice_of(proposal),
+            "hand_on": upload_hand_on.alternatives(proposal),
             **_missing_rule(proposal),
         },
     )
@@ -269,6 +271,24 @@ def proposal_discard(request, pk: int):
         _report(request, exc)
         return redirect("web:proposal", pk=pk)
     messages.success(request, _("Verworfen: nichts zu tun. Der Sentry-Hinweis ist ruhiggestellt."))
+    return redirect("web:inbox")
+
+
+@login_required
+@require_POST
+def proposal_hand_on(request, pk: int):
+    """Hand the proposal's upload on to another upload skill (ADR 0052)."""
+    proposal = get_object_or_404(_own_proposals(request), pk=pk)
+    try:
+        task = upload_hand_on.hand_on(proposal, request.POST.get("skill", ""), by_user=request.user)
+    except orchestration.OfferError as exc:
+        _offer_problem(request, exc)
+        return redirect("web:proposal", pk=pk)
+    except approvals.ProposalError as exc:
+        _report(request, exc)
+        return redirect("web:proposal", pk=pk)
+    label = task.inputs.get("instruction", task.name)
+    messages.success(request, _("Sehr wohl: %(label)s.") % {"label": label})
     return redirect("web:inbox")
 
 
@@ -481,6 +501,7 @@ def _offer_problem(request, exc: orchestration.OfferError) -> None:
         {
             "not_offered": _("Das steht nicht mehr zur Auswahl."),
             "unknown": _("Das gibt es nicht (mehr)."),
+            "already_running": _("Die Datei ist dort schon in Arbeit."),
         }.get(exc.reason, str(exc)),
     )
 
