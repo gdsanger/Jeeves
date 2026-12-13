@@ -66,6 +66,16 @@
   {% empty %}<p class="muted">{% if proposal.status == "unclear" %}{% translate "Keine Aktionen. Jeeves war sich nicht sicher: sieh es dir an, dann „Erledigt“, wenn du dich selbst darum gekümmert hast, oder „Verwerfen“, wenn nichts zu tun war." %}{% else %}{% translate "Keine Aktionen." %}{% endif %}</p>{% endfor %}
 </section>
 
+{% if hand_on %}
+<section class="card">
+  <h2>{% translate "Stattdessen" %}</h2>
+  <p class="muted small">{% translate "Passt die Datei woanders hin? Der Vorschlag wird geschlossen und der gewählte Skill liest dieselbe Datei." %}</p>
+  <form method="post" action="{% url 'web:proposal_hand_on' proposal.pk %}" class="btns">{% csrf_token %}
+    {% for skill in hand_on %}<button class="btn" name="skill" value="{{ skill.name }}" title="{{ skill.description }}">{{ skill.label }}</button>{% endfor %}
+  </form>
+</section>
+{% endif %}
+
 {% if proposal.status in open_states %}
 <section class="card">
   <form method="post" class="btns">{% csrf_token %}

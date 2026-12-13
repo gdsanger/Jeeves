@@ -346,6 +346,15 @@ def upload_candidates() -> list:
     return [s for s in valid_skills() if "upload" in s.suggest_for]
 
 
+def upload_inputs(upload) -> dict:
+    """The inputs of an upload skill, built by code from the stored upload, never by a model."""
+    return {
+        "upload_urn": str(upload.urn),
+        "filename": upload.original_name,
+        "content_type": upload.content_type,
+    }
+
+
 def offer_for_upload(upload, *, by_user) -> list[Suggestion]:
     """AI-first upload: offer every skill that declares ``suggest_for: [upload]``.
 
@@ -354,11 +363,7 @@ def offer_for_upload(upload, *, by_user) -> list[Suggestion]:
     it cannot add a skill, and the inputs are built here, from the upload. A new upload replaces
     older open offers for files; offers for todos stay (each todo keeps its own).
     """
-    inputs = {
-        "upload_urn": str(upload.urn),
-        "filename": upload.original_name,
-        "content_type": upload.content_type,
-    }
+    inputs = upload_inputs(upload)
     with transaction.atomic():
         Suggestion.objects.filter(on_behalf_of=by_user, status=Suggestion.Status.OFFERED).exclude(
             source_urn=str(upload.urn)
