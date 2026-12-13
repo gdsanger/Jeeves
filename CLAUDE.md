@@ -61,6 +61,9 @@ Contract tests that guard these rules are named after the rule
     read once by the skill `JEEVES_VISION_SKILL` (category A, writes nothing); code indexes its
     description and transcription as the upload's text. Until then, skills get the file itself
     attached; skills with `vision: true` always do (ADR 0047).
+  - Expense claims belong to MoneyPlan: Jeeves only proposes an open claim with its receipt
+    (skill `receipt-to-moneyplan-expense`, category C, tool `create_expense_claim`). Submitting
+    and mailing the claim stay in MoneyPlan; Jeeves gets no tool for them (ADR 0048).
   - Outline is read-only: `OutlineClient` sends only allow-listed reading endpoints (its API is
     POST-only, so the verb proves nothing). Sync is incremental with a daily full pass (ADR 0029).
   - Memory is written only through `jeeves.memory`; durable facts only after confirmation.
