@@ -87,6 +87,11 @@ Contract tests that guard these rules are named after the rule
   - An open proposal of an upload skill offers the other upload skills ("Stattdessen", only
     `jeeves.orchestration.uploads`): candidates from declarations, inputs rebuilt from the stored
     upload, nothing runs before the click; the click closes the old proposal (ADR 0052).
+  - A proposal about a mail, open or done, offers "Falsch eingeordnet?" (only
+    `jeeves.orchestration.reclassify`): skills with `suggest_for: [mail]` on the mail and upload
+    skills on each attachment, inputs built by code; the chosen skill runs with normal approval,
+    what ran is not undone, `mark-mail` relabels. A sentence the person keeps is a confirmed fact
+    (ADR 0060).
   - Outline is read-only: `OutlineClient` sends only allow-listed reading endpoints (its API is
     POST-only, so the verb proves nothing). Sync is incremental with a daily full pass (ADR 0029).
   - Memory is written only through `jeeves.memory`; durable facts only after confirmation.

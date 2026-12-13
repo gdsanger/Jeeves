@@ -44,7 +44,7 @@ CONTEXT_SOURCES = (
     "agira_projects",
     "agira_similar",
 )
-SUGGEST_FOR = ("upload", "todo")
+SUGGEST_FOR = ("upload", "todo", "mail")
 LABEL_MAX = 80
 REQUIRED_YAML_KEYS = {"category", "model", "input_schema", "result_schema"}
 
@@ -158,6 +158,13 @@ def lint_offer(meta: dict, problems: list[str], *, allow_suggest: bool = True) -
         properties = (meta.get("input_schema") or {}).get("properties") or {}
         if "todo_urn" not in properties:
             problems.append("a skill offered for todos must accept the input todo_urn.")
+    if isinstance(suggest_for, list) and "mail" in suggest_for:
+        properties = (meta.get("input_schema") or {}).get("properties") or {}
+        required = (meta.get("input_schema") or {}).get("required") or []
+        if "mail_urn" not in properties or set(required) - {"mail_urn"}:
+            problems.append(
+                "a skill offered for mails must accept mail_urn and require nothing else."
+            )
     quick = meta.get("quick_action", False)
     if not isinstance(quick, bool):
         problems.append("quick_action must be true or false.")

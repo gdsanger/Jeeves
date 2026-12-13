@@ -373,7 +373,7 @@ class OfferLinterTests(TempSkills):
 
     def test_unknown_offer_values(self):
         problems = " ".join(
-            lint(write_skill(self.root, meta=self.meta(label="", suggest_for=["mail"])))
+            lint(write_skill(self.root, meta=self.meta(label="", suggest_for=["calendar"])))
         )
         self.assertIn("label must be", problems)
         self.assertIn("suggest_for must be", problems)

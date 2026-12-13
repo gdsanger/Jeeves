@@ -6,6 +6,8 @@ The mail in the <mail> section has been looked at by Jeeves. The input says what
 found (`kind`) and whether a step was proposed (`proposed`). Pick the label:
 
 - `proposal`: a step was proposed (an issue, an invoice, a task or a reply waits in the inbox).
+  Kind `reclassified` means Christian corrected how the mail was handled and started another
+  step; with `proposed` true that is `proposal`.
 - `info`, `newsletter`, `spam`, `personal`: nothing was proposed and the kind says which.
 - `unclear`: the triage or the proposal was unclear, or the kind does not fit any label.
 

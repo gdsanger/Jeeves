@@ -104,6 +104,23 @@
 </section>
 {% endif %}
 
+{% if reclassify_options %}
+<section class="card">
+  <details{% if reclassify_done %} open{% endif %}>
+    <summary><h2 style="display:inline">{% translate "Falsch eingeordnet?" %}</h2></summary>
+    <p class="muted small">{% translate "Wähle, was stattdessen mit der Mail passieren soll. Der gewählte Skill liest dieselbe Mail bzw. denselben Anhang und kommt mit normaler Freigabe in den Eingang. Was schon ausgeführt ist, bleibt; die Outlook-Markierung passt Jeeves an." %}</p>
+    {% if reclassify_done %}<p class="small">{% translate "Schon gestartet:" %} {% for task in reclassify_done %}<span class="tag">{{ task.name }} · {{ task.get_status_display }}</span> {% endfor %}</p>{% endif %}
+    <form method="post" action="{% url 'web:proposal_reclassify' proposal.pk %}">{% csrf_token %}
+      <label class="small"><input type="checkbox" name="learn" value="1" checked> {% translate "Für künftig merken (als bestätigter Fakt im Gedächtnis; „[deine Wahl]“ ersetzt Jeeves durch den Knopf, den du drückst):" %}</label>
+      <textarea name="remember" rows="2" maxlength="300" style="width:100%">{{ reclassify_fact }}</textarea>
+      <div class="btns">
+        {% for option in reclassify_options %}<button class="btn" name="option" value="{{ option.key }}" title="{{ option.description }}">{{ option.label }}{% if option.attachment %} · {{ option.attachment|truncatechars:40 }}{% endif %}</button>{% endfor %}
+      </div>
+    </form>
+  </details>
+</section>
+{% endif %}
+
 {% if proposal.status in open_states %}
 <section class="card">
   <form method="post" class="btns">{% csrf_token %}

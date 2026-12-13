@@ -33,7 +33,16 @@ from jeeves.context.models import SyncState
 from jeeves.memory import service as memory
 from jeeves.memory.models import Experience, Fact
 from jeeves.orchestration import autonomy as autonomy_degree
-from jeeves.orchestration import dashboard, kigis_drafts, notices, sentry, sources, support, todos
+from jeeves.orchestration import (
+    dashboard,
+    kigis_drafts,
+    notices,
+    reclassify,
+    sentry,
+    sources,
+    support,
+    todos,
+)
 from jeeves.orchestration import mail as mail_intake
 from jeeves.orchestration import service as orchestration
 from jeeves.orchestration import uploads as upload_hand_on
@@ -226,6 +235,9 @@ def proposal_detail(request, pk: int):
             "sentry_notice": sentry.notice_of(proposal),
             "kigis_send": kigis_drafts.send_view(proposal),
             "hand_on": upload_hand_on.alternatives(proposal),
+            "reclassify_options": reclassify.options(proposal),
+            "reclassify_fact": reclassify.suggested_fact(proposal),
+            "reclassify_done": reclassify.corrections(proposal),
             "support_case": SupportCase.objects.filter(
                 pk=proposal.run_urn.removeprefix("jeeves:support:"), on_behalf_of=request.user
             ).first()
@@ -321,6 +333,31 @@ def proposal_discard(request, pk: int):
         _report(request, exc)
         return redirect("web:proposal", pk=pk)
     messages.success(request, _("Verworfen: nichts zu tun. Der Sentry-Hinweis ist ruhiggestellt."))
+    return redirect("web:inbox")
+
+
+@login_required
+@require_POST
+def proposal_reclassify(request, pk: int):
+    """Wrongly sorted mail: run another skill on the same mail or attachment (ADR 0060)."""
+    proposal = get_object_or_404(_own_proposals(request), pk=pk)
+    remember = request.POST.get("remember", "") if request.POST.get("learn") else ""
+    try:
+        outcome = reclassify.reclassify(
+            proposal, request.POST.get("option", ""), by_user=request.user, remember=remember
+        )
+    except orchestration.OfferError as exc:
+        _offer_problem(request, exc)
+        return redirect("web:proposal", pk=pk)
+    except approvals.ProposalError as exc:
+        _report(request, exc)
+        return redirect("web:proposal", pk=pk)
+    message = _("Sehr wohl: %(label)s. Der Vorschlag kommt zur Freigabe in den Eingang.") % {
+        "label": outcome.option.label
+    }
+    if outcome.fact is not None:
+        message += " " + _("Für künftig gemerkt.")
+    messages.success(request, message)
     return redirect("web:inbox")
 
 
@@ -586,6 +623,7 @@ def _offer_problem(request, exc: orchestration.OfferError) -> None:
             "not_offered": _("Das steht nicht mehr zur Auswahl."),
             "unknown": _("Das gibt es nicht (mehr)."),
             "already_running": _("Die Datei ist dort schon in Arbeit."),
+            "mail_running": _("Die Mail ist dort schon in Arbeit."),
         }.get(exc.reason, str(exc)),
     )
 

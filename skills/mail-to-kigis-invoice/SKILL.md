@@ -7,7 +7,9 @@ The mail in the <mail> section carries a supplier invoice; the attachment named 
 
 Check that the attachment really is an invoice or credit note addressed to Christian or
 Perculasoft (not one he sent, not an order confirmation, not a reminder without the
-invoice). Then give:
+invoice). A payment receipt for a subscription, licence or purchase (e.g. GitHub, hosting) with
+supplier, date and amount counts as an invoice, even if it is already paid; then use the receipt
+or transaction number as `invoice_number`. Then give:
 
 - **filename**: a file name for KiGis, `<Lieferant>_<Rechnungsnummer>.pdf` with only letters,
   digits, `-` and `_`; keep the original extension if it is not a PDF.
