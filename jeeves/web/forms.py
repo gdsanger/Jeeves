@@ -2,11 +2,14 @@ from django import forms
 from django.conf import settings
 from django.utils.translation import gettext_lazy as _
 
-from jeeves.skills.definition import all_skill_folders
+from jeeves.orchestration.models import Todo
+from jeeves.skills.definition import all_skill_folders, valid_skills
 
 
 def skill_choices():
-    hidden = {settings.JEEVES_SUGGESTION_SKILL}
+    """Skills for the upload bar; helpers and todo skills (they need a todo) are left out."""
+    hidden = {settings.JEEVES_SUGGESTION_SKILL, settings.JEEVES_TODO_QUALIFY_SKILL}
+    hidden |= {s.name for s in valid_skills() if "todo" in s.suggest_for}
     return [("", _("— Vorschläge —"))] + [
         (f.name, f.name) for f in all_skill_folders() if f.name not in hidden
     ]
@@ -31,6 +34,32 @@ class UploadForm(forms.Form):
         if data.get("skill") and not data.get("instruction"):
             self.add_error("instruction", _("Für einen Skill brauche ich eine Anweisung."))
         return data
+
+
+class TodoCaptureForm(forms.Form):
+    text = forms.CharField(
+        label=_("Aufgabe"),
+        max_length=4000,
+        widget=forms.Textarea(
+            attrs={
+                "rows": 3,
+                "placeholder": _(
+                    "Was ist zu tun? z. B. „Kalle: TCC-Export hakt, bei Gelegenheit ansehen“"
+                ),
+                "autocapitalize": "sentences",
+            }
+        ),
+    )
+
+
+class TodoForm(forms.ModelForm):
+    class Meta:
+        model = Todo
+        fields = ["title", "description", "priority", "due_on", "product"]
+        widgets = {
+            "description": forms.Textarea(attrs={"rows": 8}),
+            "due_on": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+        }
 
 
 class ToolClassifyForm(forms.Form):

@@ -203,6 +203,8 @@ JEEVES_SKILLS_DIR = env("JEEVES_SKILLS_DIR", default=str(BASE_DIR / "skills"))
 JEEVES_AGENTS_DIR = env("JEEVES_AGENTS_DIR", default=str(BASE_DIR / "agents"))
 # Skill that orders upload suggestions (ADR 0027); empty disables ranking.
 JEEVES_SUGGESTION_SKILL = env("JEEVES_SUGGESTION_SKILL", default="upload-suggestions")
+# Skill that qualifies a newly captured todo (ADR 0042); empty disables qualification.
+JEEVES_TODO_QUALIFY_SKILL = env("JEEVES_TODO_QUALIFY_SKILL", default="qualify-todo")
 
 # Orchestration (ADR 0026): a running task or agent run whose last sign of life is older than
 # Q_CLUSTER["retry"] plus this margin counts as interrupted and is recovered.

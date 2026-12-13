@@ -8,11 +8,14 @@ classified *read* or a call fails, the section says so and the run goes on. Noth
 - ``sentry_issue``: details of the Sentry issue ``inputs.sentry_issue`` from Sentry's
   ``get_issue_details`` (connection ``sentry``), shortened to a readable size.
 - ``search``: hits from Jeeves' own context index (Outline, uploads, mail) for the issue's title
-  and culprit, through ``jeeves.context`` like every other chunk query.
+  and culprit, or for a todo's text (``inputs.todo_urn``, the todo itself left out), through
+  ``jeeves.context`` like every other chunk query.
 - ``agira_open_items``: open items of the Agira project the rules choose for this run
   (``targets.agira_project``), from Agira's ``list_open_items`` (connection ``agira``), so the
   model can point out a likely duplicate. The rules are evaluated here only to *read* that
   target; the decision that counts is taken after the model call, as for every run.
+- ``agira_projects``: names of the Agira projects from Agira's ``list_projects`` (connection
+  ``agira``), so a todo can name the product it is about the way the rules know it.
 """
 
 from __future__ import annotations
@@ -32,6 +35,9 @@ SENTRY_CONNECTION = "sentry"
 SENTRY_TOOL = "get_issue_details"
 AGIRA_CONNECTION = "agira"
 AGIRA_TOOL = "list_open_items"
+AGIRA_PROJECTS_TOOL = "list_projects"
+AGIRA_MAX_PROJECTS = 100
+TODO_QUERY_CHARS = 500
 SENTRY_MAX_CHARS = 12_000
 HIT_MAX_CHARS = 1_200
 SEARCH_LIMIT = 6
@@ -92,7 +98,15 @@ def sentry_issue(inputs: dict, *, on_behalf_of, contexts=(), skill: str = "") ->
     return f"<sentry_issue>\n{body}\n</sentry_issue>"
 
 
+def _todo_urn(inputs: dict) -> str:
+    urn = inputs.get("todo_urn")
+    return urn if isinstance(urn, str) and urn.startswith("jeeves:todo:") else ""
+
+
 def _query(inputs: dict) -> str:
+    todo = _todo_urn(inputs)
+    if todo:
+        return " ".join(context.text_for(todo, max_chars=TODO_QUERY_CHARS).split())[:500]
     parts = [inputs.get(key) for key in ("title", "sentry_culprit")]
     return " ".join(p for p in parts if isinstance(p, str) and p).strip()[:500]
 
@@ -101,7 +115,9 @@ def search(inputs: dict, *, on_behalf_of, contexts=(), skill: str = "") -> str:
     query = _query(inputs)
     if not query:
         return ""
-    hits = context.search(query, limit=SEARCH_LIMIT)
+    own = _todo_urn(inputs)
+    hits = context.search(query, limit=SEARCH_LIMIT + (1 if own else 0))
+    hits = [h for h in hits if h.source_urn != own][:SEARCH_LIMIT]
     if not hits:
         return "<context>\n(Keine passenden Einträge im Kontext.)\n</context>"
     blocks = [
@@ -155,10 +171,29 @@ def _items(result: ToolResult) -> list:
     return items
 
 
+def _project_line(project: dict) -> str:
+    project_id, name = project.get("id"), project.get("name") or project.get("title")
+    if not isinstance(project_id, int) or not isinstance(name, str):
+        return ""
+    status = project.get("status") if isinstance(project.get("status"), str) else ""
+    return f"#{project_id} {' '.join(name.split())[:120]}" + (f" [{status}]" if status else "")
+
+
+def agira_projects(inputs: dict, *, on_behalf_of, contexts=(), skill: str = "") -> str:
+    answer = _call(AGIRA_CONNECTION, AGIRA_PROJECTS_TOOL, {}, on_behalf_of)
+    if isinstance(answer, str):
+        return f"<agira_projects>\n(Projekte {answer}.)\n</agira_projects>"
+    projects = _items(answer)
+    lines = [line for line in (_project_line(p) for p in projects if isinstance(p, dict)) if line]
+    body = "\n".join(lines[:AGIRA_MAX_PROJECTS]) or "(Keine Projekte.)"
+    return f"<agira_projects>\n{body}\n</agira_projects>"
+
+
 BUILDERS = {
     "sentry_issue": sentry_issue,
     "search": search,
     "agira_open_items": agira_open_items,
+    "agira_projects": agira_projects,
 }
 
 

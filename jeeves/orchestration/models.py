@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from jeeves.core.urn import URN
@@ -57,6 +58,7 @@ class Task(models.Model):
     class Followup(models.TextChoices):
         NONE = "", _("–")
         RANK_SUGGESTIONS = "rank_suggestions", _("Vorschläge sortieren")
+        QUALIFY_TODO = "qualify_todo", _("Aufgabe qualifizieren")
 
     OPEN = (Status.QUEUED, Status.RUNNING, Status.HELD)
 
@@ -222,3 +224,78 @@ class Notice(models.Model):
         from .sentry import analysis_of
 
         return analysis_of(self)
+
+
+class Todo(models.Model):
+    """A task of Christian's, held in Jeeves (ADR 0042).
+
+    Captured in seconds (``text`` is the person's raw words and never changes), qualified by a
+    skill with the context Jeeves has (title, description, priority, due date, recommendation),
+    then done in Jeeves or handed over to a business application (an Agira issue) through a
+    suggestion the person accepts. Not to be confused with ``Task`` ("Auftrag"): that is work
+    Jeeves itself does.
+    """
+
+    class Status(models.TextChoices):
+        OPEN = "open", _("Offen")
+        HANDED_OVER = "handed_over", _("Übergeben")
+        DONE = "done", _("Erledigt")
+
+    class Next(models.TextChoices):
+        NONE = "", _("–")
+        SELF = "self", _("Selbst erledigen")
+        AGIRA = "agira", _("Als Issue nach Agira")
+        KIGIS_TIME = "kigis_time", _("Zeit in KiGis erfassen")
+
+    class Qualification(models.TextChoices):
+        NONE = "", _("Noch nicht")
+        RUNNING = "running", _("Läuft")
+        DONE = "done", _("Qualifiziert")
+        FAILED = "failed", _("Fehlgeschlagen")
+
+    PRIORITIES = [(1, _("Hoch")), (2, _("Wichtig")), (3, _("Normal")), (4, _("Bei Gelegenheit"))]
+
+    text = models.TextField(_("Erfasst"), max_length=4000)
+    title = models.CharField(_("Titel"), max_length=200)
+    description = models.TextField(_("Beschreibung"), blank=True)
+    priority = models.PositiveSmallIntegerField(_("Priorität"), choices=PRIORITIES, default=3)
+    due_on = models.DateField(_("Fällig am"), null=True, blank=True)
+    product = models.CharField(_("Produkt"), max_length=100, blank=True)
+    next_step = models.CharField(
+        _("Empfehlung"), max_length=12, choices=Next.choices, blank=True, default=""
+    )
+    next_reason = models.CharField(_("Begründung"), max_length=300, blank=True)
+    qualification = models.CharField(
+        _("Qualifizierung"), max_length=10, choices=Qualification.choices, blank=True, default=""
+    )
+    qualified_at = models.DateTimeField(null=True, blank=True)
+    edited_at = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(
+        _("Status"), max_length=12, choices=Status.choices, default=Status.OPEN, db_index=True
+    )
+    task_urn = models.CharField(_("Übergabe-Auftrag"), max_length=200, blank=True)
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = _("Aufgabe")
+        verbose_name_plural = _("Aufgaben")
+        ordering = ["-created_at", "-pk"]
+
+    def __str__(self) -> str:
+        return self.title
+
+    @property
+    def urn(self) -> URN:
+        return URN("jeeves", "todo", str(self.pk))
+
+    @property
+    def is_open(self) -> bool:
+        return self.status == self.Status.OPEN
+
+    @property
+    def overdue(self) -> bool:
+        return bool(self.due_on and self.is_open and self.due_on < timezone.localdate())

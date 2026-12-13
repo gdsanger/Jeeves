@@ -1,0 +1,5 @@
+{% load i18n %}<form method="post" action="{% url 'web:todo_capture' %}" class="capture">{% csrf_token %}
+  {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+  <textarea name="text" rows="{{ rows|default:3 }}" maxlength="4000" required autocapitalize="sentences" data-capture{% if autofocus %} autofocus{% endif %} placeholder="{% translate 'Was ist zu tun? z. B. „Kalle: TCC-Export hakt, bei Gelegenheit ansehen“' %}">{{ text }}</textarea>
+  <div class="btns"><button class="btn primary">{% translate "Notieren" %}</button><span class="muted small">{% translate "Strg+Enter · Jeeves qualifiziert die Aufgabe danach mit dem Kontext." %}</span></div>
+</form>

@@ -1,0 +1,18 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{% translate "Aufgaben" %} · Jeeves{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>{% if shared %}{% translate "Geteilt – als Aufgabe notieren?" %}{% else %}{% translate "Schnell notieren" %}{% endif %}</h2>
+  {% include "web/_todo_capture.html" with text=form.initial.text|default:"" autofocus=True csrf_token=csrf_token only %}
+</section>
+<section class="card">
+  <h2>{% translate "Offen" %}{% if open_todos %}<span class="count">{{ open_todos|length }}</span>{% endif %}</h2>
+  {% for entry in open_todos %}{% include "web/_todo_item.html" with todo=entry.todo suggestions=entry.suggestions csrf_token=csrf_token only %}
+  {% empty %}<p class="muted">{% translate "Keine offenen Aufgaben." %}</p>{% endfor %}
+</section>
+{% if closed %}<section class="card">
+  <h2>{% translate "Zuletzt erledigt oder übergeben" %}</h2>
+  {% for todo in closed %}<div class="item"><a class="t" href="{% url 'web:todo' todo.pk %}">{{ todo.title }}</a>
+    <div class="s"><span class="tag {% if todo.status == 'done' %}cat-A{% else %}ctx{% endif %}">{{ todo.get_status_display }}</span> <span class="muted small">{{ todo.closed_at|date:"d.m. H:i" }}</span></div></div>{% endfor %}
+</section>{% endif %}
+{% endblock %}

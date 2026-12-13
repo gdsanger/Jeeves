@@ -8,8 +8,9 @@ from urllib.parse import urlencode
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.http import FileResponse, Http404
+from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.templatetags.static import static
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext as _
@@ -29,10 +30,10 @@ from jeeves.context import service as context
 from jeeves.context.models import Source, SyncState
 from jeeves.memory import service as memory
 from jeeves.memory.models import Experience, Fact
-from jeeves.orchestration import dashboard, notices, sentry
+from jeeves.orchestration import dashboard, notices, sentry, todos
 from jeeves.orchestration import mail as mail_intake
 from jeeves.orchestration import service as orchestration
-from jeeves.orchestration.models import Autonomy, Notice, Suggestion, Task
+from jeeves.orchestration.models import Autonomy, Notice, Suggestion, Task, Todo
 from jeeves.rules.models import Rule
 from jeeves.skills import drafts as skill_drafts
 from jeeves.skills.definition import all_skill_folders, lint, skill_folder
@@ -40,7 +41,7 @@ from jeeves.skills.models import SkillDraft, SkillRun
 from jeeves.storage import service as storage
 from jeeves.storage.models import Upload
 
-from .forms import ToolClassifyForm, UploadForm
+from .forms import TodoCaptureForm, TodoForm, ToolClassifyForm, UploadForm
 
 SYNC_HINTS = {
     "HTTP 401": gettext_lazy("Der Server lehnt die Anmeldung ab: Token oder Header prüfen."),
@@ -93,6 +94,8 @@ def home(request):
             "quick_actions": orchestration.quick_actions(),
             "suggestions": suggestions,
             "upload_form": UploadForm(),
+            "todo_form": TodoCaptureForm(),
+            "todo_count": todos.open_count(request.user),
         },
     )
 
@@ -450,7 +453,16 @@ def suggestion_accept(request, pk: int):
     except orchestration.OfferError as exc:
         _offer_problem(request, exc)
     else:
-        messages.success(request, _("Sehr wohl: %(label)s.") % {"label": suggestion.label})
+        if suggestion.source_urn.startswith(orchestration.TODO_URN_PREFIX):
+            messages.success(
+                request,
+                _("Sehr wohl: %(label)s. Der Vorschlag kommt zur Freigabe in den Eingang.")
+                % {"label": suggestion.label},
+            )
+        else:
+            messages.success(request, _("Sehr wohl: %(label)s.") % {"label": suggestion.label})
+    if suggestion.source_urn.startswith(orchestration.TODO_URN_PREFIX):
+        return redirect("web:todos")
     return redirect("web:home")
 
 
@@ -735,3 +747,143 @@ def draft_decide(request, pk: int, decision: str):
     except skill_drafts.DraftError as exc:
         messages.error(request, _("Nicht möglich (%(reason)s).") % {"reason": exc.reason})
     return redirect("web:studio")
+
+
+def _shared_text(params) -> str:
+    """Text handed over by the phone's share sheet (PWA share target): title, text and link."""
+    seen: list[str] = []
+    for key in ("title", "text", "url"):
+        part = params.get(key, "").strip()
+        if part and not any(part in other for other in seen):
+            seen.append(part)
+    return "\n".join(seen)[: todos.TEXT_MAX]
+
+
+TODO_PROBLEMS = {
+    "empty": gettext_lazy("Die Aufgabe ist leer."),
+    "too_long": gettext_lazy("Die Aufgabe ist zu lang."),
+    "not_open": gettext_lazy("Die Aufgabe ist nicht mehr offen."),
+    "already_open": gettext_lazy("Die Aufgabe ist schon offen."),
+}
+
+
+@login_required
+def todos_page(request):
+    """Capture first (one field, focused), then the open todos, most urgent first."""
+    shared = _shared_text(request.GET)
+    return render(
+        request,
+        "web/todos.html",
+        {
+            "nav": "todos",
+            "form": TodoCaptureForm(initial={"text": shared} if shared else None),
+            "shared": bool(shared),
+            "open_todos": todos.open_todos(request.user),
+            "closed": todos.recently_closed(request.user),
+        },
+    )
+
+
+@login_required
+@require_POST
+def todo_capture(request):
+    form = TodoCaptureForm(request.POST)
+    back = "web:home" if request.POST.get("next") == "home" else "web:todos"
+    if not form.is_valid():
+        messages.error(request, _("Die Aufgabe ist leer oder zu lang."))
+        return redirect(back)
+    try:
+        todos.capture(form.cleaned_data["text"], by_user=request.user)
+    except todos.TodoError as exc:
+        messages.error(request, TODO_PROBLEMS.get(exc.reason, str(exc)))
+    else:
+        messages.success(request, _("Notiert. Ich qualifiziere die Aufgabe gleich."))
+    return redirect(back)
+
+
+@login_required
+def todo_detail(request, pk: int):
+    todo = get_object_or_404(Todo, pk=pk, on_behalf_of=request.user)
+    if request.method == "POST":
+        form = TodoForm(request.POST, instance=Todo.objects.get(pk=todo.pk))
+        if form.is_valid():
+            todos.update(todo, form.cleaned_data, by_user=request.user)
+            messages.success(request, _("Gespeichert."))
+            return redirect("web:todo", pk=todo.pk)
+    else:
+        form = TodoForm(instance=todo)
+    return render(
+        request,
+        "web/todo.html",
+        {
+            "nav": "todos",
+            "todo": todo,
+            "form": form,
+            "suggestions": todos.offers(todo),
+        },
+    )
+
+
+@login_required
+@require_POST
+def todo_action(request, pk: int, action: str):
+    todo = get_object_or_404(Todo, pk=pk, on_behalf_of=request.user)
+    try:
+        if action == "erledigt":
+            todos.done(todo, by_user=request.user)
+            messages.success(request, _("Erledigt."))
+        elif action == "oeffnen":
+            todos.reopen(todo, by_user=request.user)
+            messages.success(request, _("Wieder offen."))
+        elif action == "qualifizieren":
+            todos.qualify(todo, by_user=request.user)
+            messages.success(request, _("Sehr wohl, ich qualifiziere die Aufgabe neu."))
+        else:
+            raise Http404
+    except todos.TodoError as exc:
+        messages.error(request, TODO_PROBLEMS.get(exc.reason, str(exc)))
+    if request.POST.get("next") == "list":
+        return redirect("web:todos")
+    return redirect("web:todo", pk=todo.pk)
+
+
+def manifest(request):
+    """Web app manifest: installable app, a shortcut to capture a todo and a share target."""
+    todos_url = reverse("web:todos")
+    icons = [
+        {
+            "src": static(f"jeeves/icon-{size}.png"),
+            "sizes": f"{size}x{size}",
+            "type": "image/png",
+            "purpose": "any",
+        }
+        for size in (192, 512)
+    ]
+    data = {
+        "name": "Jeeves",
+        "short_name": "Jeeves",
+        "lang": "de",
+        "id": "/",
+        "start_url": reverse("web:home"),
+        "scope": "/",
+        "display": "standalone",
+        "background_color": "#0f1218",
+        "theme_color": "#0f1218",
+        "icons": icons,
+        "shortcuts": [
+            {
+                "name": str(_("Aufgabe erfassen")),
+                "short_name": str(_("Aufgabe")),
+                "url": todos_url,
+                "icons": icons[:1],
+            }
+        ],
+        "share_target": {
+            "action": todos_url,
+            "method": "GET",
+            "params": {"title": "title", "text": "text", "url": "url"},
+        },
+    }
+    response = JsonResponse(data, json_dumps_params={"ensure_ascii": False})
+    response["Content-Type"] = "application/manifest+json"
+    return response
