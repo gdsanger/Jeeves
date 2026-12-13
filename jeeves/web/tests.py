@@ -137,6 +137,19 @@ class WebTests(TestCase):
         self.assertContains(response, "Verworfen: nichts zu tun.")
         self.assertEqual(Proposal.objects.get().status, Proposal.Status.REJECTED)
 
+    def test_expiry_reads_as_approval_deadline_and_goes_once_closed(self):
+        # The old "läuft ab <date>" was read as the expiry of the document itself.
+        p = self.proposal()
+        response = self.client.get(reverse("web:proposal", args=[p.pk]))
+        self.assertContains(response, "Freigabe möglich bis")
+        self.assertNotContains(response, "läuft ab")
+        p.status = Proposal.Status.DISMISSED
+        p.save()
+        response = self.client.get(reverse("web:proposal", args=[p.pk]))
+        self.assertNotContains(response, "Freigabe möglich bis")
+        self.assertNotContains(response, "Vorschlag offen bis")
+        self.assertNotContains(response, "läuft ab")
+
     def test_unclear_proposal_done(self):
         p = self.proposal(unclear=True)
         response = self.client.post(reverse("web:proposal_reject", args=[p.pk]), follow=True)

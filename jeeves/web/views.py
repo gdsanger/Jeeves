@@ -32,8 +32,8 @@ from jeeves.context import service as context
 from jeeves.context.models import SyncState
 from jeeves.memory import service as memory
 from jeeves.memory.models import Experience, Fact
-from jeeves.orchestration import autonomy as autonomy_degree
 from jeeves.orchestration import (
+    archive,
     dashboard,
     kigis_drafts,
     notices,
@@ -43,6 +43,7 @@ from jeeves.orchestration import (
     support,
     todos,
 )
+from jeeves.orchestration import autonomy as autonomy_degree
 from jeeves.orchestration import mail as mail_intake
 from jeeves.orchestration import service as orchestration
 from jeeves.orchestration import uploads as upload_hand_on
@@ -723,6 +724,15 @@ def suggestion_accept(request, pk: int):
             messages.success(
                 request,
                 _("Sehr wohl: %(label)s. Der Vorschlag kommt zur Freigabe in den Eingang.")
+                % {"label": suggestion.label},
+            )
+        elif archive.followup_for(suggestion.name):
+            messages.success(
+                request,
+                _(
+                    "Sehr wohl: %(label)s. Du findest das Dokument danach unter Kontext mit dem "
+                    "Etikett „aufbewahren“."
+                )
                 % {"label": suggestion.label},
             )
         else:

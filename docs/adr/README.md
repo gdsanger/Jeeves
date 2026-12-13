@@ -64,3 +64,4 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0058](0058-send-kigis-invoice-drafts-after-approval.md) | Preview a KiGis invoice draft and send it after approval | Accepted |
 | [0059](0059-kigis-cover-letter-edited-on-the-proposal.md) | The KiGis cover letter is written by KiGis and edited on the proposal | Accepted |
 | [0060](0060-correct-a-wrongly-sorted-mail.md) | A wrongly sorted mail can be corrected, and the correction is remembered | Accepted |
+| [0061](0061-archive-private-uploads.md) | Private uploads are archived in Jeeves | Accepted |

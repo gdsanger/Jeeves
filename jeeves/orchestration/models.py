@@ -63,6 +63,7 @@ class Task(models.Model):
         QUALIFY_TODO = "qualify_todo", _("Aufgabe qualifizieren")
         READ_UPLOAD = "read_upload", _("Bild erkennen")
         SUPPORT_CASE = "support_case", _("Support-Fall ausarbeiten")
+        ARCHIVE_UPLOAD = "archive_upload", _("Privat archivieren")
 
     OPEN = (Status.QUEUED, Status.RUNNING, Status.HELD)
 

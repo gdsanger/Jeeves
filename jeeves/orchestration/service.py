@@ -25,6 +25,7 @@ from jeeves.skills.definition import SkillInvalid, valid_skills
 from jeeves.skills.definition import load as load_skill
 from jeeves.skills.models import SkillRun
 
+from .archive import followup_for
 from .models import Autonomy, Event, Suggestion, Task, Todo
 
 SUGGESTIONS_SHOWN = 3
@@ -524,6 +525,7 @@ def accept_suggestion(suggestion: Suggestion, *, by_user) -> Task:
             on_behalf_of=by_user,
             origin=Task.Origin.USER,
             origin_urn=suggestion.source_urn,
+            followup=_suggestion_followup(suggestion),
         )
         now = timezone.now()
         suggestion.status = Suggestion.Status.ACCEPTED
@@ -544,6 +546,13 @@ def accept_suggestion(suggestion: Suggestion, *, by_user) -> Task:
             details={"task": str(task.urn), "source": suggestion.source_urn},
         )
     return task
+
+
+def _suggestion_followup(suggestion: Suggestion) -> str:
+    """The code that applies the result of a skill started from a suggestion, if any."""
+    if suggestion.kind != Task.Kind.SKILL:
+        return ""
+    return followup_for(suggestion.name)
 
 
 def _hand_over_todo(todo_urn: str, task: Task, now) -> None:
