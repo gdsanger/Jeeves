@@ -114,6 +114,9 @@ Contract tests that guard these rules are named after the rule
   "Jeeves im Auftrag von <user>".
 - Entries hold metadata only: no mail bodies, prompts or results. The same
   applies to logs.
+- The same applies to error reports: Sentry (`config/sentry.py`) runs with every content
+  category of `data_collection` switched off and only with a DSN from the
+  environment (ADR 0039).
 
 ## Identifiers and time
 

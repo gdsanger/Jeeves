@@ -46,3 +46,26 @@ class AiHttpTimeoutNestingContract(SimpleTestCase):
     def test_ai_http_attempts_fit_into_the_task_timeout(self):
         attempts = settings.JEEVES_AI_MAX_RETRIES + 1
         self.assertLess(settings.JEEVES_AI_HTTP_TIMEOUT * attempts, settings.LLM_TASK_TIMEOUT_MAX)
+
+
+class ErrorReportsCarryMetadataOnlyContract(SimpleTestCase):
+    """Sentry collects no content: no bodies, prompts, results or frame variables (ADR 0039)."""
+
+    def test_every_content_category_is_switched_off(self):
+        from config.sentry import DATA_COLLECTION
+
+        self.assertIs(DATA_COLLECTION["user_info"], False)
+        self.assertIs(DATA_COLLECTION["stack_frame_variables"], False)
+        self.assertIs(DATA_COLLECTION["database_query_data"], False)
+        self.assertIs(DATA_COLLECTION["queues"], False)
+        self.assertEqual(DATA_COLLECTION["http_bodies"], [])
+        self.assertEqual(DATA_COLLECTION["gen_ai"], {"inputs": False, "outputs": False})
+        self.assertEqual(DATA_COLLECTION["mcp"], {"inputs": False, "outputs": False})
+        self.assertEqual(DATA_COLLECTION["graphql"], {"document": False, "variables": False})
+        for key in ("cookies", "url_query_params"):
+            self.assertEqual(DATA_COLLECTION[key], {"mode": "off"})
+        self.assertEqual(DATA_COLLECTION["http_headers"], {"request": {"mode": "off"}})
+
+    def test_dsn_comes_from_the_environment_only(self):
+        self.assertEqual(settings.SENTRY_DSN, "")
+        self.assertEqual(settings.SENTRY_TRACES_SAMPLE_RATE, 0.0)

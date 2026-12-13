@@ -126,6 +126,11 @@ Rollback: Actions → Deploy → Run workflow with a tag or commit SHA, or on th
 Changes to `/etc/jeeves/jeeves.env` take effect with the next deployment or with
 `jc up -d --force-recreate web worker`.
 
+Error reporting (ADR 0039): create a *Django* project in Sentry, put its DSN into
+`SENTRY_DSN` in `/etc/jeeves/jeeves.env`, recreate web and worker, then check with
+`jc exec web python manage.py sentry_check` (the test error shows up as "Jeeves Sentry check").
+Without a DSN Sentry stays off.
+
 Volumes: `pgdata` (database), `ollama` (model), `media` (uploads only without S3). A database
 backup is not set up yet; until then, `jc exec -T db pg_dump -U jeeves jeeves > backup.sql`.
 Keep `JEEVES_ENCRYPTION_KEYS` in a password manager: without them stored connection secrets
