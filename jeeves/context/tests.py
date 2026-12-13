@@ -135,6 +135,58 @@ class IndexTests(TestCase):
         self.assertEqual(source.status, "indexed")
         self.assertIsNotNone(Chunk.objects.get().embedding)
 
+    def test_reindex_commits_batch_by_batch(self):
+
+        text = "\n\n".join(f"Rechnung Absatz {i}. " + "x " * 700 for i in range(20))
+        source = self.index(
+            "jeeves:note:7",
+            "Lang",
+            text,
+            provider=VectorProvider(ProviderError("down", error_type="connection")),
+        )
+        chunks = Chunk.objects.filter(source=source).count()
+        self.assertGreater(chunks, service.EMBED_BATCH)
+
+        # The first run stops after one batch (host fails): what it embedded stays embedded.
+        class OneBatchThenDown(VectorProvider):
+            def embed(self, *, model, texts):
+                if self.calls:
+                    raise ProviderError("down", error_type="connection")
+                return super().embed(model=model, texts=texts)
+
+        with override_provider("embeddings", OneBatchThenDown()):
+            self.assertEqual(service.reindex_pending(budget_seconds=60), 0)
+        self.assertEqual(service.pending_embeddings(), chunks - service.EMBED_BATCH)
+        with override_provider("embeddings", VectorProvider()):
+            self.assertEqual(service.reindex_pending(budget_seconds=60), 1)
+        source.refresh_from_db()
+        self.assertEqual((source.status, service.pending_embeddings()), ("indexed", 0))
+
+    def test_check_embeddings_reports_the_error_type(self):
+        with override_provider("embeddings", VectorProvider()):
+            self.assertEqual(service.check_embeddings(), "")
+        with override_provider(
+            "embeddings", VectorProvider(ProviderError("down", error_type="connection"))
+        ):
+            self.assertEqual(service.check_embeddings(), "connection")
+
+    def test_reindex_command_embeds_everything(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        self.index(
+            "jeeves:note:8",
+            "A",
+            "Rechnung Hetzner",
+            provider=VectorProvider(ProviderError("down", error_type="connection")),
+        )
+        out = StringIO()
+        with override_provider("embeddings", VectorProvider()):
+            call_command("reindex_context", stdout=out)
+        self.assertIn("All chunks embedded.", out.getvalue())
+        self.assertEqual(service.pending_embeddings(), 0)
+
     @override_settings(JEEVES_EMBEDDINGS_MODEL="bge-m3-v2")
     def test_model_change_triggers_reindex(self):
         ModelPrice.objects.create(
@@ -304,6 +356,19 @@ class OutlineSyncTests(TestCase):
     def test_reindex_respects_its_time_budget(self):
         self.sync([doc(1, "2026-12-01T10:00:00Z")])
         self.assertEqual(service.reindex_pending(budget_seconds=0), 0)
+
+
+class ReindexFitsTheClusterTimeoutContract(SimpleTestCase):
+    """The scheduled reindex job runs with the short cluster timeout; its budget plus one
+    embedding batch must end before it, or the job is killed mid-batch (ADR 0029)."""
+
+    def test_budget_plus_one_batch_fits(self):
+        from django.conf import settings
+
+        self.assertLess(
+            settings.JEEVES_REINDEX_BUDGET_SECONDS + settings.JEEVES_EMBEDDINGS_HTTP_TIMEOUT,
+            settings.Q_CLUSTER["timeout"],
+        )
 
 
 class ChunksOnlyThroughContextContract(SimpleTestCase):

@@ -27,7 +27,7 @@ from .chunking import chunk_text
 from .extraction import ExtractionError, extract
 from .models import Chunk, Source
 
-EMBED_BATCH = 32
+EMBED_BATCH = 8
 RRF_K = 60
 
 
@@ -259,37 +259,66 @@ def _contexts_filter(contexts: list[str]) -> Q:
     return condition
 
 
-def reindex_pending(limit: int = 50, budget_seconds: float | None = None) -> int:
-    """Embed sources stored without embeddings or with an older model. Returns the count.
+def reindex_pending(budget_seconds: float | None = None) -> int:
+    """Embed chunks stored without embeddings or with an older model, one batch at a time.
 
-    Stops after ``limit`` sources or once the time budget is spent, so the scheduled job stays
-    well inside the cluster timeout; the next run continues."""
+    Every batch is committed on its own, so a large document can never block the queue: a job
+    that is cut off keeps what it has done and the next run continues with the remaining
+    chunks. Stops once the time budget is spent or the host fails. Returns the number of
+    sources that became fully indexed."""
     model = settings.JEEVES_EMBEDDINGS_MODEL
     budget = settings.JEEVES_REINDEX_BUDGET_SECONDS if budget_seconds is None else budget_seconds
     deadline = time.monotonic() + budget
-    pending = Source.objects.filter(status=Source.Status.KEYWORDS_ONLY) | Source.objects.filter(
-        status=Source.Status.INDEXED
-    ).exclude(embedding_model=model)
-    done = 0
-    for source in pending.distinct().order_by("updated_at")[:limit]:
-        if time.monotonic() >= deadline:
+    pending = (
+        Chunk.objects.filter(
+            source__status__in=[Source.Status.KEYWORDS_ONLY, Source.Status.INDEXED]
+        )
+        .exclude(embedding_model=model)
+        .order_by("source_id", "index")
+    )
+    completed = 0
+    while time.monotonic() < deadline:
+        batch = list(pending[:EMBED_BATCH])
+        if not batch:
             break
-        chunks = list(source.chunks.order_by("index"))
-        vectors = _embed([c.text for c in chunks])
+        vectors = _embed([c.text for c in batch])
         if vectors is None:
             break
         with transaction.atomic():
-            for chunk, vector in zip(chunks, vectors, strict=True):
+            for chunk, vector in zip(batch, vectors, strict=True):
                 chunk.embedding, chunk.embedding_model = vector, model
-            Chunk.objects.bulk_update(chunks, ["embedding", "embedding_model"])
-            source.status, source.error_type, source.embedding_model = (
-                Source.Status.INDEXED,
-                "",
-                model,
-            )
-            source.save(update_fields=["status", "error_type", "embedding_model", "updated_at"])
-        done += 1
-    return done
+            Chunk.objects.bulk_update(batch, ["embedding", "embedding_model"])
+            for source in Source.objects.filter(pk__in={c.source_id for c in batch}):
+                if source.chunks.exclude(embedding_model=model).exists():
+                    continue
+                source.status, source.error_type, source.embedding_model = (
+                    Source.Status.INDEXED,
+                    "",
+                    model,
+                )
+                source.save(update_fields=["status", "error_type", "embedding_model", "updated_at"])
+                completed += 1
+    return completed
+
+
+def check_embeddings() -> str:
+    """Embed one short text. Returns ``""`` if the host answers, else the error type."""
+    try:
+        gateway.embed(_choice(), ["Jeeves"], skill="context")
+    except gateway.GatewayError as exc:
+        return exc.error_type or "error"
+    return ""
+
+
+def pending_embeddings() -> int:
+    """Chunks still waiting for an embedding with the current model."""
+    return (
+        Chunk.objects.filter(
+            source__status__in=[Source.Status.KEYWORDS_ONLY, Source.Status.INDEXED]
+        )
+        .exclude(embedding_model=settings.JEEVES_EMBEDDINGS_MODEL)
+        .count()
+    )
 
 
 def sync_sources(*, full: bool = False) -> int:
