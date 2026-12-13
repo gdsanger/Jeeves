@@ -133,8 +133,10 @@ AGIRA_STATUS_ORDER = (
 )
 AGIRA_STATUS_RANK = {status: rank for rank, (status, _label) in enumerate(AGIRA_STATUS_ORDER)}
 AGIRA_STATUS_LABELS = dict(AGIRA_STATUS_ORDER)
-# Statuses where something is moving; the rest (Backlog, Inbox) is only counted.
-AGIRA_ACTIVE_STATUSES = ("Working", "Review", "Integrated", "ReadyForRelease")
+# Statuses the tile lists: something is moving, or it just arrived and wants triage. The rest
+# (Implemented, Backlog) is only counted.
+AGIRA_ACTIVE_STATUSES = ("Working", "Review", "Integrated", "ReadyForRelease", "Inbox")
+AGIRA_BOARD_SOURCES = ("agira-jobs", "agira-items", "agira-closed")
 
 
 def _when(value) -> datetime | None:
@@ -177,7 +179,10 @@ def agira(user, limit: int = 8, closed_limit: int = 5) -> dict:
     status and the issues closed in the last days, as last read by the board watches. Read
     only; nothing here calls Agira. Jobs that wait for a human stay under "Braucht dich" and are
     only counted here."""
-    watches = [w for w in WATCHES if w.connection == "agira"]
+    # Only the tile's own watches decide whether it is set up; ``agira-queue`` is a "Braucht
+    # dich" watch and being ready says nothing about the tile's tools.
+    watches = [w for w in WATCHES if w.source in AGIRA_BOARD_SOURCES]
+    missing = sorted({w.tool for w in watches if not watch_ready(w)})
     jobs = [_agira_job_row(n) for n in board_notices(user, "agira-jobs")]
     jobs.sort(key=lambda r: (not r["running"], r["since"] or timezone.now(), r["notice"].key))
     items = [_agira_item_row(n) for n in board_notices(user, "agira-items")]
@@ -202,7 +207,8 @@ def agira(user, limit: int = 8, closed_limit: int = 5) -> dict:
     ).count()
     seen = [r["notice"].last_seen_at for r in (*jobs, *items, *closed)]
     return {
-        "configured": any(watch_ready(w) for w in watches),
+        "configured": not missing,
+        "missing_tools": missing,
         "jobs": jobs,
         "running_count": sum(r["running"] for r in jobs),
         "queued_count": sum(not r["running"] for r in jobs),
