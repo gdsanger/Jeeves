@@ -269,6 +269,13 @@ JEEVES_PROPOSAL_TTL_DAYS = 7
 
 # Microsoft Graph / MCP HTTP timeout in seconds.
 JEEVES_CONNECTION_HTTP_TIMEOUT = 60
+# Calendar sync (ADR 0049), schedule ``jeeves:calendar``. One calendar read is a token request
+# plus at most ``m365.EVENT_PAGES_MAX`` pages, each within this HTTP timeout; no new read starts
+# once the budget is spent. Budget plus one read stays below the cluster timeout (contract test).
+JEEVES_CALENDAR_HTTP_TIMEOUT = 10
+JEEVES_CALENDAR_BUDGET_SECONDS = 50
+# Days read from today on (today and tomorrow). Older entries are removed by the sync.
+JEEVES_CALENDAR_DAYS = 2
 
 # Error reporting (ADR 0039). Off without a DSN; the DSN lives only in /etc/jeeves/jeeves.env.
 # Tracing is off by default: spans carry outgoing URLs (mailbox addresses, delta tokens).

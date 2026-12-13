@@ -17,7 +17,7 @@ from jeeves.skills.models import SkillRun
 from jeeves.skills.runner import run_skill
 from jeeves.storage.models import Upload
 
-from . import mail, notices, reconcile, service, todos, vision
+from . import calendar, mail, notices, reconcile, service, todos, vision
 from .models import Task
 
 
@@ -192,6 +192,10 @@ def poll_mailboxes() -> None:
 
 def poll_notices() -> None:
     notices.poll_notices()
+
+
+def sync_calendars() -> None:
+    calendar.sync_calendars()
 
 
 def reconcile_agira_merges() -> None:

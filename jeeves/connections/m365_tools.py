@@ -1,28 +1,39 @@
-"""Microsoft 365 as built-in tools behind the tool gate (ADR 0035, ADR 0043).
+"""Microsoft 365 as built-in tools behind the tool gate (ADR 0035, ADR 0043, ADR 0049).
 
 Jeeves' own writes to Microsoft 365 are offered like MCP tools, so they pass the same gate as
 any other write (ADR 0018): they are in the catalogue, blocked until a person classifies them,
 count against the connection's daily write limit and are never retried. The target of every
 tool is the mail (``mail_urn``); it is preset as target argument, so it can only come from a
 task's own inputs, a rule or a fixed value, never from model output.
+
+``list_calendar_events`` is the one reading tool (ADR 0049): the occurrences of a few days in
+one calendar of the tenant. It is meant to be classified as *read*; the calendars it may read
+are fixed by the connection (``calendar_addresses``), not by the caller.
 """
 
 from __future__ import annotations
 
 import json
+from datetime import date, datetime, time, timedelta
+
+import httpx
+from django.conf import settings
+from django.utils import timezone
 
 from jeeves.core.urn import URN, InvalidURN
 
 from . import m365
 from .catalogue import ToolSpec
 from .mcp_client import ToolResult
-from .models import Connection, MailMessage
+from .models import Connection, Mailbox, MailMessage
 
 TARGET_ARGS = {
     "mark_mail": ["mail_urn"],
     "reply_to_mail": ["mail_urn"],
     "trash_mail": ["mail_urn"],
+    "list_calendar_events": [],
 }
+CALENDAR_DAYS_MAX = 14
 
 LABELS = {
     "proposal": "Vorschlag offen",
@@ -77,7 +88,38 @@ TOOLS = [
         },
         annotations={"readOnlyHint": False, "destructiveHint": True},
     ),
+    ToolSpec(
+        name="list_calendar_events",
+        description=(
+            "List the appointments in one calendar of this tenant for a few days: subject, "
+            "start, end, all-day, location, free/busy, private flag and links. Read only; "
+            "bodies and attendees are not read. Only the connection's own calendars."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "calendar": {"type": "string", "format": "email"},
+                "start": {"type": "string", "format": "date"},
+                "days": {"type": "integer", "minimum": 1, "maximum": CALENDAR_DAYS_MAX},
+            },
+            "required": ["calendar", "start", "days"],
+            "additionalProperties": False,
+        },
+        annotations={"readOnlyHint": True, "destructiveHint": False},
+    ),
 ]
+
+
+def calendar_addresses(connection: Connection) -> list[str]:
+    """The calendars Jeeves may read in this tenant: ``config.calendars`` if set (a list of
+    addresses, an empty list switches calendars off), else the active mailboxes'."""
+    configured = (connection.config or {}).get("calendars")
+    if isinstance(configured, list):
+        return [a.strip().lower() for a in configured if isinstance(a, str) and "@" in a]
+    addresses = Mailbox.objects.filter(connection=connection, enabled=True).values_list(
+        "address", flat=True
+    )
+    return sorted({a.lower() for a in addresses})
 
 
 class M365Tools:
@@ -103,7 +145,58 @@ class M365Tools:
             .first()
         )
 
+    def _calendar(self, arguments: dict) -> ToolResult:
+        calendar = arguments.get("calendar")
+        if not isinstance(calendar, str) or calendar.lower() not in calendar_addresses(
+            self.connection
+        ):
+            return _error("Calendar not readable through this connection.")
+        try:
+            first = date.fromisoformat(str(arguments.get("start")))
+        except ValueError:
+            return _error("Invalid start date.")
+        days = arguments.get("days")
+        if (
+            isinstance(days, bool)
+            or not isinstance(days, int)
+            or not 1 <= days <= CALENDAR_DAYS_MAX
+        ):
+            return _error("Invalid number of days.")
+        zone = timezone.get_current_timezone()
+        start = timezone.make_aware(datetime.combine(first, time.min), zone)
+        end = timezone.make_aware(datetime.combine(first + timedelta(days=days), time.min), zone)
+        # A short HTTP timeout: the calendar sync calls this from a scheduled job (ADR 0049).
+        graph = self.graph or m365.GraphClient(
+            self.connection, http=httpx.Client(timeout=settings.JEEVES_CALENDAR_HTTP_TIMEOUT)
+        )
+        try:
+            events = m365.list_events(self.connection, calendar.lower(), start, end, client=graph)
+        except m365.GraphError as exc:
+            return _error(f"Graph error {exc.status or exc.code}.")
+        return _ok(
+            {
+                "calendar": calendar.lower(),
+                "events": [
+                    {
+                        "id": e.graph_id,
+                        "subject": e.subject,
+                        "start": e.start.isoformat(),
+                        "end": e.end.isoformat(),
+                        "all_day": e.all_day,
+                        "location": e.location,
+                        "show_as": e.show_as,
+                        "private": e.private,
+                        "web_link": e.web_link,
+                        "join_url": e.join_url,
+                    }
+                    for e in events
+                ],
+            }
+        )
+
     def call_tool(self, name: str, arguments: dict) -> ToolResult:
+        if name == "list_calendar_events":
+            return self._calendar(arguments)
         mail = self._mail(arguments.get("mail_urn"))
         if mail is None:
             return _error("Mail not found in this connection.")

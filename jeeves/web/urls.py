@@ -10,6 +10,7 @@ urlpatterns = [
     path("teile/laeuft/", views.live_running, name="live_running"),
     path("teile/braucht-dich/", views.live_needs, name="live_needs"),
     path("teile/kigis/", views.live_kigis, name="live_kigis"),
+    path("teile/agenda/", views.live_agenda, name="live_agenda"),
     path("schnellaktion/", views.quick_action, name="quick_action"),
     path("vorschlaege/<int:pk>/annehmen/", views.suggestion_accept, name="suggestion_accept"),
     path("vorschlaege/<int:pk>/verwerfen/", views.suggestions_dismiss, name="suggestions_dismiss"),

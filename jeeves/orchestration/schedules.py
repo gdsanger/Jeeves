@@ -40,6 +40,13 @@ SYSTEM = {
         "cron": None,
         "args": None,
     },
+    "jeeves:calendar": {
+        "func": "jeeves.orchestration.jobs.sync_calendars",
+        "schedule_type": Schedule.MINUTES,
+        "minutes": 5,
+        "cron": None,
+        "args": None,
+    },
     "jeeves:agira-merges": {
         "func": "jeeves.orchestration.jobs.reconcile_agira_merges",
         "schedule_type": Schedule.MINUTES,

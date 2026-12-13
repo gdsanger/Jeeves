@@ -376,3 +376,44 @@ class BackupRun(models.Model):
     @property
     def urn(self) -> URN:
         return URN("jeeves", "backup", str(self.pk))
+
+
+class CalendarEvent(models.Model):
+    """An appointment as last read from a calendar source (ADR 0049).
+
+    A snapshot for the dashboard, written only by ``jeeves.orchestration.calendar`` from a read
+    tool, never by a model. ``source`` names where it comes from (``m365:<connection slug>``;
+    later e.g. ``ics:<name>`` for free/busy only, where ``title`` stays empty). Bodies and
+    attendees are never stored. Jeeves never writes to a calendar.
+    """
+
+    source = models.CharField(_("Quelle"), max_length=64)
+    calendar = models.CharField(_("Kalender"), max_length=254)
+    external_id = models.CharField(max_length=512)
+    title = models.CharField(_("Titel"), max_length=300, blank=True)
+    starts_at = models.DateTimeField(_("Beginn"), db_index=True)
+    ends_at = models.DateTimeField(_("Ende"))
+    all_day = models.BooleanField(_("Ganztägig"), default=False)
+    location = models.CharField(_("Ort"), max_length=200, blank=True)
+    # Graph's ``showAs``: free, tentative, busy, oof, workingElsewhere, unknown.
+    show_as = models.CharField(_("Anzeigen als"), max_length=20, blank=True)
+    private = models.BooleanField(_("Privat"), default=False)
+    url = models.URLField(_("Link"), max_length=1000, blank=True)
+    join_url = models.URLField(_("Online-Besprechung"), max_length=1000, blank=True)
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    last_seen_at = models.DateTimeField()
+
+    class Meta:
+        verbose_name = _("Termin")
+        verbose_name_plural = _("Termine")
+        ordering = ["starts_at", "pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["source", "calendar", "external_id"], name="calendar_event_once"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.starts_at:%Y-%m-%d %H:%M} {self.title or self.show_as}"
