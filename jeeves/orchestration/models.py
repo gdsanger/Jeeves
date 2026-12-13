@@ -166,3 +166,49 @@ class Suggestion(models.Model):
     @property
     def urn(self) -> URN:
         return URN("jeeves", "suggestion", str(self.pk))
+
+
+class Notice(models.Model):
+    """Something in a business application waits for the person (ADR 0036).
+
+    Filled only by code from a read tool (``jeeves.orchestration.notices``), never by a model.
+    A notice only points somewhere: Jeeves takes no action on it. It is resolved as soon as the
+    source no longer lists it.
+    """
+
+    source = models.CharField(_("Quelle"), max_length=64)
+    key = models.CharField(max_length=200)
+    title = models.CharField(_("Titel"), max_length=300)
+    reason = models.CharField(_("Grund"), max_length=120, blank=True)
+    detail = models.CharField(_("Details"), max_length=300, blank=True)
+    url = models.URLField(_("Link"), max_length=500, blank=True)
+    links = models.JSONField(_("Weitere Links"), default=list, blank=True)
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    first_seen_at = models.DateTimeField(auto_now_add=True)
+    last_seen_at = models.DateTimeField()
+    resolved_at = models.DateTimeField(null=True, blank=True, db_index=True)
+
+    class Meta:
+        verbose_name = _("Hinweis")
+        verbose_name_plural = _("Hinweise")
+        ordering = ["-first_seen_at", "-pk"]
+        constraints = [models.UniqueConstraint(fields=["source", "key"], name="notice_once")]
+
+    def __str__(self) -> str:
+        return f"{self.source}: {self.title}"
+
+    @property
+    def urn(self) -> URN:
+        return URN("jeeves", "notice", str(self.pk))
+
+    @property
+    def is_open(self) -> bool:
+        return self.resolved_at is None
+
+    @property
+    def source_label(self) -> str:
+        from .notices import source_label
+
+        return source_label(self.source)
