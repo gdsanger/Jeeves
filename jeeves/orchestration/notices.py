@@ -14,6 +14,12 @@ issues, the issues closed in the last days and the Agent Queue jobs that are que
 They are board watches too and feed the Agira tile; only ``agira-queue`` (jobs waiting for a
 human) counts towards "Braucht dich".
 
+The ``kigis-drafts`` watch (ADR 0054) reads KiGis' outgoing invoices still in draft, e.g. those
+a contract run created. Unlike the tile's watches it counts towards "Braucht dich": a draft
+waits for the person (check, finalise, send in KiGis), not for a customer. The person may hide
+one ("Ausblenden"); it stays hidden while KiGis lists it as a draft. Jeeves never finalises or
+sends it.
+
 The ``sentry`` watch lists unresolved Sentry issues (``search_issues``). A Sentry notice keeps the
 issue's short id and project in ``Notice.data``; from there the person can ask the skill
 ``sentry-to-agira`` to analyse the error and propose an Agira issue
@@ -324,6 +330,72 @@ def parse_kigis_task(entry: dict, connection: Connection | None = None) -> Notic
     )
 
 
+def _euro(amount: str) -> str:
+    """ "1234.50" -> "1.234,50" for display in a notice's detail line."""
+    whole, _, cents = amount.partition(".")
+    sign = "-" if whole.startswith("-") else ""
+    whole = whole.lstrip("-")
+    groups = []
+    while len(whole) > 3:
+        groups.insert(0, whole[-3:])
+        whole = whole[:-3]
+    groups.insert(0, whole)
+    return f"{sign}{'.'.join(groups)},{cents or '00'}"
+
+
+def parse_kigis_draft(entry: dict, connection: Connection | None = None) -> NoticeData | None:
+    """One outgoing invoice of KiGis' ``belege_suchen`` that is still a draft (ADR 0054).
+
+    A draft has no number yet; the notice names the customer, date and amount instead. An
+    import that waits for its check (``import_status=zu_pruefen``) is a draft too and says so.
+    """
+    beleg_id = entry.get("id")
+    if not isinstance(beleg_id, str) or not KIGIS_UUID_RE.match(beleg_id):
+        return None
+    if entry.get("typ") not in ("rechnung", "korrektur") or entry.get("status") != "entwurf":
+        return None
+    kind = "Korrekturentwurf" if entry.get("typ") == "korrektur" else "Rechnungsentwurf"
+    partner = _name(entry.get("partner"))
+    number = _text(entry.get("nummer"), 40)
+    invoice_date = _iso_date(entry.get("belegdatum"))
+    amount = _amount(entry.get("summe_brutto"))
+    currency = _text(entry.get("waehrung"), 3) or "EUR"
+    contract = entry.get("vertrag") if isinstance(entry.get("vertrag"), dict) else {}
+    contract_number = _text(contract.get("nummer"), 40)
+    to_check = entry.get("import_status") == "zu_pruefen"
+    base = kigis_web_url(connection)
+    detail = " · ".join(
+        p
+        for p in (
+            "vom " + date.fromisoformat(invoice_date).strftime("%d.%m.%Y") if invoice_date else "",
+            f"{_euro(amount)} {'€' if currency == 'EUR' else currency}" if amount else "",
+            f"Vertrag {contract_number}" if contract_number else "",
+            _text(entry.get("betreff"), 200),
+        )
+        if p
+    )
+    return NoticeData(
+        key=beleg_id,
+        title=" · ".join(p for p in (number or kind, partner) if p),
+        reason="Import prüfen" if to_check else "Entwurf",
+        detail=detail[:300],
+        url=f"{base}/admin/verkauf/beleg/{quote(beleg_id)}/change/" if base else "",
+        data={
+            "number": number,
+            "partner": partner,
+            "date": invoice_date,
+            "amount": amount,
+            "currency": currency,
+            "contract": contract_number,
+            "to_check": to_check,
+        },
+    )
+
+
+def kigis_draft_arguments(_connection: Connection) -> dict:
+    return {"typ": "rechnung", "status": "entwurf", "limit": KIGIS_PAGE}
+
+
 def kigis_invoice_arguments(_connection: Connection) -> dict:
     return {"offen": True, "limit": KIGIS_PAGE}
 
@@ -505,6 +577,16 @@ WATCHES: tuple[Watch, ...] = (
         list_key="eintraege",
         cursor_key="naechster_cursor",
         needs_you=False,
+    ),
+    Watch(
+        source="kigis-drafts",
+        label="KiGis Rechnungsentwürfe",
+        connection="kigis",
+        tool="belege_suchen",
+        parse=parse_kigis_draft,
+        arguments=kigis_draft_arguments,
+        list_key="eintraege",
+        cursor_key="naechster_cursor",
     ),
     Watch(
         source="kigis-tasks",

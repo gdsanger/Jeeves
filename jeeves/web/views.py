@@ -567,6 +567,10 @@ def notice_analyse(request, pk: int):
 @require_POST
 def notice_discard(request, pk: int):
     notice = get_object_or_404(Notice, pk=pk, on_behalf_of=request.user)
+    if notice.source == "kigis-drafts":
+        notices.dismiss(notice, by_user=request.user)
+        messages.success(request, _("Ausgeblendet, solange der Beleg in KiGis ein Entwurf bleibt."))
+        return redirect("web:home")
     try:
         sentry.discard_notice(notice, by_user=request.user)
     except orchestration.OfferError as exc:
