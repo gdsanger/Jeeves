@@ -5,6 +5,10 @@ gate, turns each entry into a ``Notice`` with a pure parser and resolves notices
 longer lists. No model call, no write tool, no task: a notice only points to the place where the
 person acts (Agira, GitHub). Confirming or merging is never done by Jeeves.
 
+The ``kigis-invoices`` and ``kigis-tasks`` watches (ADR 0046) read KiGis' open outgoing invoices
+and the person's open KiGis tasks. They are *board* watches (``needs_you=False``): their notices
+feed the KiGis tile on the dashboard and never count towards "Braucht dich".
+
 The ``sentry`` watch lists unresolved Sentry issues (``search_issues``). A Sentry notice keeps the
 issue's short id and project in ``Notice.data``; from there the person can ask the skill
 ``sentry-to-agira`` to analyse the error and propose an Agira issue
@@ -22,7 +26,9 @@ import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from urllib.parse import urlparse
+from datetime import date
+from decimal import Decimal, InvalidOperation
+from urllib.parse import quote, urlparse
 
 from django.db import transaction
 from django.utils import timezone
@@ -60,11 +66,17 @@ class Watch:
     label: str
     connection: str
     tool: str
-    parse: Callable[[dict], NoticeData | None]
+    # Pure parser: one entry of the answer (and the connection, for links built by code).
+    parse: Callable[[dict, Connection], NoticeData | None]
     # Arguments for the read tool, built by code from the connection's configuration.
     arguments: Callable[[Connection], dict] = _no_arguments
     # Key of the list in an answer that wraps it in an object (e.g. Sentry's ``issues``).
     list_key: str = ""
+    # Key of the next-page cursor. While the answer says there is more, notices it did not list
+    # are kept: a partial list is not the truth about what is gone.
+    cursor_key: str = ""
+    # False: a board watch. Its notices feed a dashboard tile, never "Braucht dich".
+    needs_you: bool = True
 
 
 def _link(value) -> str:
@@ -79,7 +91,7 @@ def _text(value, limit: int) -> str:
     return " ".join(str(value).split())[:limit] if value not in (None, "") else ""
 
 
-def parse_agira_queue_case(case: dict) -> NoticeData | None:
+def parse_agira_queue_case(case: dict, _connection: Connection | None = None) -> NoticeData | None:
     """One case of Agira's ``list_agent_queue_attention`` ("Überprüfen", "Merge fehlt")."""
     job_id, state = case.get("job_id"), case.get("state")
     if not isinstance(job_id, int) or not isinstance(state, str) or not state:
@@ -136,7 +148,7 @@ def _count(value) -> int | None:
     return None
 
 
-def parse_sentry_issue(issue: dict) -> NoticeData | None:
+def parse_sentry_issue(issue: dict, _connection: Connection | None = None) -> NoticeData | None:
     """One issue of Sentry's ``search_issues``.
 
     Read defensively: Sentry's MCP server has changed field names between versions, so each
@@ -205,6 +217,121 @@ def sentry_arguments(connection: Connection) -> dict:
     return arguments
 
 
+KIGIS_UUID_RE = re.compile(r"^[0-9a-fA-F-]{32,36}$")
+KIGIS_TASK_NUMBER_RE = re.compile(r"^T-\d{1,8}$")
+KIGIS_PAGE = 100  # One page; a longer list keeps unseen notices (``cursor_key``).
+
+
+def kigis_web_url(connection: Connection | None) -> str:
+    """Base URL of the KiGis web app: ``config.web_url``, else the origin of the MCP URL."""
+    if connection is None:
+        return ""
+    config = connection.config or {}
+    web_url = _link(config.get("web_url"))
+    if web_url:
+        return web_url.rstrip("/")
+    mcp_url = _link(config.get("url"))
+    if mcp_url:
+        parsed = urlparse(mcp_url)
+        return f"{parsed.scheme}://{parsed.netloc}"
+    return ""
+
+
+def _name(value) -> str:
+    return _text(value.get("name"), 100) if isinstance(value, dict) else ""
+
+
+def _iso_date(value) -> str:
+    if not isinstance(value, str):
+        return ""
+    try:
+        return date.fromisoformat(value[:10]).isoformat()
+    except ValueError:
+        return ""
+
+
+def _amount(value) -> str:
+    """A money amount as a plain decimal string ("727.40"), or "" if it is none."""
+    if isinstance(value, bool) or value in (None, ""):
+        return ""
+    try:
+        amount = Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return ""
+    return str(amount.quantize(Decimal("0.01"))) if amount.is_finite() else ""
+
+
+def parse_kigis_invoice(entry: dict, connection: Connection | None = None) -> NoticeData | None:
+    """One open outgoing invoice of KiGis' ``belege_suchen`` (``offen=true``)."""
+    beleg_id, number = entry.get("id"), entry.get("nummer")
+    if not isinstance(beleg_id, str) or not KIGIS_UUID_RE.match(beleg_id):
+        return None
+    if entry.get("typ") not in ("rechnung", "korrektur") or entry.get("offen") is False:
+        return None
+    number = _text(number, 40) or beleg_id[:8]
+    partner = _name(entry.get("partner"))
+    subject = _text(entry.get("betreff"), 200)
+    base = kigis_web_url(connection)
+    url = f"{base}/admin/verkauf/beleg/{quote(beleg_id)}/change/" if base else ""
+    return NoticeData(
+        key=beleg_id,
+        title=f"{number} · {partner}" if partner else number,
+        reason=_text(entry.get("zahlstatus"), 40),
+        detail=" · ".join(p for p in (subject, _name(entry.get("projekt"))) if p)[:300],
+        url=url,
+        data={
+            "number": number,
+            "partner": partner,
+            "open_amount": _amount(entry.get("offener_betrag"))
+            or _amount(entry.get("summe_brutto")),
+            "currency": _text(entry.get("waehrung"), 3) or "EUR",
+            "due": _iso_date(entry.get("faellig_am")),
+            "payment": _text(entry.get("zahlstatus"), 20),
+        },
+    )
+
+
+def parse_kigis_task(entry: dict, connection: Connection | None = None) -> NoticeData | None:
+    """One open task of KiGis' ``aufgaben_suchen`` (a read-only signal, ADR 0046)."""
+    task_id, number = entry.get("id"), entry.get("nummer")
+    if not isinstance(task_id, str) or not KIGIS_UUID_RE.match(task_id):
+        return None
+    if not isinstance(number, str) or not KIGIS_TASK_NUMBER_RE.match(number):
+        return None
+    if entry.get("status") in ("erledigt", "verworfen"):
+        return None
+    base = kigis_web_url(connection)
+    priority = _count(entry.get("prioritaet"))
+    return NoticeData(
+        key=task_id,
+        title=_text(entry.get("titel"), 300) or number,
+        reason=_text(entry.get("status"), 20),
+        detail=" · ".join(
+            p for p in (number, _name(entry.get("projekt")) or _name(entry.get("partner"))) if p
+        )[:300],
+        url=f"{base}/aufgaben/{quote(number)}/" if base else "",
+        data={
+            "number": number,
+            "status": _text(entry.get("status"), 20),
+            "priority": priority,
+            "due": _iso_date(entry.get("faellig_am")),
+        },
+    )
+
+
+def kigis_invoice_arguments(_connection: Connection) -> dict:
+    return {"offen": True, "limit": KIGIS_PAGE}
+
+
+def kigis_task_arguments(connection: Connection) -> dict:
+    """Open tasks assigned to the person; ``config.kigis_tasks_assigned`` may widen it."""
+    assigned = (connection.config or {}).get("kigis_tasks_assigned", "ich")
+    arguments = {"limit": KIGIS_PAGE}
+    if isinstance(assigned, str) and assigned.strip():
+        arguments["zugewiesen"] = assigned.strip()[:60]
+    return arguments
+
+
 WATCHES: tuple[Watch, ...] = (
     Watch(
         source="agira-queue",
@@ -222,7 +349,32 @@ WATCHES: tuple[Watch, ...] = (
         arguments=sentry_arguments,
         list_key="issues",
     ),
+    Watch(
+        source="kigis-invoices",
+        label="KiGis Rechnungen",
+        connection="kigis",
+        tool="belege_suchen",
+        parse=parse_kigis_invoice,
+        arguments=kigis_invoice_arguments,
+        list_key="eintraege",
+        cursor_key="naechster_cursor",
+        needs_you=False,
+    ),
+    Watch(
+        source="kigis-tasks",
+        label="KiGis Aufgaben",
+        connection="kigis",
+        tool="aufgaben_suchen",
+        parse=parse_kigis_task,
+        arguments=kigis_task_arguments,
+        list_key="eintraege",
+        cursor_key="naechster_cursor",
+        needs_you=False,
+    ),
 )
+
+# Sources whose notices feed a dashboard tile instead of "Braucht dich".
+BOARD_SOURCES = frozenset(w.source for w in WATCHES if not w.needs_you)
 
 
 # Notices Jeeves raises about itself (no watch, no tool): source -> label.
@@ -266,6 +418,25 @@ def entries(result: ToolResult, list_key: str = "") -> list:
     return items
 
 
+def has_more(result: ToolResult, cursor_key: str) -> bool:
+    """Whether the answer names a next page under ``cursor_key``."""
+    if not cursor_key:
+        return False
+    objects = []
+    if isinstance(result.structured, dict):
+        objects.append(result.structured)
+        if isinstance(result.structured.get("result"), dict):
+            objects.append(result.structured["result"])
+    for text in result.texts:
+        try:
+            value = json.loads(text)
+        except ValueError:
+            continue
+        if isinstance(value, dict):
+            objects.append(value)
+    return any(obj.get(cursor_key) for obj in objects)
+
+
 def _callable_read_tool(watch: Watch) -> Connection | None:
     connection = Connection.objects.filter(slug=watch.connection, enabled=True).first()
     if connection is None:
@@ -276,8 +447,17 @@ def _callable_read_tool(watch: Watch) -> Connection | None:
     return connection
 
 
-def apply(watch: Watch, found: list[NoticeData], *, on_behalf_of) -> tuple[int, int]:
-    """Store what the source lists now. Returns (newly opened, resolved)."""
+def watch_ready(watch: Watch) -> bool:
+    """Whether a watch would call its tool now (connection active, tool classified as read)."""
+    return _callable_read_tool(watch) is not None
+
+
+def apply(
+    watch: Watch, found: list[NoticeData], *, on_behalf_of, complete: bool = True
+) -> tuple[int, int]:
+    """Store what the source lists now. Returns (newly opened, resolved).
+
+    With ``complete=False`` (the source has more pages) nothing is resolved."""
     now = timezone.now()
     opened = 0
     with transaction.atomic():
@@ -302,11 +482,13 @@ def apply(watch: Watch, found: list[NoticeData], *, on_behalf_of) -> tuple[int, 
                 notice.dismissed_at = None  # back after being resolved: a new situation
             notice.resolved_at = None
             notice.save()
-        resolved = (
-            Notice.objects.filter(source=watch.source, resolved_at__isnull=True)
-            .exclude(key__in=keys)
-            .update(resolved_at=now)
-        )
+        resolved = 0
+        if complete:
+            resolved = (
+                Notice.objects.filter(source=watch.source, resolved_at__isnull=True)
+                .exclude(key__in=keys)
+                .update(resolved_at=now)
+            )
     return opened, resolved
 
 
@@ -324,12 +506,15 @@ def poll_watch(watch: Watch, *, on_behalf_of) -> tuple[int, int] | None:
     if result.is_error:
         return None
     raw = entries(result, watch.list_key)
-    found = [data for data in (watch.parse(e) for e in raw if isinstance(e, dict)) if data]
+    found = [
+        data for data in (watch.parse(e, connection) for e in raw if isinstance(e, dict)) if data
+    ]
     if raw and not found:
         # Nothing readable in a non-empty answer: a changed format, not "all done".
         logger.warning("Notice watch %s: no readable entry in %d", watch.source, len(raw))
         return None
-    opened, resolved = apply(watch, found, on_behalf_of=on_behalf_of)
+    complete = not has_more(result, watch.cursor_key)
+    opened, resolved = apply(watch, found, on_behalf_of=on_behalf_of, complete=complete)
     if opened or resolved:
         audit.record(
             action="orchestration.notices_synced",
@@ -402,9 +587,20 @@ def sentry_handled(user) -> set[str]:
 def open_notices(user):
     """Notices that wait for the person: not resolved by the source, not dismissed, and (for
     Sentry) not already being handled through an analysis and its proposal."""
-    return Notice.objects.filter(
-        on_behalf_of=user, resolved_at__isnull=True, dismissed_at__isnull=True
-    ).exclude(source="sentry", key__in=sentry_handled(user))
+    return (
+        Notice.objects.filter(
+            on_behalf_of=user, resolved_at__isnull=True, dismissed_at__isnull=True
+        )
+        .exclude(source__in=BOARD_SOURCES)
+        .exclude(source="sentry", key__in=sentry_handled(user))
+    )
+
+
+def board_notices(user, source: str):
+    """Open notices of a board watch (e.g. the KiGis tile); never part of "Braucht dich"."""
+    if source not in BOARD_SOURCES:
+        raise ValueError(source)
+    return Notice.objects.filter(on_behalf_of=user, source=source, resolved_at__isnull=True)
 
 
 def dismiss(notice: Notice, *, by_user) -> Notice:

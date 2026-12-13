@@ -161,3 +161,12 @@ input[type=date],input[type=number]{background:var(--ink);color:var(--text);bord
 .tag.reason-corrected,.tag.reason-waiting,.tag.reason-expired{border-color:rgba(224,178,95,.5);color:var(--amber)}
 .tag.reason-unclear,.tag.reason-rejected,.tag.reason-failed{border-color:rgba(224,122,95,.5);color:var(--coral)}
 .auto-cand{margin:10px 0 0;color:var(--green)}
+/* KiGis tile (ADR 0046): open invoices and KiGis tasks, overdue in coral. */
+.kigis.late{border-color:rgba(224,122,95,.35)}
+.kigis .sub{margin:14px 0 4px;font-size:11.5px;text-transform:uppercase;letter-spacing:.12em;color:var(--muted);font-weight:600}
+.kigis-sums{margin:0 0 4px;padding-top:0;border-top:0}
+.kigis-sums .overdue b{color:var(--coral)}
+.kigis-row{position:relative}
+.kigis-row .amt{float:right;font-variant-numeric:tabular-nums;color:var(--text);margin-left:8px}
+.kigis-row.overdue .amt{color:var(--coral)}
+.tag.late{border-color:rgba(224,122,95,.5);color:var(--coral)}

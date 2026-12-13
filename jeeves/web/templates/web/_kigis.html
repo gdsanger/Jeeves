@@ -1,0 +1,30 @@
+{% load i18n %}<div id="kigis" class="card kigis{% if kigis.invoice_overdue %} late{% endif %}" hx-get="{% url 'web:live_kigis' %}" hx-trigger="every 60s" hx-swap="outerHTML">
+  <h2>{% translate "KiGis" %}{% if kigis.invoice_overdue %}<span class="count" title="{% translate 'Überfällige Rechnungen' %}">{{ kigis.invoice_overdue }}</span>{% endif %}</h2>
+  {% if not kigis.configured and not kigis.invoice_count and not kigis.task_count %}
+  <p class="muted small">{% translate "Noch nicht eingerichtet: Verbindung „kigis“ anlegen und die Werkzeuge „belege_suchen“ und „aufgaben_suchen“ als „Lesend“ einstufen." %}</p>
+  {% else %}
+  <div class="costs kigis-sums">
+    <div><b>{{ kigis.invoice_sum|floatformat:"2g" }} €</b><span>{% blocktranslate count n=kigis.invoice_count %}{{ n }} Rechnung wartet auf Zahlung{% plural %}{{ n }} Rechnungen warten auf Zahlung{% endblocktranslate %}</span></div>
+    <div class="{% if kigis.invoice_overdue %}overdue{% endif %}"><b>{{ kigis.invoice_overdue_sum|floatformat:"2g" }} €</b><span>{% blocktranslate count n=kigis.invoice_overdue %}{{ n }} überfällig{% plural %}{{ n }} überfällig{% endblocktranslate %}</span></div>
+  </div>
+  <h3 class="sub">{% translate "Offene Rechnungen" %}</h3>
+  {% for row in kigis.invoices %}{% with n=row.notice %}
+  <div class="item kigis-row{% if row.overdue %} overdue{% endif %}">
+    {% if n.url %}<a class="t" href="{{ n.url }}" target="_blank" rel="noopener noreferrer">{{ n.title }}</a>{% else %}<span class="t">{{ n.title }}</span>{% endif %}
+    <span class="amt">{{ n.data.open_amount|floatformat:"2g" }} {% if n.data.currency == "EUR" %}€{% else %}{{ n.data.currency }}{% endif %}</span>
+    <div class="s">{% if n.detail %}{{ n.detail }} · {% endif %}{% if row.due %}{% translate "fällig" %} {{ row.due|date:"d.m.Y" }}{% else %}{% translate "ohne Fälligkeit" %}{% endif %}</div>
+    {% if row.overdue %}<span class="tag late">{% translate "überfällig" %}</span>{% endif %}{% if n.data.payment == "teilbezahlt" %}<span class="tag">{% translate "teilbezahlt" %}</span>{% endif %}
+  </div>
+  {% endwith %}{% empty %}<p class="muted small">{% translate "Keine Rechnung wartet auf Zahlung." %}</p>{% endfor %}
+  {% if kigis.invoice_count > kigis.invoices|length %}<p class="muted small">{% blocktranslate with n=kigis.invoice_count %}{{ n }} insgesamt, die ältesten Fälligkeiten zuerst.{% endblocktranslate %}</p>{% endif %}
+  <h3 class="sub">{% translate "Anliegen in KiGis" %}{% if kigis.task_count %} <span class="muted">· {{ kigis.task_count }}{% if kigis.task_overdue %}, {% blocktranslate with n=kigis.task_overdue %}{{ n }} überfällig{% endblocktranslate %}{% endif %}</span>{% endif %}</h3>
+  {% for row in kigis.tasks %}{% with n=row.notice %}
+  <div class="item kigis-row{% if row.overdue %} overdue{% endif %}">
+    {% if n.url %}<a class="t" href="{{ n.url }}" target="_blank" rel="noopener noreferrer">{{ n.title }}</a>{% else %}<span class="t">{{ n.title }}</span>{% endif %}
+    <div class="s">{{ n.detail }}{% if row.due %} · {% translate "fällig" %} {{ row.due|date:"d.m.Y" }}{% endif %}</div>
+    {% if row.overdue %}<span class="tag late">{% translate "überfällig" %}</span>{% endif %}{% if n.data.status == "in_arbeit" %}<span class="tag">{% translate "in Arbeit" %}</span>{% elif n.data.status == "wartet" %}<span class="tag">{% translate "wartet" %}</span>{% endif %}
+  </div>
+  {% endwith %}{% empty %}<p class="muted small">{% translate "Nichts offen in KiGis." %}</p>{% endfor %}
+  <p class="muted small">{% translate "Nur gelesen, alle 5 Minuten." %}{% if kigis.as_of %} {% translate "Stand" %} {{ kigis.as_of|date:"d.m. H:i" }}.{% endif %}</p>
+  {% endif %}
+</div>
