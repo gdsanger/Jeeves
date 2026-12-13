@@ -183,3 +183,40 @@ class Mailbox(models.Model):
 
     def __str__(self) -> str:
         return f"{self.address} ({self.folder})"
+
+
+class OAuthGrant(models.Model):
+    """OAuth state of one MCP connection (ADR 0032). Tokens and client secret are encrypted
+    together in one blob and never shown; only status and expiry are visible."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", _("Anmeldung läuft")
+        ACTIVE = "active", _("Verbunden")
+        NEEDS_LOGIN = "needs_login", _("Anmeldung nötig")
+
+    connection = models.OneToOneField(Connection, on_delete=models.CASCADE, related_name="oauth")
+    status = models.CharField(
+        _("Status"), max_length=12, choices=Status.choices, default=Status.PENDING
+    )
+    issuer = models.URLField(_("Aussteller"), blank=True)
+    client_id = models.CharField(max_length=300, blank=True)
+    scope = models.CharField(_("Berechtigungen"), max_length=500, blank=True)
+    secrets_encrypted = models.TextField(blank=True, editable=False)
+    expires_at = models.DateTimeField(_("Token gültig bis"), null=True, blank=True)
+    error_type = models.CharField(_("Fehler"), max_length=100, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = _("OAuth-Anmeldung")
+        verbose_name_plural = _("OAuth-Anmeldungen")
+
+    def __str__(self) -> str:
+        return f"{self.connection} ({self.status})"
+
+    def get_secrets(self) -> dict:
+        if not self.secrets_encrypted:
+            return {}
+        return json.loads(crypto.decrypt(self.secrets_encrypted))
+
+    def set_secrets(self, values: dict) -> None:
+        self.secrets_encrypted = crypto.encrypt(json.dumps(values)) if values else ""

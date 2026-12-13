@@ -341,3 +341,105 @@ class MemoryPageTests(TestCase):
         self.assertEqual(self.client.post(f"/gedaechtnis/{fact.pk}/confirm/").status_code, 404)
         self.assertEqual(self.client.post(f"/gedaechtnis/{fact.pk}/delete/").status_code, 404)
         self.assertEqual(self.client.get(f"/gedaechtnis/{fact.pk}/confirm/").status_code, 405)
+
+
+@override_settings(JEEVES_ENCRYPTION_KEYS=[Fernet.generate_key().decode()])
+class ConnectionsPageTests(TestCase):
+    def setUp(self):
+        from jeeves.connections.models import Connection
+
+        self.user = get_user_model().objects.create_user("christian", password="pw")
+        self.client.force_login(self.user)
+        self.conn = Connection.objects.create(
+            name="KiGis",
+            slug="kigis",
+            kind="mcp",
+            config={"url": "https://k.example/mcp", "auth": "oauth"},
+        )
+
+    def test_page_lists_connections_with_login_state(self):
+        response = self.client.get("/verbindungen/")
+        self.assertContains(response, "KiGis")
+        self.assertContains(response, "Anmeldung nötig")
+
+    def test_login_redirects_and_callback_connects(self):
+        from unittest import mock
+
+        from jeeves.connections import oauth
+
+        pending = oauth.Pending(
+            self.conn.pk, "s1", "v1", "http://testserver/verbindungen/oauth/callback/"
+        )
+        with (
+            override_settings(DEBUG=True),
+            mock.patch(
+                "jeeves.web.views.oauth.start",
+                return_value=("https://k.example/authorize?x=1", pending),
+            ) as start,
+        ):
+            response = self.client.post(f"/verbindungen/{self.conn.pk}/anmelden/")
+        self.assertRedirects(
+            response, "https://k.example/authorize?x=1", fetch_redirect_response=False
+        )
+        self.assertEqual(start.call_args.kwargs["redirect_uri"], pending.redirect_uri)
+        with mock.patch("jeeves.web.views.oauth.finish") as finish:
+            finish.return_value.connection = self.conn
+            response = self.client.get(
+                "/verbindungen/oauth/callback/", {"state": "s1", "code": "c"}
+            )
+        self.assertRedirects(response, "/verbindungen/")
+        self.assertEqual(finish.call_args.args[0]["state"], "s1")
+        self.assertNotIn("jeeves_oauth_pending", self.client.session)
+
+    def test_login_without_https_is_refused_in_production(self):
+        response = self.client.post(f"/verbindungen/{self.conn.pk}/anmelden/", follow=True)
+        self.assertContains(response, "not_https")
+
+    def test_callback_without_pending_login_fails_safely(self):
+        response = self.client.get(
+            "/verbindungen/oauth/callback/", {"state": "x", "code": "c"}, follow=True
+        )
+        self.assertContains(response, "state_mismatch")
+
+
+class DraftReviewTests(TestCase):
+    def setUp(self):
+        from jeeves.skills.tests import write_skill
+
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        (root / "repo").mkdir()
+        write_skill(root / "repo")
+        self.dirs = override_settings(
+            JEEVES_SKILLS_DIR=str(root / "repo"), JEEVES_LOCAL_SKILLS_DIR=str(root / "local")
+        )
+        self.dirs.enable()
+        self.root = root
+        self.user = get_user_model().objects.create_user("christian", password="pw")
+        self.client.force_login(self.user)
+
+    def tearDown(self):
+        self.dirs.disable()
+        self.tmp.cleanup()
+
+    def draft(self):
+        from jeeves.skills import drafts
+
+        md = (self.root / "repo/triage/SKILL.md").read_text().replace("name: triage", "name: notiz")
+        yml = (self.root / "repo/triage/jeeves.yaml").read_text()
+        return drafts.save("notiz", md, yml, on_behalf_of=self.user)
+
+    def test_studio_shows_draft_and_accept_activates_it(self):
+        draft = self.draft()
+        self.assertContains(self.client.get("/studio/"), "Skill-Entwürfe")
+        self.client.post(f"/studio/entwuerfe/{draft.pk}/accept/")
+        self.assertTrue((self.root / "local/notiz/SKILL.md").is_file())
+
+    def test_foreign_draft_and_unknown_decision_are_404(self):
+        draft = self.draft()
+        self.assertEqual(
+            self.client.post(f"/studio/entwuerfe/{draft.pk}/publish/").status_code, 404
+        )
+        other = get_user_model().objects.create_user("fremd")
+        self.client.force_login(other)
+        self.assertEqual(self.client.post(f"/studio/entwuerfe/{draft.pk}/accept/").status_code, 404)

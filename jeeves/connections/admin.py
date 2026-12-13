@@ -5,7 +5,7 @@ from django.contrib import admin
 from django.utils.translation import gettext_lazy as _
 
 from .catalogue import classify_tool
-from .models import Connection, Mailbox, Tool, ToolInvocation
+from .models import Connection, Mailbox, OAuthGrant, Tool, ToolInvocation
 
 
 class ConnectionForm(forms.ModelForm):
@@ -92,3 +92,18 @@ class ToolInvocationAdmin(admin.ModelAdmin):
 @admin.register(Mailbox)
 class MailboxAdmin(admin.ModelAdmin):
     list_display = ["address", "folder", "connection", "enabled", "baseline_at", "last_sync_at"]
+
+
+@admin.register(OAuthGrant)
+class OAuthGrantAdmin(admin.ModelAdmin):
+    """Read-only: tokens are never shown. Log in again from the app's connection page."""
+
+    list_display = ["connection", "status", "expires_at", "error_type"]
+    fields = ["connection", "status", "issuer", "client_id", "scope", "expires_at", "error_type"]
+    readonly_fields = fields
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False

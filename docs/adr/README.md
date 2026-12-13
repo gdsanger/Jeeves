@@ -35,3 +35,5 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0029](0029-outline-as-first-context-source.md) | Outline as the first context source | Accepted |
 | [0030](0030-memory-confirmed-facts-and-experience.md) | Memory: confirmed facts and experience from the audit log | Accepted |
 | [0031](0031-docker-on-the-linux-box-deployed-after-merge.md) | Docker on the Linux box, deployed after every merge to main | Accepted |
+| [0032](0032-oauth-client-for-mcp-connections.md) | OAuth client for MCP connections | Accepted |
+| [0033](0033-jeeves-mcp-server-with-oauth-and-skill-drafts.md) | Jeeves MCP server with OAuth and skill drafts | Accepted |

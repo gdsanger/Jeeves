@@ -28,6 +28,9 @@ Contract tests that guard these rules are named after the rule
     is refused; the monthly budget is checked before every call (ADR 0016).
   - External services only through a `Connection` in `jeeves.connections`;
     secrets encrypted (`jeeves.core.crypto`), never shown again (ADR 0017).
+  - MCP connections with `auth: oauth` get tokens only through `jeeves.connections.oauth`
+    (discovery, DCR, PKCE S256, resource indicator, https only). A login starts only in the app;
+    a failed refresh means `needs_login`, never a retry loop (ADR 0032).
   - Tool calls only through `jeeves.connections.tools.call_tool`. New or changed
     tools (fingerprint over name, description, schema) are blocked until a person
     classifies them; write calls count against a daily limit and are never retried
@@ -53,6 +56,11 @@ Contract tests that guard these rules are named after the rule
   - Work starts only through `jeeves.orchestration.service` (submit, accept_event, schedules).
     Every skill or agent run carries the URN of its task (ADR 0026).
 - `api`, `mcp_server` and `web` contain no business logic; they call services.
+- The Jeeves MCP server (`/mcp`) needs an OAuth token of Jeeves' own authorization server; the
+  token's user is the principal. It offers no tool to approve, accept skill drafts, change
+  rules, classify tools or switch the emergency stop (ADR 0033).
+- Skills written through MCP are drafts until a person accepts them in the app; they land in
+  `JEEVES_LOCAL_SKILLS_DIR`. Repository skills win, cannot be drafted and change through git.
 
 ## Agents judge, code applies
 

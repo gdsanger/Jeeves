@@ -20,6 +20,7 @@
     <a href="{% url 'web:control_room' %}" class="{% if nav == 'control' %}on{% endif %}">{% translate "Leitstand" %}</a>
     <a href="{% url 'web:context' %}" class="{% if nav == 'context' %}on{% endif %}">{% translate "Kontext" %}</a>
     <a href="{% url 'web:memory' %}" class="{% if nav == 'memory' %}on{% endif %}">{% translate "Gedächtnis" %}</a>
+    <a href="{% url 'web:connections' %}" class="{% if nav == 'connections' %}on{% endif %}">{% translate "Verbindungen" %}</a>
     <a href="{% url 'web:studio' %}" class="{% if nav == 'studio' %}on{% endif %}">{% translate "Studio" %}</a>
   </nav>
   <span class="spacer"></span>

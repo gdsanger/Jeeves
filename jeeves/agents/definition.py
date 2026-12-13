@@ -17,7 +17,13 @@ from django.conf import settings
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
 
-from jeeves.skills.definition import EFFORTS, NAME_RE, _split_frontmatter, lint_offer, skills_dir
+from jeeves.skills.definition import (
+    EFFORTS,
+    NAME_RE,
+    _split_frontmatter,
+    lint_offer,
+    skill_folder,
+)
 from jeeves.skills.definition import lint as lint_skill
 
 RUNTIMES = ("jeeves",)
@@ -98,9 +104,9 @@ def _lint_meta(meta: dict, problems: list[str]) -> None:
             for name in skills:
                 if not isinstance(name, str) or not NAME_RE.match(name):
                     problems.append(f"skills: {name!r} is not a skill name.")
-                elif not (skills_dir() / name).is_dir():
+                elif skill_folder(name) is None:
                     problems.append(f"skills: {name!r} does not exist.")
-                elif lint_skill(skills_dir() / name):
+                elif lint_skill(skill_folder(name)):
                     problems.append(f"skills: {name!r} does not pass the skill linter.")
             if len(set(map(str, skills))) != len(skills):
                 problems.append("skills must not repeat.")
