@@ -1,0 +1,23 @@
+category: A
+model: {provider: anthropic, model: claude-sonnet-5-5, effort: low}
+max_tokens: 8192
+cost_limit_eur: 0.10
+vision: true
+input_schema:
+  type: object
+  properties:
+    upload_urn: {type: string, pattern: "^jeeves:upload:[0-9]+$"}
+    filename: {type: string}
+    content_type: {type: string}
+  required: [upload_urn]
+  additionalProperties: false
+result_schema:
+  type: object
+  properties:
+    description: {type: string}
+    text: {type: string}
+    document_type:
+      type: string
+      enum: [beleg, rechnung, brief, formular, screenshot, foto, notiz, sonstiges]
+  required: [description, text, document_type]
+  additionalProperties: false

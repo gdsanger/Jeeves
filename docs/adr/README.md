@@ -50,3 +50,5 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0044](0044-database-backup-by-the-worker-to-s3.md) | Database backup by the worker, age-encrypted, to S3 | Accepted |
 | [0045](0045-degree-of-autonomy-on-the-dashboard.md) | Degree of autonomy on the dashboard | Accepted |
 | [0046](0046-kigis-tile-open-invoices-and-tasks.md) | KiGis tile with open invoices and KiGis tasks | Accepted |
+| [0047](0047-reading-images-and-scans-with-vision.md) | Reading images and scans with vision | Accepted |
+| [0048](0048-receipts-become-expense-claims-in-moneyplan.md) | Receipts become expense claims in MoneyPlan | Accepted |

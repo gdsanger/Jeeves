@@ -5,7 +5,8 @@ Read-only, counted by code from tasks, proposals and the audit log; no model, no
 The unit is a **case**:
 
 - every finished task (done or failed) of the person, by ``finished_at``; helper runs that only
-  order a list of suggestions (``Followup.RANK_SUGGESTIONS``) are not counted;
+  order a list of suggestions (``Followup.RANK_SUGGESTIONS``) or read an image for the index
+  (``Followup.READ_UPLOAD``, ADR 0047) are not counted;
 - every proposal that belongs to no skill or agent run (reconcilers), by ``created_at``.
 
 A case **needed you** if any of its proposals waited for a person or a person decided it
@@ -98,7 +99,7 @@ def cases(user, since) -> list[Case]:
             on_behalf_of=user,
             status__in=(Task.Status.DONE, Task.Status.FAILED),
             finished_at__gte=since,
-        ).exclude(followup=Task.Followup.RANK_SUGGESTIONS)
+        ).exclude(followup__in=(Task.Followup.RANK_SUGGESTIONS, Task.Followup.READ_UPLOAD))
     )
     task_urns = [str(t.urn) for t in tasks]
     run_to_task: dict[str, str] = {}

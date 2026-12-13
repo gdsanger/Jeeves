@@ -217,6 +217,13 @@ JEEVES_EMBEDDINGS_HTTP_TIMEOUT = 45
 # Most characters of a source's text handed to a skill (ADR 0028).
 JEEVES_CONTEXT_TEXT_MAX_CHARS = 60_000
 JEEVES_OUTLINE_FULL_SYNC_HOURS = 24
+# Images and scans without a text layer are read by this skill through the AI gateway
+# (ADR 0047). Empty switches vision off; model and effort are chosen in the skill.
+JEEVES_VISION_SKILL = env("JEEVES_VISION_SKILL", default="read-image")
+# Long edge in pixels an image is scaled down to before it goes to a model.
+JEEVES_VISION_MAX_EDGE = 1568
+# Scanned PDFs with more pages are not sent (cost; a few thousand tokens per page).
+JEEVES_VISION_MAX_PDF_PAGES = env.int("JEEVES_VISION_MAX_PDF_PAGES", default=20)
 # Scheduled jobs run with the short cluster timeout; reindexing stops well before it.
 JEEVES_REINDEX_BUDGET_SECONDS = 60
 JEEVES_EXPERIENCE_WINDOW_DAYS = 90

@@ -34,6 +34,7 @@ YAML_KEYS = {
     "suggest_for",
     "quick_action",
     "context_sources",
+    "vision",
 }
 # Prompt sections code gathers before the model call (``jeeves.skills.sources``).
 CONTEXT_SOURCES = ("sentry_issue", "search", "agira_open_items", "agira_projects")
@@ -90,6 +91,8 @@ class Skill:
     suggest_for: tuple[str, ...] = field(default_factory=tuple)
     quick_action: bool = False
     context_sources: tuple[str, ...] = field(default_factory=tuple)
+    # Always attach the uploaded image or PDF, not only when it has no text yet (ADR 0047).
+    vision: bool = False
     version: str = ""  # hash over both files
 
 
@@ -281,6 +284,8 @@ def lint(folder: Path) -> list[str]:
         or len(set(sources)) != len(sources)
     ):
         problems.append(f"context_sources must be a list of distinct {CONTEXT_SOURCES}.")
+    if not isinstance(meta.get("vision", False), bool):
+        problems.append("vision must be true or false.")
     return problems
 
 
@@ -335,6 +340,7 @@ def load(name: str) -> Skill:
         suggest_for=tuple(meta.get("suggest_for", [])),
         quick_action=meta.get("quick_action", False),
         context_sources=tuple(meta.get("context_sources", [])),
+        vision=meta.get("vision", False),
         version=_version(folder),
     )
 

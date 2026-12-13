@@ -23,7 +23,7 @@
 <section class="card">
   <h2>{% translate "Quellen" %}<span class="count">{{ sources|length }}</span></h2>
   <table><tr><th>{% translate "Titel" %}</th><th>{% translate "Art" %}</th><th>{% translate "Status" %}</th><th>{% translate "Indiziert" %}</th></tr>
-  {% for s in sources %}<tr><td>{{ s.title|default:s.urn }}</td><td>{{ s.kind }}</td><td class="{% if s.status == 'indexed' %}status-ok{% elif s.status == 'failed' %}status-error{% else %}status-pending{% endif %}">{{ s.get_status_display }}{% if s.error_type %} · <span class="small">{{ s.error_type }}</span>{% endif %}</td><td class="small">{{ s.indexed_at|date:"d.m. H:i" }}</td></tr>
+  {% for s in sources %}<tr><td>{{ s.title|default:s.urn }}</td><td>{{ s.kind }}</td><td class="{% if s.status == 'indexed' %}status-ok{% elif s.status == 'failed' %}status-error{% else %}status-pending{% endif %}">{{ s.get_status_display }}{% if s.metadata.read_by == 'vision' %} · <span class="small">{% translate "per Bilderkennung" %}</span>{% endif %}{% if s.error_type %} · <span class="small">{{ s.error_type }}</span>{% endif %}</td><td class="small">{{ s.indexed_at|date:"d.m. H:i" }}</td></tr>
   {% empty %}<tr><td colspan="4" class="muted">{% translate "Noch nichts indiziert." %}</td></tr>{% endfor %}</table>
 </section>
 {% endblock %}

@@ -59,6 +59,7 @@ class Task(models.Model):
         NONE = "", _("–")
         RANK_SUGGESTIONS = "rank_suggestions", _("Vorschläge sortieren")
         QUALIFY_TODO = "qualify_todo", _("Aufgabe qualifizieren")
+        READ_UPLOAD = "read_upload", _("Bild erkennen")
 
     OPEN = (Status.QUEUED, Status.RUNNING, Status.HELD)
 
