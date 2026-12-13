@@ -159,6 +159,37 @@ class BoardTests(TestCase):
         self.assertEqual(client.calls, [])
         self.assertFalse(dashboard.agira(self.user)["configured"])
 
+    def test_ready_queue_watch_does_not_count_as_set_up(self):
+        # Regression: only list_agent_queue_attention was classified, the tile claimed to be
+        # set up and said "Kein offenes Issue" instead of naming the missing tools.
+        sync_tools(
+            self.conn,
+            [
+                ToolSpec("list_items_overview"),
+                ToolSpec("list_agent_queue_active"),
+                ToolSpec("list_agent_queue_attention"),
+            ],
+            on_behalf_of=self.user,
+        )
+        classify_tool(
+            Tool.objects.get(connection=self.conn, name="list_agent_queue_attention"),
+            "read",
+            by_user=self.user,
+        )
+        tile = dashboard.agira(self.user)
+        self.assertFalse(tile["configured"])
+        self.assertEqual(tile["missing_tools"], ["list_agent_queue_active", "list_items_overview"])
+        self.classify()
+        tile = dashboard.agira(self.user)
+        self.assertTrue(tile["configured"])
+        self.assertEqual(tile["missing_tools"], [])
+
+    def test_inbox_items_are_listed_after_the_moving_ones(self):
+        self.classify()
+        self.poll(ITEMS, page([item(1496, "Inbox", "ValueError in Findus"), item(5, "Working")]))
+        tile = dashboard.agira(self.user)
+        self.assertEqual([r["notice"].key for r in tile["items"]], ["5", "1496"])
+
     def test_board_notices_never_count_as_needs_you(self):
         self.classify()
         self.poll(ITEMS, page([item(status="Review")]))

@@ -28,17 +28,20 @@ name and link, and there was nothing for running jobs or recently closed issues.
   dich") and does not list them a second time.
 - The tile (`dashboard.agira`, `web:live_agira`, refresh every 60 s) shows, in this order:
   counts (running, queued, need you), the jobs (running first, then by age), the open issues
-  that are moving (Working, Clarification, Integrated, Ready for Release; newest change first)
+  that are moving or new (Working, Clarification, Integrated, Ready for Release, Inbox; newest
+  change first)
   with a count per status for all open ones, and a compact list of the five most recently
   closed. It sits in the right column between "Systeme" and the KiGis tile.
 
 Not chosen: `list_open_items` from Jeeves, because its payload grows with every description and is
-read every five minutes; listing Backlog and Inbox items, because they are the pile, not what is
-going on (they are counted); jobs waiting for a human in the tile, because they would appear twice.
+read every five minutes; listing Implemented and Backlog items, because they are the pile, not what
+is going on (they are counted); jobs waiting for a human in the tile, because they would appear twice.
 
 ## Consequences
 
 - Needs Agira PR #815 deployed (Agira MCP server restarted).
 - Setup: on connection `agira`, "Werkzeuge abgleichen", classify `list_items_overview` and
   `list_agent_queue_active` as read.
+- The tile counts as set up only when its own three watches are ready; a ready `agira-queue`
+  watch says nothing about them. Until then it names the tools still to classify.
 - Writes to Agira are not part of this.

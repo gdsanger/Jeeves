@@ -1,7 +1,9 @@
 {% load i18n %}<div id="agira" class="card agira" hx-get="{% url 'web:live_agira' %}" hx-trigger="every 60s" hx-swap="outerHTML">
   <h2>{% translate "Agira" %}{% if agira.running_count %}<span class="count live" title="{% translate 'Jobs, die gerade laufen' %}">{{ agira.running_count }}</span>{% endif %}</h2>
+  {% if agira.missing_tools %}
+  <p class="muted small setup">{% translate "Noch nicht eingerichtet: in der Verbindung „agira“ die Werkzeuge abgleichen und als „Lesend“ einstufen:" %} {% for tool in agira.missing_tools %}<code>{{ tool }}</code>{% if not forloop.last %}, {% endif %}{% endfor %}.</p>
+  {% endif %}
   {% if not agira.configured and not agira.jobs and not agira.item_count and not agira.closed_count %}
-  <p class="muted small">{% translate "Noch nicht eingerichtet: in der Verbindung „agira“ die Werkzeuge abgleichen und „list_agent_queue_active“ und „list_items_overview“ als „Lesend“ einstufen." %}</p>
   {% else %}
   <div class="costs kigis-sums">
     <div><b>{{ agira.running_count }}</b><span>{% translate "Jobs laufen" %}</span></div>
@@ -24,7 +26,7 @@
     <div class="s">{{ n.detail }}{% if row.updated_at %} · {% translate "geändert" %} {{ row.updated_at|date:"d.m. H:i" }}{% endif %}</div>
     <span class="tag{% if row.status == 'Review' %} late{% endif %}">{{ row.status_label }}</span>
   </div>
-  {% endwith %}{% empty %}{% if agira.item_count %}<p class="muted small">{% translate "Gerade ist kein Issue in Arbeit oder in Klärung." %}</p>{% else %}<p class="muted small">{% translate "Kein offenes Issue." %}</p>{% endif %}{% endfor %}
+  {% endwith %}{% empty %}{% if agira.item_count %}<p class="muted small">{% translate "Gerade ist kein Issue neu, in Arbeit oder in Klärung." %}</p>{% else %}<p class="muted small">{% translate "Kein offenes Issue." %}</p>{% endif %}{% endfor %}
   {% if agira.active_count > agira.items|length %}<p class="muted small">{% blocktranslate with n=agira.active_count %}{{ n }} in Bewegung, die zuletzt geänderten zuerst.{% endblocktranslate %}</p>{% endif %}
   {% if agira.closed_count %}
   <h3 class="sub">{% translate "Geschlossen, letzte 7 Tage" %} <span class="muted">· {{ agira.closed_count }}</span></h3>
