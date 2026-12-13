@@ -164,3 +164,26 @@ class AutonomyTests(TestCase):
         response = self.client.get(reverse("web:control_room"))
         self.assertContains(response, "Autonomiegrad je Skill")
         self.assertContains(response, "<strong>reply</strong>", html=False)
+
+    def test_today_starts_at_local_midnight_not_utc(self):
+        # 00:01 in Berlin is 23:01 UTC of the day before: a case at 23:30 Berlin is yesterday.
+        self.now = timezone.make_aware(
+            timezone.datetime(2026, 12, 14, 0, 1), timezone.get_current_timezone()
+        )
+        self.task()  # one minute before now: 00:00, today
+        yesterday = self.task()
+        yesterday.finished_at = self.now - timedelta(minutes=31)
+        yesterday.save(update_fields=["finished_at"])
+        overview = autonomy.overview(self.user, now=self.now)
+        self.assertEqual(overview["today"]["total"], 1)
+        self.assertEqual(overview["week"]["total"], 2)
+
+    def test_the_dashboard_tile_refreshes_itself(self):
+        # The core tile polls; the degree must too, or "heute" outlives midnight on an open page.
+        self.task()
+        self.client.force_login(self.user)
+        home = self.client.get(reverse("web:home"))
+        self.assertContains(home, reverse("web:live_autonomy"))
+        tile = self.client.get(reverse("web:live_autonomy"))
+        self.assertContains(tile, 'id="autonomy"')
+        self.assertContains(tile, "heute · 1 Fall")

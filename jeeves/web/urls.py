@@ -7,6 +7,7 @@ app_name = "web"
 urlpatterns = [
     path("", views.home, name="home"),
     path("teile/kern/", views.live_core, name="live_core"),
+    path("teile/autonomie/", views.live_autonomy, name="live_autonomy"),
     path("teile/laeuft/", views.live_running, name="live_running"),
     path("teile/braucht-dich/", views.live_needs, name="live_needs"),
     path("teile/kigis/", views.live_kigis, name="live_kigis"),
