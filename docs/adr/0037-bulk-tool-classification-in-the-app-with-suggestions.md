@@ -1,4 +1,4 @@
-# ADR 0036: Bulk tool classification in the app, with suggestions
+# ADR 0037: Bulk tool classification in the app, with suggestions
 
 - Status: Accepted
 - Date: 2026-12-13

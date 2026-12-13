@@ -68,7 +68,7 @@ class ToolAdmin(admin.ModelAdmin):
         return False
 
     def _classify(self, request, queryset, classification):
-        """Fallback bulk action; the app page is the normal way (ADR 0036)."""
+        """Fallback bulk action; the app page is the normal way (ADR 0037)."""
         seen = {tool.pk: tool.schema_hash for tool in queryset}
         report = classify_tools(seen, classification, by_user=request.user)
         self.message_user(

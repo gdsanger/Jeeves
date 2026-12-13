@@ -1,4 +1,4 @@
-"""Tool catalogue: sync offered tools, classify them (ADR 0018, ADR 0036).
+"""Tool catalogue: sync offered tools, classify them (ADR 0018, ADR 0037).
 
 A tool that is new or whose name, description or schema changed is ``unclassified`` and cannot
 be called. Only a person classifies, in the app.
