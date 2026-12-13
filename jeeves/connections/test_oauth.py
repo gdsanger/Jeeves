@@ -25,6 +25,7 @@ class FakeServer:
         self.requests = []
         self.token_status = 200
         self.registrations = 0
+        self.register_refusal = None
         self.as_meta = {
             "issuer": "https://kigis.example",
             "authorization_endpoint": "https://kigis.example/oauth/authorize/",
@@ -49,6 +50,8 @@ class FakeServer:
         if path == "/.well-known/oauth-authorization-server":
             return httpx.Response(200, json=self.as_meta)
         if path == "/oauth/register/":
+            if self.register_refusal:
+                return httpx.Response(400, json=self.register_refusal)
             self.registrations += 1
             return httpx.Response(201, json={"client_id": f"client-{self.registrations}"})
         if path == "/oauth/token/":
@@ -131,6 +134,51 @@ class OAuthFlowTests(TestCase):
         self.assertNotIn("at-1", grant.secrets_encrypted)
         self.assertTrue(AuditEntry.objects.filter(action="connections.oauth_connected").exists())
         self.assertNotIn("at-1", json.dumps(list(AuditEntry.objects.values("details"))))
+
+    def test_refused_registration_carries_the_servers_explanation(self):
+        self.server.register_refusal = {
+            "error": "invalid_redirect_uri",
+            "error_description": "redirect_uris contains a URI\nthat is not allowed. " + "x" * 400,
+        }
+        with self.assertRaises(oauth.OAuthError) as ctx:
+            self.login()
+        self.assertEqual(ctx.exception.reason, "registration_400")
+        detail = ctx.exception.detail
+        self.assertTrue(
+            detail.startswith("invalid_redirect_uri: redirect_uris contains a URI that")
+        )
+        self.assertNotIn("\n", detail)
+        self.assertEqual(len(detail), oauth.DETAIL_MAX_LENGTH)
+
+    def test_refusal_without_json_has_no_explanation(self):
+        def handler(request):
+            if request.url.path == "/oauth/register/":
+                return httpx.Response(400, text="<html>Bad Request</html>")
+            return self.server.handler(request)
+
+        with self.assertRaises(oauth.OAuthError) as ctx:
+            oauth.start(
+                self.conn,
+                redirect_uri=REDIRECT,
+                by_user=self.user,
+                http=httpx.Client(transport=httpx.MockTransport(handler)),
+            )
+        self.assertEqual((ctx.exception.reason, ctx.exception.detail), ("registration_400", ""))
+
+    def test_refused_token_request_carries_the_explanation_but_audits_only_the_code(self):
+        _, pending = self.login()
+        self.server.token_status = 400
+        with self.assertRaises(oauth.OAuthError) as ctx:
+            oauth.finish(
+                pending.as_dict(),
+                state=pending.state,
+                code="c",
+                by_user=self.user,
+                http=self.server.client(),
+            )
+        self.assertEqual(ctx.exception.detail, "invalid_grant")
+        entry = AuditEntry.objects.get(action="connections.oauth_connected")
+        self.assertEqual(entry.details, {"error_type": "token_400"})
 
     def test_wrong_state_is_refused(self):
         _, pending = self.login()

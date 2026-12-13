@@ -35,10 +35,40 @@ from .models import Connection, OAuthGrant
 REFRESH_MARGIN = timedelta(seconds=120)
 
 
+DETAIL_MAX_LENGTH = 300
+
+
 class OAuthError(Exception):
-    def __init__(self, message: str, *, reason: str):
+    """`reason` is a short code (stored, audited); `detail` is the server's own explanation.
+
+    `detail` is shown to the person who started the login, escaped like any text, and is
+    never written to the audit log or a grant: it is text from a remote server.
+    """
+
+    def __init__(self, message: str, *, reason: str, detail: str = ""):
         super().__init__(message)
         self.reason = reason
+        self.detail = detail
+
+
+def describe_error(error, description) -> str:
+    """An OAuth error code plus its description as one short, single-line text."""
+    parts = [p for p in (error, description) if isinstance(p, str) and p.strip()]
+    text = " ".join(": ".join(parts).split())
+    if len(text) > DETAIL_MAX_LENGTH:
+        text = text[: DETAIL_MAX_LENGTH - 1] + "…"
+    return text
+
+
+def _server_detail(response: httpx.Response) -> str:
+    """The `error` / `error_description` of an OAuth error response (RFC 6749, RFC 7591)."""
+    try:
+        body = response.json()
+    except ValueError:
+        return ""
+    if not isinstance(body, dict):
+        return ""
+    return describe_error(body.get("error"), body.get("error_description"))
 
 
 @dataclass(frozen=True)
@@ -141,7 +171,11 @@ def _register(meta: dict, redirect_uri: str, http: httpx.Client) -> dict:
     except httpx.HTTPError as exc:
         raise OAuthError("Registration failed.", reason="unreachable") from exc
     if response.status_code not in (200, 201):
-        raise OAuthError("Registration refused.", reason=f"registration_{response.status_code}")
+        raise OAuthError(
+            "Registration refused.",
+            reason=f"registration_{response.status_code}",
+            detail=_server_detail(response),
+        )
     body = response.json()
     if not body.get("client_id"):
         raise OAuthError("Registration returned no client id.", reason="registration_invalid")
@@ -225,7 +259,11 @@ def _token_request(grant: OAuthGrant, data: dict, http: httpx.Client) -> dict:
     except httpx.HTTPError as exc:
         raise OAuthError("Token endpoint not reachable.", reason="unreachable") from exc
     if response.status_code != 200:
-        raise OAuthError("Token request refused.", reason=f"token_{response.status_code}")
+        raise OAuthError(
+            "Token request refused.",
+            reason=f"token_{response.status_code}",
+            detail=_server_detail(response),
+        )
     body = response.json()
     if not body.get("access_token"):
         raise OAuthError("No access token in response.", reason="token_invalid")
