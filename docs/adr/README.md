@@ -43,3 +43,4 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0037](0037-bulk-tool-classification-in-the-app-with-suggestions.md) | Bulk tool classification in the app, with suggestions | Accepted |
 | [0038](0038-reconcilers-record-agira-merges.md) | Reconcilers: Jeeves records merges in Agira's Agent Queue | Accepted |
 | [0039](0039-error-reporting-with-sentry.md) | Error reporting with Sentry | Accepted |
+| [0040](0040-sentry-errors-to-agira-issues.md) | Sentry errors become Agira issues through an analysis skill | Accepted |

@@ -183,6 +183,9 @@ class Notice(models.Model):
     detail = models.CharField(_("Details"), max_length=300, blank=True)
     url = models.URLField(_("Link"), max_length=500, blank=True)
     links = models.JSONField(_("Weitere Links"), default=list, blank=True)
+    # Code-built identifiers of the source object (e.g. a Sentry issue's short id and project),
+    # read by follow-ups such as ``jeeves.orchestration.sentry``. Never model output.
+    data = models.JSONField(_("Daten"), default=dict, blank=True)
     on_behalf_of = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
     )
@@ -212,3 +215,10 @@ class Notice(models.Model):
         from .notices import source_label
 
         return source_label(self.source)
+
+    @property
+    def analysis(self):
+        """For a Sentry notice: the task that analyses its error (ADR 0040), else ``None``."""
+        from .sentry import analysis_of
+
+        return analysis_of(self)

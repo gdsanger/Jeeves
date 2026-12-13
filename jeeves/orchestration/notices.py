@@ -5,6 +5,11 @@ gate, turns each entry into a ``Notice`` with a pure parser and resolves notices
 longer lists. No model call, no write tool, no task: a notice only points to the place where the
 person acts (Agira, GitHub). Confirming or merging is never done by Jeeves.
 
+The ``sentry`` watch lists unresolved Sentry issues (``search_issues``). A Sentry notice keeps the
+issue's short id and project in ``Notice.data``; from there the person can ask the skill
+``sentry-to-agira`` to analyse the error and propose an Agira issue
+(``jeeves.orchestration.sentry``). The watch itself never starts a model call.
+
 A watch is skipped silently while its connection is missing or disabled or its tool is not
 classified as read, so an unconfigured watch costs nothing and leaves no audit noise. A failed
 call keeps the existing notices: only a successful answer may resolve one.
@@ -14,6 +19,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
@@ -40,6 +46,11 @@ class NoticeData:
     detail: str = ""
     url: str = ""
     links: list[dict] = field(default_factory=list)
+    data: dict = field(default_factory=dict)
+
+
+def _no_arguments(_connection: Connection) -> dict:
+    return {}
 
 
 @dataclass(frozen=True)
@@ -49,6 +60,10 @@ class Watch:
     connection: str
     tool: str
     parse: Callable[[dict], NoticeData | None]
+    # Arguments for the read tool, built by code from the connection's configuration.
+    arguments: Callable[[Connection], dict] = _no_arguments
+    # Key of the list in an answer that wraps it in an object (e.g. Sentry's ``issues``).
+    list_key: str = ""
 
 
 def _link(value) -> str:
@@ -98,6 +113,97 @@ def parse_agira_queue_case(case: dict) -> NoticeData | None:
     )
 
 
+SENTRY_SHORT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$")
+SENTRY_DEFAULTS = {"query": "is:unresolved", "period": "14d", "limit": 25, "sort": "date"}
+
+
+def _first(mapping: dict, *keys):
+    for key in keys:
+        value = mapping.get(key)
+        if value not in (None, ""):
+            return value
+    return None
+
+
+def _count(value) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and value.isdigit():
+        return int(value)
+    return None
+
+
+def parse_sentry_issue(issue: dict) -> NoticeData | None:
+    """One issue of Sentry's ``search_issues``.
+
+    Read defensively: Sentry's MCP server has changed field names between versions, so each
+    value is looked up under the names it has used (``shortId``/``issueId``, ``permalink``/
+    ``url``, ``count``/``occurrences`` …). Without a short id there is no notice.
+    """
+    short_id = _first(issue, "shortId", "short_id", "issueId", "issue_id")
+    if not isinstance(short_id, str) or not SENTRY_SHORT_ID_RE.match(short_id):
+        return None
+    project = issue.get("project")
+    if isinstance(project, dict):
+        project_slug = _first(project, "slug", "name")
+    else:
+        project_slug = project or _first(issue, "projectSlug", "project_slug")
+    project_slug = _text(project_slug, 100) if isinstance(project_slug, str) else ""
+    title = _text(_first(issue, "title", "metadata_title"), 300) or short_id
+    culprit = _text(_first(issue, "culprit", "location"), 200)
+    level = _text(_first(issue, "level"), 20)
+    events = _count(_first(issue, "count", "occurrences", "eventCount", "events"))
+    users = _count(_first(issue, "userCount", "usersImpacted", "users"))
+    detail = " · ".join(
+        part
+        for part in (
+            short_id,
+            project_slug,
+            culprit,
+            f"{events}× gesehen" if events is not None else "",
+            f"{users} Nutzer" if users else "",
+        )
+        if part
+    )
+    url = _link(_first(issue, "permalink", "url", "issueUrl", "webUrl"))
+    return NoticeData(
+        key=short_id,
+        title=title,
+        reason=level.capitalize() if level else "Fehler",
+        detail=detail[:300],
+        url=url,
+        data={
+            "short_id": short_id,
+            "project": project_slug,
+            "title": title,
+            "culprit": culprit,
+            "url": url,
+        },
+    )
+
+
+def sentry_arguments(connection: Connection) -> dict:
+    """``search_issues`` arguments: defaults plus the connection's optional configuration.
+
+    ``config.organization`` and ``config.project`` narrow the search; ``config.sentry_query``
+    and ``config.sentry_period`` replace the default "unresolved, last 14 days". Without an
+    organization the MCP URL should be the organization-scoped one (``/mcp/<org>``).
+    """
+    config = connection.config or {}
+    arguments = dict(SENTRY_DEFAULTS)
+    if isinstance(config.get("sentry_query"), str) and config["sentry_query"].strip():
+        arguments["query"] = config["sentry_query"].strip()
+    if isinstance(config.get("sentry_period"), str) and config["sentry_period"].strip():
+        arguments["period"] = config["sentry_period"].strip()
+    if isinstance(config.get("organization"), str) and config["organization"]:
+        arguments["organizationSlug"] = config["organization"]
+    if isinstance(config.get("project"), str) and config["project"]:
+        arguments["projectSlugOrId"] = config["project"]
+    return arguments
+
+
 WATCHES: tuple[Watch, ...] = (
     Watch(
         source="agira-queue",
@@ -106,6 +212,15 @@ WATCHES: tuple[Watch, ...] = (
         tool="list_agent_queue_attention",
         parse=parse_agira_queue_case,
     ),
+    Watch(
+        source="sentry",
+        label="Sentry",
+        connection="sentry",
+        tool="search_issues",
+        parse=parse_sentry_issue,
+        arguments=sentry_arguments,
+        list_key="issues",
+    ),
 )
 
 
@@ -113,11 +228,21 @@ def source_label(source: str) -> str:
     return next((w.label for w in WATCHES if w.source == source), source)
 
 
-def entries(result: ToolResult) -> list:
-    """The list a tool returned: structured ``result`` first, else JSON text blocks."""
+def entries(result: ToolResult, list_key: str = "") -> list:
+    """The list a tool returned: structured ``result`` first, else JSON text blocks.
+
+    With ``list_key``, an object that holds the list under that key is unwrapped
+    (``{"issues": [...]}``), in the structured answer as in a text block.
+    """
     structured = result.structured
-    if isinstance(structured, dict) and isinstance(structured.get("result"), list):
-        return structured["result"]
+    if isinstance(structured, dict):
+        if list_key and isinstance(structured.get(list_key), list):
+            return structured[list_key]
+        if isinstance(structured.get("result"), list):
+            return structured["result"]
+        inner = structured.get("result")
+        if list_key and isinstance(inner, dict) and isinstance(inner.get(list_key), list):
+            return inner[list_key]
     items: list = []
     for text in result.texts:
         try:
@@ -127,7 +252,10 @@ def entries(result: ToolResult) -> list:
         if isinstance(value, list):
             items.extend(value)
         elif isinstance(value, dict):
-            items.append(value)
+            if list_key and isinstance(value.get(list_key), list):
+                items.extend(value[list_key])
+            else:
+                items.append(value)
     return items
 
 
@@ -161,6 +289,7 @@ def apply(watch: Watch, found: list[NoticeData], *, on_behalf_of) -> tuple[int, 
             notice.detail = data.detail
             notice.url = data.url
             notice.links = data.links
+            notice.data = data.data
             notice.last_seen_at = now
             notice.resolved_at = None
             notice.save()
@@ -177,13 +306,15 @@ def poll_watch(watch: Watch, *, on_behalf_of) -> tuple[int, int] | None:
     if connection is None:
         return None
     try:
-        result = call_tool(connection, watch.tool, {}, on_behalf_of=on_behalf_of)
+        result = call_tool(
+            connection, watch.tool, watch.arguments(connection), on_behalf_of=on_behalf_of
+        )
     except (McpError, ToolRefused) as exc:
         logger.warning("Notice watch %s failed: %s", watch.source, type(exc).__name__)
         return None
     if result.is_error:
         return None
-    raw = entries(result)
+    raw = entries(result, watch.list_key)
     found = [data for data in (watch.parse(e) for e in raw if isinstance(e, dict)) if data]
     if raw and not found:
         # Nothing readable in a non-empty answer: a changed format, not "all done".

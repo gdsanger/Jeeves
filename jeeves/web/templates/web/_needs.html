@@ -1,7 +1,7 @@
 {% load i18n %}<div id="needs" class="card {% if open_count %}needs{% endif %}" hx-get="{% url 'web:live_needs' %}" hx-trigger="every 15s" hx-swap="outerHTML">
   <h2>{% translate "Braucht dich" %}<span class="count">{{ open_count }}</span></h2>
   {% for proposal in open_proposals %}{% include "web/_proposal_item.html" with proposal=proposal only %}{% endfor %}
-  {% for notice in open_notices %}{% include "web/_notice_item.html" with notice=notice only %}{% endfor %}
+  {% for notice in open_notices %}{% include "web/_notice_item.html" with notice=notice csrf_token=csrf_token only %}{% endfor %}
   {% if not open_count %}<p class="muted">{% translate "Nichts offen. Alles erledigt." %}</p>{% endif %}
   {% if proposal_count > open_proposals|length or notice_count > open_notices|length %}<p class="small"><a href="{% url 'web:inbox' %}">{% blocktranslate with n=open_count %}Alle {{ n }} anzeigen{% endblocktranslate %}</a></p>{% endif %}
 </div>

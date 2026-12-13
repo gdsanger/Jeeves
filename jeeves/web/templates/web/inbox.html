@@ -8,7 +8,7 @@
 </section>
 {% if open_notices %}<section class="card needs">
   <h2>{% translate "Hinweise aus Fachanwendungen" %}<span class="count">{{ open_notices|length }}</span></h2>
-  {% for notice in open_notices %}{% include "web/_notice_item.html" with notice=notice only %}{% endfor %}
+  {% for notice in open_notices %}{% include "web/_notice_item.html" with notice=notice csrf_token=csrf_token only %}{% endfor %}
 </section>{% endif %}
 <section class="card">
   <h2>{% translate "Zuletzt entschieden" %}</h2>

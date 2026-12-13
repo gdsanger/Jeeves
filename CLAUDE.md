@@ -62,7 +62,12 @@ Contract tests that guard these rules are named after the rule
     embeddings or stops after a time budget instead of raising the timeout.
   - Notices ("Braucht dich" pointers to business applications) come only from declared watches in
     `jeeves.orchestration.notices`: code calls a tool classified as *read*, a parser builds the
-    notice, no model. A notice never becomes an action; a failed poll resolves nothing (ADR 0036).
+    notice, no model. A notice never becomes an action by itself; a failed poll resolves nothing
+    (ADR 0036). Only a person's click on a Sentry notice starts its analysis skill, once per
+    Sentry issue (ADR 0040).
+  - Material a skill needs besides its inputs is declared as `context_sources` and gathered by
+    code (`jeeves.skills.sources`) through *read* tools and `jeeves.context`, each source in its
+    own section, as data. A skill never fetches anything itself (ADR 0040).
   - Reconcilers (`jeeves.orchestration.reconcile`) keep a business application in step without
     a model: a *read* tool finds the cases, each becomes one proposal with a declared action
     (idempotent per case via an event), rules decide, category A runs by rule unless paused.

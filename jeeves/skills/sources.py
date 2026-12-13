@@ -1,0 +1,172 @@
+"""Extra prompt sections a skill declares under ``context_sources`` in ``jeeves.yaml``.
+
+Code gathers the material before the model call; each source becomes its own named section,
+never mixed with the inputs or with another source, and all of it counts as data, never as
+instructions. Every source is optional at runtime: if a connection is missing, a tool is not
+classified *read* or a call fails, the section says so and the run goes on. Nothing here writes.
+
+- ``sentry_issue``: details of the Sentry issue ``inputs.sentry_issue`` from Sentry's
+  ``get_issue_details`` (connection ``sentry``), shortened to a readable size.
+- ``search``: hits from Jeeves' own context index (Outline, uploads, mail) for the issue's title
+  and culprit, through ``jeeves.context`` like every other chunk query.
+- ``agira_open_items``: open items of the Agira project the rules choose for this run
+  (``targets.agira_project``), from Agira's ``list_open_items`` (connection ``agira``), so the
+  model can point out a likely duplicate. The rules are evaluated here only to *read* that
+  target; the decision that counts is taken after the model call, as for every run.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+
+from jeeves.connections.mcp_client import McpError, ToolResult
+from jeeves.connections.models import Connection, Tool
+from jeeves.connections.tools import ToolRefused, call_tool
+from jeeves.context import service as context
+from jeeves.rules.engine import Facts, decide
+
+logger = logging.getLogger(__name__)
+
+SENTRY_CONNECTION = "sentry"
+SENTRY_TOOL = "get_issue_details"
+AGIRA_CONNECTION = "agira"
+AGIRA_TOOL = "list_open_items"
+SENTRY_MAX_CHARS = 12_000
+HIT_MAX_CHARS = 1_200
+SEARCH_LIMIT = 6
+AGIRA_MAX_ITEMS = 80
+
+
+def _read_tool(slug: str, tool_name: str) -> Connection | None:
+    """The connection, only if the tool is callable and a person classified it as read."""
+    connection = Connection.objects.filter(slug=slug, enabled=True).first()
+    if connection is None:
+        return None
+    tool = Tool.objects.filter(connection=connection, name=tool_name).first()
+    if tool is None or not tool.is_callable or tool.classification != Tool.Classification.READ:
+        return None
+    return connection
+
+
+def _call(slug: str, tool_name: str, arguments: dict, on_behalf_of) -> ToolResult | str:
+    """Result of a read tool, or a short German reason why there is none."""
+    connection = _read_tool(slug, tool_name)
+    if connection is None:
+        return f"nicht verfügbar ({slug}/{tool_name} fehlt oder ist nicht als lesend eingestuft)"
+    try:
+        result = call_tool(connection, tool_name, arguments, on_behalf_of=on_behalf_of)
+    except (McpError, ToolRefused) as exc:
+        logger.warning("Context source %s/%s failed: %s", slug, tool_name, type(exc).__name__)
+        return "nicht abrufbar (Aufruf fehlgeschlagen)"
+    if result.is_error:
+        return "nicht abrufbar (Fehlerantwort)"
+    return result
+
+
+def _shorten(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[:limit] + "\n[…]"
+
+
+def _result_text(result: ToolResult) -> str:
+    if result.structured is not None:
+        return json.dumps(result.structured, ensure_ascii=False, indent=1, default=str)
+    return "\n\n".join(result.texts)
+
+
+def sentry_issue(inputs: dict, *, on_behalf_of, contexts=(), skill: str = "") -> str:
+    short_id = inputs.get("sentry_issue")
+    if not isinstance(short_id, str) or not short_id:
+        return ""
+    arguments = {"issueId": short_id}
+    connection = Connection.objects.filter(slug=SENTRY_CONNECTION).first()
+    organization = ((connection.config or {}) if connection else {}).get("organization")
+    if isinstance(organization, str) and organization:
+        arguments["organizationSlug"] = organization
+    answer = _call(SENTRY_CONNECTION, SENTRY_TOOL, arguments, on_behalf_of)
+    body = (
+        _shorten(_result_text(answer), SENTRY_MAX_CHARS)
+        if not isinstance(answer, str)
+        else (f"(Details {answer}.)")
+    )
+    return f"<sentry_issue>\n{body}\n</sentry_issue>"
+
+
+def _query(inputs: dict) -> str:
+    parts = [inputs.get(key) for key in ("title", "sentry_culprit")]
+    return " ".join(p for p in parts if isinstance(p, str) and p).strip()[:500]
+
+
+def search(inputs: dict, *, on_behalf_of, contexts=(), skill: str = "") -> str:
+    query = _query(inputs)
+    if not query:
+        return ""
+    hits = context.search(query, limit=SEARCH_LIMIT)
+    if not hits:
+        return "<context>\n(Keine passenden Einträge im Kontext.)\n</context>"
+    blocks = [
+        f'<hit title="{json.dumps(h.title, ensure_ascii=False)[1:-1]}" urn="{h.source_urn}">\n'
+        f"{_shorten(h.text, HIT_MAX_CHARS)}\n</hit>"
+        for h in hits
+    ]
+    return "<context>\n" + "\n".join(blocks) + "\n</context>"
+
+
+def _agira_line(item: dict) -> str:
+    item_id, title = item.get("id"), item.get("title")
+    if not isinstance(item_id, int) or not isinstance(title, str):
+        return ""
+    status = item.get("status") if isinstance(item.get("status"), str) else ""
+    return f"#{item_id} [{status}] {' '.join(title.split())[:200]}"
+
+
+def agira_open_items(inputs: dict, *, on_behalf_of, contexts=(), skill: str = "") -> str:
+    facts = Facts(
+        skill=skill,
+        status="ok",
+        inputs=inputs,
+        result=None,
+        confidence=None,
+        contexts=tuple(contexts),
+    )
+    project_id = decide(facts, default_category="C").targets.get("agira_project")
+    if not isinstance(project_id, int) or isinstance(project_id, bool):
+        return "<agira_items>\n(Kein Agira-Projekt per Regel zugeordnet.)\n</agira_items>"
+    answer = _call(AGIRA_CONNECTION, AGIRA_TOOL, {"project_id": project_id}, on_behalf_of)
+    if isinstance(answer, str):
+        return f"<agira_items>\n(Offene Items {answer}.)\n</agira_items>"
+    items = _items(answer)
+    lines = [line for line in (_agira_line(i) for i in items if isinstance(i, dict)) if line]
+    body = "\n".join(lines[:AGIRA_MAX_ITEMS]) or "(Keine offenen Items.)"
+    return f'<agira_items project="{project_id}">\n{body}\n</agira_items>'
+
+
+def _items(result: ToolResult) -> list:
+    structured = result.structured
+    if isinstance(structured, dict) and isinstance(structured.get("result"), list):
+        return structured["result"]
+    items: list = []
+    for text in result.texts:
+        try:
+            value = json.loads(text)
+        except ValueError:
+            continue
+        items.extend(value if isinstance(value, list) else [value])
+    return items
+
+
+BUILDERS = {
+    "sentry_issue": sentry_issue,
+    "search": search,
+    "agira_open_items": agira_open_items,
+}
+
+
+def sections(names, inputs: dict, *, on_behalf_of, contexts=(), skill: str = "") -> str:
+    """All declared sections, in the declared order, separated by blank lines."""
+    parts = [
+        BUILDERS[name](inputs, on_behalf_of=on_behalf_of, contexts=contexts, skill=skill)
+        for name in names
+        if name in BUILDERS
+    ]
+    return "\n\n".join(p for p in parts if p)

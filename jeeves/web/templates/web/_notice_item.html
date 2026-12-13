@@ -3,5 +3,6 @@
   {% if notice.detail %}<div class="s">{{ notice.detail }}</div>{% endif %}
   {% if notice.reason %}<span class="tag notice-reason">{{ notice.reason }}</span>{% endif %}
   {% for link in notice.links %}<a class="tag ctx" href="{{ link.url }}" target="_blank" rel="noopener noreferrer">{{ link.label }}</a>{% endfor %}
+  {% if notice.source == "sentry" %}{% with task=notice.analysis %}{% if task %}<span class="tag ctx">{% if task.status == "done" %}{% translate "Analysiert, siehe Eingang" %}{% else %}{% translate "Analyse läuft" %}{% endif %}</span>{% else %}<form method="post" action="{% url 'web:notice_analyse' notice.pk %}" class="inline">{% csrf_token %}<button class="btn ok small">{% translate "Analysieren und als Issue vorschlagen" %}</button></form>{% endif %}{% endwith %}{% endif %}
   <span class="muted small">{% blocktranslate with source=notice.source_label %}Hinweis aus {{ source }}{% endblocktranslate %} · {% translate "seit" %} {{ notice.first_seen_at|date:"d.m. H:i" }}</span>
 </div>
