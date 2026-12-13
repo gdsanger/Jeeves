@@ -729,6 +729,17 @@ def tools_classify(request):
     return redirect(back)
 
 
+def _oauth_error_text(prefix: str, exc) -> str:
+    """Reason code plus, where the server sent one, its own explanation (shown escaped)."""
+    if exc.detail:
+        return _("%(prefix)s (%(reason)s): %(detail)s") % {
+            "prefix": prefix,
+            "reason": exc.reason,
+            "detail": exc.detail,
+        }
+    return _("%(prefix)s (%(reason)s).") % {"prefix": prefix, "reason": exc.reason}
+
+
 def _redirect_uri(request) -> str:
     uri = request.build_absolute_uri(reverse("web:oauth_callback"))
     if not uri.startswith("https://") and not settings.DEBUG:
@@ -745,7 +756,7 @@ def connection_login(request, pk: int):
             connection, redirect_uri=_redirect_uri(request), by_user=request.user
         )
     except oauth.OAuthError as exc:
-        messages.error(request, _("Anmeldung nicht möglich (%(reason)s).") % {"reason": exc.reason})
+        messages.error(request, _oauth_error_text(_("Anmeldung nicht möglich"), exc))
         return redirect("web:connections")
     request.session[OAUTH_SESSION_KEY] = pending.as_dict()
     return redirect(url)
@@ -755,7 +766,10 @@ def connection_login(request, pk: int):
 def oauth_callback(request):
     pending = request.session.pop(OAUTH_SESSION_KEY, None)
     if request.GET.get("error"):
-        messages.error(request, _("Anmeldung abgebrochen."))
+        detail = oauth.describe_error(
+            request.GET.get("error"), request.GET.get("error_description")
+        )
+        messages.error(request, _("Anmeldung abgebrochen: %(detail)s") % {"detail": detail})
         return redirect("web:connections")
     try:
         grant = oauth.finish(
@@ -765,9 +779,7 @@ def oauth_callback(request):
             by_user=request.user,
         )
     except oauth.OAuthError as exc:
-        messages.error(
-            request, _("Anmeldung fehlgeschlagen (%(reason)s).") % {"reason": exc.reason}
-        )
+        messages.error(request, _oauth_error_text(_("Anmeldung fehlgeschlagen"), exc))
         return redirect("web:connections")
     messages.success(request, _("%(name)s ist verbunden.") % {"name": grant.connection.name})
     return redirect("web:connections")

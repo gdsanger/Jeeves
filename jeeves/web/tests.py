@@ -468,6 +468,35 @@ class ConnectionsPageTests(TestCase):
         response = self.client.post(f"/verbindungen/{self.conn.pk}/anmelden/", follow=True)
         self.assertContains(response, "not_https")
 
+    def test_refused_login_shows_the_servers_explanation_escaped(self):
+        from unittest import mock
+
+        from jeeves.connections import oauth
+
+        error = oauth.OAuthError(
+            "Registration refused.",
+            reason="registration_400",
+            detail="invalid_redirect_uri: <b>not allowed</b>",
+        )
+        with (
+            override_settings(DEBUG=True),
+            mock.patch("jeeves.web.views.oauth.start", side_effect=error),
+        ):
+            response = self.client.post(f"/verbindungen/{self.conn.pk}/anmelden/", follow=True)
+        self.assertContains(
+            response,
+            "Anmeldung nicht möglich (registration_400): "
+            "invalid_redirect_uri: &lt;b&gt;not allowed&lt;/b&gt;",
+        )
+
+    def test_cancelled_login_shows_the_servers_error(self):
+        response = self.client.get(
+            "/verbindungen/oauth/callback/",
+            {"error": "access_denied", "error_description": "User denied"},
+            follow=True,
+        )
+        self.assertContains(response, "Anmeldung abgebrochen: access_denied: User denied")
+
     def test_callback_without_pending_login_fails_safely(self):
         response = self.client.get(
             "/verbindungen/oauth/callback/", {"state": "x", "code": "c"}, follow=True
