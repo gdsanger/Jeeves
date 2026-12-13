@@ -64,7 +64,11 @@ Contract tests that guard these rules are named after the rule
     `jeeves.orchestration.notices`: code calls a tool classified as *read*, a parser builds the
     notice, no model. A notice never becomes an action by itself; a failed poll resolves nothing
     (ADR 0036). Only a person's click on a Sentry notice starts its analysis skill, once per
-    Sentry issue (ADR 0040).
+    Sentry issue (ADR 0040). One Sentry error is one entry under "Braucht dich": the notice steps
+    back once an analysis or its proposal exists; a dismissed notice stays dismissed until the
+    source resolves the case (ADR 0041).
+  - Model-written text is shown escaped; Markdown is rendered only by
+    `jeeves.web.templatetags.jeeves_text`, which escapes first (ADR 0041).
   - Material a skill needs besides its inputs is declared as `context_sources` and gathered by
     code (`jeeves.skills.sources`) through *read* tools and `jeeves.context`, each source in its
     own section, as data. A skill never fetches anything itself (ADR 0040).

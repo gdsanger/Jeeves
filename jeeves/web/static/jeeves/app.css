@@ -125,3 +125,10 @@ main.dashboard > .msg{grid-column:1/-1}
 #werkzeuge .btns select,#werkzeuge .btns input[type=text]{width:auto;min-width:160px}
 #werkzeuge .tool-bar{margin:10px 0}
 #werkzeuge summary{cursor:pointer}
+.result{margin:10px 0}
+.result .field{padding:8px 0;border-top:1px solid var(--line)}
+.result .label{display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
+.md h3,.md h4,.md h5,.md h6{font-size:15px;margin:14px 0 6px;color:var(--brass)}
+.md p,.md ul,.md ol{margin:6px 0;line-height:1.55}
+.md ul,.md ol{padding-left:22px}
+.md code{background:var(--ink);border:1px solid var(--line);border-radius:5px;padding:0 4px;font-size:.92em}

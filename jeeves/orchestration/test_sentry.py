@@ -1,4 +1,5 @@
 import json
+from datetime import timedelta
 from unittest import mock
 
 from django.contrib.auth import get_user_model
@@ -6,12 +7,14 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from jeeves.approvals.models import Proposal
 from jeeves.connections.catalogue import ToolSpec, classify_tool, sync_tools
 from jeeves.connections.mcp_client import ToolResult
 from jeeves.connections.models import Connection, Tool
-from jeeves.orchestration import notices, sentry
+from jeeves.orchestration import dashboard, notices, sentry
 from jeeves.orchestration.models import Notice, Task
 from jeeves.orchestration.service import OfferError
+from jeeves.skills.models import SkillRun
 
 WATCH = next(w for w in notices.WATCHES if w.source == "sentry")
 
@@ -188,5 +191,134 @@ class AnalyseTests(TestCase):
         self.assertRedirects(response, reverse("web:home"), fetch_redirect_response=False)
         self.assertEqual(Task.objects.get().name, "sentry-to-agira")
         page = self.client.get(reverse("web:home")).content.decode()
-        self.assertIn("Analyse läuft", page)
+        # While the analysis runs, the notice steps back: it shows under "Läuft gerade".
         self.assertNotIn(reverse("web:notice_analyse", args=[self.notice.pk]), page)
+        self.assertFalse(notices.open_notices(self.user).exists())
+
+
+class SentryCase(TestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user("christian", password="pw")
+        self.conn = Connection.objects.create(name="Sentry", slug="sentry", kind="mcp")
+        sync_tools(self.conn, [ToolSpec(WATCH.tool)], on_behalf_of=self.user)
+        classify_tool(Tool.objects.get(name=WATCH.tool), "read", by_user=self.user)
+
+    def poll(self, issues):
+        client = FakeClient(ToolResult(is_error=False, texts=[], structured={"issues": issues}))
+        with mock.patch("jeeves.connections.tools.client_for", return_value=client):
+            return notices.poll_watch(WATCH, on_behalf_of=self.user)
+
+    def proposal(self, short_id="JEEVES-1A", status=Proposal.Status.UNCLEAR):
+        run = SkillRun.objects.create(
+            task_urn="jeeves:task:1",
+            skill=sentry.SKILL,
+            status="ok",
+            inputs={"sentry_issue": short_id},
+            on_behalf_of=self.user,
+        )
+        return Proposal.objects.create(
+            skill=sentry.SKILL,
+            run_urn=str(run.urn),
+            category="C",
+            title="DisallowedHost",
+            actions=[],
+            status=status,
+            on_behalf_of=self.user,
+            expires_at=timezone.now() + timedelta(days=7),
+        )
+
+
+class DiscardTests(SentryCase):
+    def test_discarding_the_proposal_dismisses_its_notice_while_sentry_lists_it(self):
+        self.poll([issue()])
+        proposal = sentry.discard(self.proposal(), by_user=self.user, note="nur Scanner")
+        self.assertEqual(proposal.status, Proposal.Status.DISMISSED)
+        self.assertEqual(proposal.decision_note, "Verworfen: nichts zu tun. nur Scanner")
+        self.assertFalse(notices.open_notices(self.user).exists())
+        self.assertEqual(dashboard.core(self.user)["needs"], 0)
+        self.assertEqual(self.poll([issue()]), (0, 0))
+        self.assertFalse(notices.open_notices(self.user).exists())
+
+    def test_a_regression_after_resolution_brings_the_notice_back(self):
+        self.poll([issue()])
+        sentry.discard_notice(Notice.objects.get(), by_user=self.user)
+        self.poll([])  # resolved in Sentry
+        self.assertEqual(self.poll([issue()]), (1, 0))
+        self.assertTrue(notices.open_notices(self.user).exists())
+
+    def test_only_sentry_proposals_and_notices_can_be_discarded(self):
+        other = Proposal.objects.create(
+            skill="mail-to-agira-issue",
+            run_urn="jeeves:run:999",
+            category="C",
+            title="x",
+            actions=[],
+            on_behalf_of=self.user,
+            expires_at=timezone.now() + timedelta(days=7),
+        )
+        with self.assertRaises(OfferError):
+            sentry.discard(other, by_user=self.user)
+        foreign = Notice.objects.create(
+            source="agira-queue",
+            key="1:x",
+            title="x",
+            on_behalf_of=self.user,
+            last_seen_at=timezone.now(),
+        )
+        with self.assertRaises(OfferError):
+            sentry.discard_notice(foreign, by_user=self.user)
+
+    def test_buttons_on_proposal_page_and_notice(self):
+        self.poll([issue()])
+        proposal = self.proposal()
+        self.client.force_login(self.user)
+        page = self.client.get(reverse("web:proposal", args=[proposal.pk])).content.decode()
+        self.assertIn(reverse("web:proposal_discard", args=[proposal.pk]), page)
+        home = self.client.get(reverse("web:home")).content.decode()
+        notice = Notice.objects.get()
+        self.assertIn(reverse("web:notice_discard", args=[notice.pk]), home)
+        response = self.client.post(reverse("web:proposal_discard", args=[proposal.pk]))
+        self.assertRedirects(response, reverse("web:inbox"), fetch_redirect_response=False)
+        notice.refresh_from_db()
+        self.assertIsNotNone(notice.dismissed_at)
+
+
+class OneEntryPerErrorTests(SentryCase):
+    """A Sentry error is one entry under "Braucht dich": notice or proposal, never both."""
+
+    def test_open_proposal_replaces_the_notice_and_a_decision_removes_both(self):
+        self.poll([issue(), issue("JEEVES-1B")])
+        self.assertEqual(dashboard.core(self.user)["needs"], 2)
+        proposal = self.proposal(status=Proposal.Status.PENDING)
+        SkillRun.objects.filter(pk=proposal.run_urn.rsplit(":", 1)[-1]).update(
+            proposal_urn=str(proposal.urn)
+        )
+        self.assertEqual(dashboard.core(self.user)["needs"], 2)
+        self.assertEqual(
+            list(notices.open_notices(self.user).values_list("key", flat=True)), ["JEEVES-1B"]
+        )
+        Proposal.objects.filter(pk=proposal.pk).update(status=Proposal.Status.EXECUTED)
+        self.assertEqual(dashboard.core(self.user)["needs"], 1)
+
+    def test_resolved_in_sentry_is_shown_on_the_open_proposal(self):
+        self.poll([issue()])
+        proposal = self.proposal()
+        self.poll([])
+        self.client.force_login(self.user)
+        page = self.client.get(reverse("web:proposal", args=[proposal.pk])).content.decode()
+        self.assertIn("In Sentry gelöst", page)
+        self.assertNotIn(reverse("web:proposal_reanalyse", args=[proposal.pk]), page)
+
+    def test_reanalyse_closes_the_unclear_proposal_and_starts_a_new_run(self):
+        self.poll([issue()])
+        proposal = self.proposal()
+        self.client.force_login(self.user)
+        page = self.client.get(reverse("web:proposal", args=[proposal.pk])).content.decode()
+        self.assertIn(reverse("web:proposal_reanalyse", args=[proposal.pk]), page)
+        with mock.patch("jeeves.orchestration.service.async_task"):
+            task = sentry.reanalyse(proposal, by_user=self.user)
+        self.assertEqual(task.inputs["sentry_issue"], "JEEVES-1A")
+        proposal.refresh_from_db()
+        self.assertEqual(proposal.status, Proposal.Status.DISMISSED)
+        with self.assertRaises(OfferError):
+            sentry.reanalyse(self.proposal(), by_user=self.user)  # first run still queued

@@ -32,8 +32,9 @@ from jeeves.connections.mcp_client import McpError, ToolResult
 from jeeves.connections.models import Connection, Tool
 from jeeves.connections.tools import ToolRefused, call_tool
 from jeeves.core.principal import principal
+from jeeves.skills.models import SkillRun
 
-from .models import Notice
+from .models import Notice, Task
 
 logger = logging.getLogger(__name__)
 
@@ -291,6 +292,8 @@ def apply(watch: Watch, found: list[NoticeData], *, on_behalf_of) -> tuple[int, 
             notice.links = data.links
             notice.data = data.data
             notice.last_seen_at = now
+            if reopened:
+                notice.dismissed_at = None  # back after being resolved: a new situation
             notice.resolved_at = None
             notice.save()
         resolved = (
@@ -337,5 +340,43 @@ def poll_notices() -> None:
         poll_watch(watch, on_behalf_of=user)
 
 
+SENTRY_SKILL = "sentry-to-agira"
+
+
+def sentry_handled(user) -> set[str]:
+    """Sentry short ids already in the person's hands (ADR 0041): an analysis is queued or
+    running, or it produced a proposal (open or decided). Their notices step back, so one error
+    is one entry under "Braucht dich": the proposal while it is open, nothing once decided."""
+    running = Task.objects.filter(
+        on_behalf_of=user, kind=Task.Kind.SKILL, name=SENTRY_SKILL, status__in=Task.OPEN
+    ).values_list("inputs__sentry_issue", flat=True)
+    proposed = (
+        SkillRun.objects.filter(on_behalf_of=user, skill=SENTRY_SKILL)
+        .exclude(proposal_urn="")
+        .values_list("inputs__sentry_issue", flat=True)
+    )
+    return {value for value in (*running, *proposed) if isinstance(value, str)}
+
+
 def open_notices(user):
-    return Notice.objects.filter(on_behalf_of=user, resolved_at__isnull=True)
+    """Notices that wait for the person: not resolved by the source, not dismissed, and (for
+    Sentry) not already being handled through an analysis and its proposal."""
+    return Notice.objects.filter(
+        on_behalf_of=user, resolved_at__isnull=True, dismissed_at__isnull=True
+    ).exclude(source="sentry", key__in=sentry_handled(user))
+
+
+def dismiss(notice: Notice, *, by_user) -> Notice:
+    """The person says there is nothing to do: the notice leaves "Braucht dich" for good, as
+    long as the source keeps listing the case (ADR 0041). Nothing is written to the source."""
+    if notice.dismissed_at is None:
+        notice.dismissed_at = timezone.now()
+        notice.save(update_fields=["dismissed_at"])
+        audit.record(
+            action="orchestration.notice_dismissed",
+            actor_user=by_user,
+            on_behalf_of=by_user,
+            object_urn=notice.urn,
+            details={"source": notice.source},
+        )
+    return notice
