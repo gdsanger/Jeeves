@@ -23,6 +23,27 @@
   {% endif %}
 </section>
 
+{% if target_choice %}
+<section class="card needs">
+  <h2>{% translate "Agira-Issue anlegen" %}</h2>
+  <p class="muted small">{% translate "Für dieses Sentry-Projekt gibt es noch keine Regel. Wähle, wohin das Issue soll; danach prüfst du den Vorschlag und gibst ihn frei." %}</p>
+  <form method="post" action="{% url 'web:proposal_target' proposal.pk %}" class="btns">{% csrf_token %}
+    {% if agira_projects %}
+    <select name="agira_project" required>
+      <option value="">{% translate "Agira-Projekt …" %}</option>
+      {% for p in agira_projects %}<option value="{{ p.id }}">{{ p.name }} (#{{ p.id }})</option>{% endfor %}
+    </select>
+    {% else %}
+    <input type="number" name="agira_project" min="1" required placeholder="{% translate 'Agira-Projekt-ID' %}" style="max-width:180px">
+    {% endif %}
+    <input type="number" name="agira_type" min="1" required value="{{ agira_type_default|default_if_none:'' }}" placeholder="{% translate 'Typ-ID' %}" style="max-width:120px" title="{% translate 'ID des Item-Typs in Agira, z. B. Bug' %}">
+    {% if sentry_project %}<label class="small"><input type="checkbox" name="remember" value="1" checked> {% blocktranslate %}Als Regel für Sentry-Projekt „{{ sentry_project }}“ merken{% endblocktranslate %}</label>{% endif %}
+    <button class="btn ok">{% translate "Vorschlag mit diesem Ziel erstellen" %}</button>
+  </form>
+  {% if not agira_projects %}<p class="muted small">{% translate "Die Projektliste erscheint, sobald „list_projects“ bei Agira als lesend eingestuft ist." %}</p>{% endif %}
+</section>
+{% endif %}
+
 <section class="card">
   <h2>{% translate "Aktionen" %}</h2>
   {% for action in actions %}

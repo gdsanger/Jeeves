@@ -94,8 +94,8 @@ Contract tests that guard these rules are named after the rule
   A parser never raises; anything it cannot read becomes `unclear` and goes to
   a human.
 - Writes are **declared actions** executed by code, at most once, with a status
-  per action. Targets (recipient, object id, project) come from inputs, rules or
-  fixed values, **never from model output**. A file argument is a marker resolved to the
+  per action. Targets (recipient, object id, project) come from inputs, rules,
+  fixed values or a person's choice in the app (ADR 0042), **never from model output**. A file argument is a marker resolved to the
   stored bytes only at execution, and only for a file the task itself names; a `previous`
   argument reads an earlier action's structured output of the same proposal (ADR 0034).
 - Approval category and targets are decided by `jeeves.rules`, never by a prompt.

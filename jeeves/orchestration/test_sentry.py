@@ -14,6 +14,7 @@ from jeeves.connections.models import Connection, Tool
 from jeeves.orchestration import dashboard, notices, sentry
 from jeeves.orchestration.models import Notice, Task
 from jeeves.orchestration.service import OfferError
+from jeeves.rules.models import Rule
 from jeeves.skills.models import SkillRun
 
 WATCH = next(w for w in notices.WATCHES if w.source == "sentry")
@@ -322,3 +323,114 @@ class OneEntryPerErrorTests(SentryCase):
         self.assertEqual(proposal.status, Proposal.Status.DISMISSED)
         with self.assertRaises(OfferError):
             sentry.reanalyse(self.proposal(), by_user=self.user)  # first run still queued
+
+
+class TargetChoiceTests(TestCase):
+    """No rule for the Sentry project: the person picks the Agira target (ADR 0042)."""
+
+    def setUp(self):
+        self.user = get_user_model().objects.create_user("christian", password="pw")
+        self.agira = Connection.objects.create(name="Agira", slug="agira", kind="mcp")
+        schema = {"type": "object", "properties": {"project_id": {}, "type_id": {}}}
+        sync_tools(
+            self.agira,
+            [ToolSpec("create_item", "", schema), ToolSpec("list_projects")],
+            on_behalf_of=self.user,
+        )
+        classify_tool(
+            Tool.objects.get(name="create_item"),
+            "write",
+            by_user=self.user,
+            target_args=["project_id", "type_id"],
+        )
+        classify_tool(Tool.objects.get(name="list_projects"), "read", by_user=self.user)
+        self.run = SkillRun.objects.create(
+            task_urn="jeeves:task:1",
+            skill=sentry.SKILL,
+            status="error",
+            error_type="missing_rule_target",
+            inputs={"sentry_issue": "FINDUS-1", "sentry_project": "findus"},
+            result={"title": "DisallowedHost", "description": "## Fehler\nx", "product": "Findus"},
+            reasoning="Bots auf der IP.",
+            on_behalf_of=self.user,
+        )
+        self.proposal = Proposal.objects.create(
+            skill=sentry.SKILL,
+            run_urn=str(self.run.urn),
+            category="C",
+            title="DisallowedHost in Findus",
+            actions=[],
+            status=Proposal.Status.UNCLEAR,
+            on_behalf_of=self.user,
+            expires_at=timezone.now() + timedelta(days=7),
+        )
+        projects = [{"id": 25, "name": "Jeeves"}, {"id": 31, "name": "Findus"}]
+        self.client_mock = FakeClient(ToolResult(is_error=False, texts=[json.dumps(projects)]))
+
+    def patched(self):
+        return mock.patch("jeeves.connections.tools.client_for", return_value=self.client_mock)
+
+    def test_form_lists_agira_projects_and_suggests_the_known_type(self):
+        Rule.objects.create(
+            name="jeeves",
+            skill=sentry.SKILL,
+            conditions=[{"field": "input.sentry_project", "op": "eq", "value": "jeeves"}],
+            effect={"targets": {"agira_project": 25, "agira_type": 7}},
+        )
+        self.client.force_login(self.user)
+        with self.patched():
+            page = self.client.get(reverse("web:proposal", args=[self.proposal.pk]))
+        html = page.content.decode()
+        self.assertIn(reverse("web:proposal_target", args=[self.proposal.pk]), html)
+        self.assertIn("Findus (#31)", html)
+        self.assertIn('name="agira_type" min="1" required value="7"', html)
+
+    def test_choice_creates_a_pending_proposal_and_remembers_the_rule(self):
+        with self.patched():
+            projects = sentry.agira_projects(on_behalf_of=self.user)
+        new = sentry.choose_target(
+            self.proposal,
+            project_id="31",
+            type_id="7",
+            remember=True,
+            by_user=self.user,
+            projects=projects,
+        )
+        self.assertEqual((new.status, new.category), (Proposal.Status.PENDING, "C"))
+        args = new.actions[0]["arguments"]
+        self.assertEqual((args["project_id"], args["type_id"]), (31, 7))
+        self.assertEqual(args["title"], "DisallowedHost")
+        self.proposal.refresh_from_db()
+        self.assertEqual(self.proposal.status, Proposal.Status.DISMISSED)
+        rule = Rule.objects.get()
+        self.assertEqual(rule.effect, {"targets": {"agira_project": 31, "agira_type": 7}})
+        self.assertEqual(rule.conditions[0]["value"], "findus")
+        self.assertIsNone(sentry.needs_target(new))
+
+    def test_unknown_project_or_bad_input_is_refused(self):
+        projects = [{"id": 25, "name": "Jeeves"}]
+        for project, type_id in (("99", "7"), ("x", "7"), ("25", "0")):
+            with self.assertRaises(OfferError):
+                sentry.choose_target(
+                    self.proposal,
+                    project_id=project,
+                    type_id=type_id,
+                    remember=False,
+                    by_user=self.user,
+                    projects=projects,
+                )
+        self.assertFalse(Rule.objects.exists())
+        self.assertEqual(Proposal.objects.count(), 1)
+
+    def test_view_redirects_to_the_new_proposal(self):
+        self.client.force_login(self.user)
+        with self.patched():
+            response = self.client.post(
+                reverse("web:proposal_target", args=[self.proposal.pk]),
+                {"agira_project": "25", "agira_type": "3"},
+            )
+        new = Proposal.objects.exclude(pk=self.proposal.pk).get()
+        self.assertRedirects(
+            response, reverse("web:proposal", args=[new.pk]), fetch_redirect_response=False
+        )
+        self.assertFalse(Rule.objects.exists())

@@ -176,12 +176,26 @@ def proposal_detail(request, pk: int):
             "run_result": json.dumps(run.result, ensure_ascii=False, indent=2) if run else "",
             "sentry_issue": sentry.short_id_of(proposal),
             "sentry_notice": sentry.notice_of(proposal),
+            **_target_choice(request, proposal),
         },
     )
 
 
 def _report(request, exc: approvals.ProposalError) -> None:
     messages.error(request, PROBLEM_MESSAGES.get(exc.reason, str(exc)))
+
+
+def _target_choice(request, proposal) -> dict:
+    """For a Sentry proposal without a rule target: what the target form needs (ADR 0042)."""
+    run = sentry.needs_target(proposal)
+    if run is None:
+        return {}
+    return {
+        "target_choice": True,
+        "agira_projects": sentry.agira_projects(on_behalf_of=request.user),
+        "agira_type_default": sentry.default_type(),
+        "sentry_project": (run.inputs or {}).get("sentry_project", ""),
+    }
 
 
 @login_required
@@ -232,6 +246,29 @@ def proposal_discard(request, pk: int):
         return redirect("web:proposal", pk=pk)
     messages.success(request, _("Verworfen: nichts zu tun. Der Sentry-Hinweis ist ruhiggestellt."))
     return redirect("web:inbox")
+
+
+@login_required
+@require_POST
+def proposal_target(request, pk: int):
+    proposal = get_object_or_404(_own_proposals(request), pk=pk)
+    try:
+        new = sentry.choose_target(
+            proposal,
+            project_id=request.POST.get("agira_project", ""),
+            type_id=request.POST.get("agira_type", ""),
+            remember=request.POST.get("remember") == "1",
+            by_user=request.user,
+            projects=sentry.agira_projects(on_behalf_of=request.user),
+        )
+    except orchestration.OfferError as exc:
+        _offer_problem(request, exc)
+        return redirect("web:proposal", pk=pk)
+    except approvals.ProposalError as exc:
+        _report(request, exc)
+        return redirect("web:proposal", pk=pk)
+    messages.success(request, _("Ziel übernommen. Bitte prüfen und freigeben."))
+    return redirect("web:proposal", pk=new.pk)
 
 
 @login_required

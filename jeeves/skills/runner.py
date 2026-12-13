@@ -237,6 +237,22 @@ def resolve_action(
     }
 
 
+def resolve_with_targets(run: SkillRun, targets: dict) -> list[dict]:
+    """Resolve a finished run's declared actions with targets a person chose in the app.
+
+    For a run whose rules provided no target (``missing_rule_target``): the model's result
+    stays as it was, the targets come from the person, never from model output. Raises
+    ``ActionResolutionError`` like a normal run, and ``SkillInvalid`` if the skill is gone.
+    """
+    skill = load(run.skill)
+    if not isinstance(run.result, dict):
+        raise ActionResolutionError("The run has no result.", reason="no_result")
+    return [
+        resolve_action(spec, inputs=run.inputs, result=run.result, targets=targets)
+        for spec in skill.actions
+    ]
+
+
 def _finish(run: SkillRun, **fields) -> SkillRun:
     for key, value in fields.items():
         setattr(run, key, value)

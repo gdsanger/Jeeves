@@ -45,3 +45,4 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0039](0039-error-reporting-with-sentry.md) | Error reporting with Sentry | Accepted |
 | [0040](0040-sentry-errors-to-agira-issues.md) | Sentry errors become Agira issues through an analysis skill | Accepted |
 | [0041](0041-readable-skill-results-and-discarding-sentry-errors.md) | Readable skill results, one entry per Sentry error, discarding noise | Accepted |
+| [0042](0042-choosing-the-agira-target-in-the-app.md) | Choosing the Agira target in the app when no rule matches | Accepted |

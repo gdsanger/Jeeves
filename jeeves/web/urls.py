@@ -18,6 +18,7 @@ urlpatterns = [
     path("hinweise/<int:pk>/verwerfen/", views.notice_discard, name="notice_discard"),
     path("eingang/<int:pk>/verwerfen/", views.proposal_discard, name="proposal_discard"),
     path("eingang/<int:pk>/neu-analysieren/", views.proposal_reanalyse, name="proposal_reanalyse"),
+    path("eingang/<int:pk>/ziel/", views.proposal_target, name="proposal_target"),
     path("eingang/<int:pk>/freigeben/", views.proposal_approve, name="proposal_approve"),
     path("eingang/<int:pk>/ablehnen/", views.proposal_reject, name="proposal_reject"),
     path("eingang/<int:pk>/korrigieren/", views.proposal_correct, name="proposal_correct"),
