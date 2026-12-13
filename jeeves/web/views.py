@@ -167,6 +167,13 @@ def live_core(request):
 
 
 @login_required
+def live_autonomy(request):
+    return render(
+        request, "web/_autonomy.html", {"autonomy": autonomy_degree.overview(request.user)}
+    )
+
+
+@login_required
 def live_kigis(request):
     return render(request, "web/_kigis.html", {"kigis": dashboard.kigis(request.user)})
 
