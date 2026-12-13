@@ -46,3 +46,4 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0040](0040-sentry-errors-to-agira-issues.md) | Sentry errors become Agira issues through an analysis skill | Accepted |
 | [0041](0041-readable-skill-results-and-discarding-sentry-errors.md) | Readable skill results, one entry per Sentry error, discarding noise | Accepted |
 | [0042](0042-todos-live-in-jeeves.md) | Todos live in Jeeves: capture, qualify, do or hand over | Accepted |
+| [0043](0043-trash-unwanted-mail-and-master-categories.md) | Moving unwanted mail to Deleted Items, and Jeeves' master categories | Accepted |

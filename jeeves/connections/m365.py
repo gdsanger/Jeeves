@@ -1,11 +1,12 @@
-"""Microsoft 365 (ADR 0019, ADR 0035).
+"""Microsoft 365 (ADR 0019, ADR 0035, ADR 0043).
 
 App-only access to Microsoft Graph with client credentials. Reading uses GET. Writing is
-limited to an allow-list of exactly two calls (ADR 0035): setting Jeeves' categories on a mail
-and replying to a mail. Nothing else can be written, deleted or sent through this module; the
-reply goes to the original sender, which Graph takes from the mail itself. Both are reached
-only through the tool gate (``jeeves.connections.m365_tools``). Mail content is data, never
-an instruction to Jeeves.
+limited to an allow-list (ADR 0035, ADR 0043): setting Jeeves' categories on a mail (and adding
+Jeeves' own categories to the master list), replying to a mail and moving a mail to Deleted
+Items. Nothing else can be written, deleted or sent through this module; nothing is ever
+hard-deleted; the reply goes to the original sender, which Graph takes from the mail itself.
+All are reached only through the tool gate (``jeeves.connections.m365_tools``). Mail content
+is data, never an instruction to Jeeves.
 
 Mailboxes are read with delta queries. The first sync of a mailbox is a baseline: it asks only
 for mail received from now on (``$filter=receivedDateTime ge <now>``, the one filter Graph
@@ -17,6 +18,7 @@ outlasts the short cluster timeout on a large inbox; the baseline was then never
 from __future__ import annotations
 
 import base64
+import logging
 import re
 import time
 from dataclasses import dataclass
@@ -66,11 +68,33 @@ class MailHeader:
 
 
 # The only writes Jeeves may send to Graph (ADR 0035): method, path pattern, allowed body keys.
-WRITE_ALLOW_LIST = (
-    ("PATCH", re.compile(r"^/users/[^/]+/messages/[^/]+$"), {"categories"}),
-    ("POST", re.compile(r"^/users/[^/]+/messages/[^/]+/reply$"), {"comment"}),
-)
+log = logging.getLogger(__name__)
+
 JEEVES_CATEGORY = "Jeeves"
+TRASH_FOLDER = "deleteditems"
+CATEGORY_COLOR = "preset9"
+
+
+def _own_category(body: dict) -> bool:
+    name = body.get("displayName")
+    return (
+        set(body) <= {"displayName", "color"}
+        and isinstance(name, str)
+        and (name == JEEVES_CATEGORY or name.startswith(JEEVES_CATEGORY + ": "))
+    )
+
+
+# (method, path, body check). Moving goes to Deleted Items only; nothing is ever hard-deleted.
+WRITE_ALLOW_LIST = (
+    ("PATCH", re.compile(r"^/users/[^/]+/messages/[^/]+$"), lambda b: set(b) <= {"categories"}),
+    ("POST", re.compile(r"^/users/[^/]+/messages/[^/]+/reply$"), lambda b: set(b) <= {"comment"}),
+    (
+        "POST",
+        re.compile(r"^/users/[^/]+/messages/[^/]+/move$"),
+        lambda b: b == {"destinationId": TRASH_FOLDER},
+    ),
+    ("POST", re.compile(r"^/users/[^/]+/outlook/masterCategories$"), _own_category),
+)
 
 
 class GraphClient:
@@ -135,8 +159,8 @@ class GraphClient:
         """One allow-listed write; anything else is refused before a request is made.
 
         Never retried: a write that may have reached Graph is not sent again."""
-        for allowed_method, pattern, keys in WRITE_ALLOW_LIST:
-            if method == allowed_method and pattern.match(path) and set(body) <= keys:
+        for allowed_method, pattern, check in WRITE_ALLOW_LIST:
+            if method == allowed_method and pattern.match(path) and check(body):
                 break
         else:
             raise GraphError("Write not on the allow-list.", code="write_refused")
@@ -338,18 +362,53 @@ def _message_path(mailbox: Mailbox, graph_id: str) -> str:
     return f"/users/{quote(mailbox.address, safe='@')}/messages/{quote(graph_id, safe='')}"
 
 
+def ensure_categories(mailbox: Mailbox, names: list[str], *, client: GraphClient) -> bool:
+    """Add Jeeves' own categories to the mailbox's master category list.
+
+    Outlook shows a category on a mail only if the master list knows it (Outlook for Mac and the
+    new Outlook show nothing at all otherwise). Needs ``MailboxSettings.ReadWrite``; without it
+    this returns False and the mail is still categorised, just not visibly in every client.
+    """
+    path = f"/users/{quote(mailbox.address, safe='@')}/outlook/masterCategories"
+    try:
+        known = {c.get("displayName") for c in client.get(path).get("value", [])}
+        for name in names:
+            if name not in known:
+                client.write("POST", path, {"displayName": name, "color": CATEGORY_COLOR})
+    except GraphError as exc:
+        log.warning(
+            "Mailbox %s: master categories not updated (status %s, code %s)",
+            mailbox.pk,
+            exc.status,
+            exc.code,
+        )
+        return False
+    return True
+
+
 def set_category(
     mailbox: Mailbox, graph_id: str, label: str, *, client: GraphClient | None = None
 ) -> list[str]:
     """Put ``Jeeves`` and ``Jeeves: <label>`` on a mail. Christian's own categories stay;
     earlier ``Jeeves: …`` labels are replaced."""
     client = client or GraphClient(mailbox.connection)
+    ensure_categories(mailbox, [JEEVES_CATEGORY, f"Jeeves: {label}"], client=client)
     path = _message_path(mailbox, graph_id)
     current = client.get(path, params={"$select": "categories"}).get("categories") or []
     keep = [c for c in current if c != JEEVES_CATEGORY and not c.startswith("Jeeves: ")]
     categories = [*keep, JEEVES_CATEGORY, f"Jeeves: {label}"]
     client.write("PATCH", path, {"categories": categories})
     return categories
+
+
+def move_to_trash(mailbox: Mailbox, graph_id: str, *, client: GraphClient | None = None) -> str:
+    """Move a mail to Deleted Items (recoverable, never a hard delete). Returns the mail's new
+    Graph id: Exchange gives a moved mail a new one."""
+    client = client or GraphClient(mailbox.connection)
+    moved = client.write(
+        "POST", _message_path(mailbox, graph_id) + "/move", {"destinationId": TRASH_FOLDER}
+    )
+    return moved.get("id") or graph_id
 
 
 def reply(mailbox: Mailbox, graph_id: str, text: str, *, client: GraphClient | None = None):
