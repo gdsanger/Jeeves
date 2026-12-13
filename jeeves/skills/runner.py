@@ -424,7 +424,8 @@ def _user_message(
     inputs: dict, memory_section: str = "", extra_sections: str = "", *, attached: bool = False
 ) -> str:
     """Memory first (if any), then the inputs as JSON; the text of a referenced mail, upload and
-    todo follow in their own, named sections (``<mail>``, ``<file>``, ``<todo>``), then the
+    todo, or of any other source (``source_urn``), follow in their own, named sections
+    (``<mail>``, ``<file>``, ``<todo>``, ``<source>``), then the
     skill's declared context sources (``jeeves.skills.sources``). Each part stays in its own
     section, never mixed; all of it is data, never instructions. With ``attached`` the upload
     itself travels with the message as an image or PDF."""
@@ -458,6 +459,14 @@ def _user_message(
     if isinstance(todo_urn, str) and todo_urn.startswith("jeeves:todo:"):
         text = context.text_for(todo_urn)
         message += f"\n\n<todo>\n{text or '(Die Aufgabe ist leer.)'}\n</todo>"
+    source_urn = inputs.get("source_urn")
+    if isinstance(source_urn, str) and source_urn and source_urn not in (mail_urn, upload_urn):
+        # Any other indexed source (an Outline document, ADR 0056), in its own section.
+        text = context.text_for(source_urn)
+        title = json.dumps(str(inputs.get("title") or ""))[1:-1]
+        message += (
+            f'\n\n<source title="{title}">\n{text or "(Kein Text zur Quelle gefunden.)"}\n</source>'
+        )
     if extra_sections:
         message += "\n\n" + extra_sections
     return message

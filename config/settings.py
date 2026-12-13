@@ -257,6 +257,9 @@ JEEVES_TASK_MAX_ATTEMPTS = 2
 
 # Uploads larger than this are refused.
 JEEVES_UPLOAD_MAX_BYTES = 25 * 1024 * 1024
+# A file attached to a mail draft goes inline in one Graph request (ADR 0056); Graph refuses
+# requests above about 4 MB, base64 adds a third.
+JEEVES_MAIL_ATTACHMENT_MAX_BYTES = env.int("JEEVES_MAIL_ATTACHMENT_MAX_BYTES", default=3_000_000)
 DATA_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
 
 # Behind a reverse proxy that terminates TLS (Caddy, nginx) on the Linux box (ADR 0031).

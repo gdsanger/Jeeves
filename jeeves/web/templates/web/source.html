@@ -1,0 +1,131 @@
+{% extends "web/base.html" %}{% load i18n jeeves_text %}
+{% block title %}{{ source.title|default:source.urn }} · Jeeves{% endblock %}
+{% block content %}
+<p><a href="{% url 'web:context' %}" class="muted">← {% translate "Kontext" %}</a></p>
+<section class="card">
+  <h2>{{ kind_label }} · {{ source.get_status_display }}</h2>
+  <div class="big serif">{{ source.title|default:source.urn }}</div>
+  <div class="s">
+    {% for c in source.contexts %}<span class="tag ctx">{{ c }}</span> {% endfor %}
+    {% if mail %}<span class="muted small">{{ mail.sender }} → {{ mail.mailbox.address }} · {{ mail.received_at|date:"d.m.Y H:i" }}</span>
+    {% elif upload %}<span class="muted small">{{ upload.original_name }} · {{ upload.size|filesizeformat }} · {{ upload.created_at|date:"d.m.Y H:i" }}{% if source.metadata.read_by == 'vision' %} · {% translate "per Bilderkennung gelesen" %}{% endif %}</span>
+    {% elif source.metadata.updated_at %}<span class="muted small">{% translate "geändert" %} {{ source.metadata.updated_at|slice:":10" }}</span>{% endif %}
+  </div>
+  <div class="btns" style="margin-top:10px">
+    {% if has_original and source.status != 'removed' %}<a class="btn primary" href="{% url 'web:source_original' source.urn %}" target="_blank" rel="noopener">{% if mail %}{% translate "In Outlook öffnen" %}{% elif upload %}{% translate "Datei öffnen" %}{% elif todo %}{% translate "Zur Aufgabe" %}{% else %}{% translate "Original öffnen" %}{% endif %}</a>{% endif %}
+    {% for a in attachments %}<a class="btn" href="{% url 'web:download' a.upload_id %}">📎 {{ a.name }}</a>{% endfor %}
+  </div>
+  {% if source.status == 'removed' %}
+  <p class="why">{% blocktranslate with d=source.removed_at|date:"d.m.Y H:i" %}Am {{ d }} aus dem Kontext entfernt. Jeeves findet die Quelle nicht mehr und gibt sie keinem Skill mehr; das Original ist unverändert.{% endblocktranslate %}</p>
+  <form method="post" action="{% url 'web:source_action' source.urn 'wiederherstellen' %}">{% csrf_token %}<button class="btn">{% translate "Wieder in den Kontext aufnehmen" %}</button></form>
+  {% endif %}
+</section>
+
+{% if offered %}
+<section class="card" id="empfehlung">
+  <h2>{% translate "Was tun?" %}</h2>
+  {% if advice %}
+    <p>{{ advice.summary }}</p>
+    {% for o in advice.options %}<div class="item"><div class="t">{% if o.key == 'nothing' %}{{ o.label }}{% else %}<a href="#aktion-{{ o.key }}">{{ o.label }}</a>{% endif %}</div><div class="s">{{ o.reason }}</div></div>{% endfor %}
+    <p class="muted small">{% blocktranslate with d=advice.at|date:"d.m. H:i" %}Empfehlung vom {{ d }}. Es läuft nichts, bevor du klickst.{% endblocktranslate %}</p>
+  {% else %}
+    <p class="muted small">{% translate "Ich schlage dir bis zu drei Möglichkeiten vor, mit dem Kontext, den ich heute habe. Es läuft nichts, bevor du klickst." %}</p>
+  {% endif %}
+  <form method="post" action="{% url 'web:source_action' source.urn 'empfehlung' %}" class="inline">{% csrf_token %}<button class="btn">{% if advice %}{% translate "Neu empfehlen" %}{% else %}{% translate "Handlungsempfehlung" %}{% endif %}</button></form>
+  {% for s in suggestions %}<form method="post" action="{% url 'web:suggestion_accept' s.pk %}" class="inline">{% csrf_token %}<button class="btn" title="{{ s.reason }}">{{ s.label }}</button></form>{% endfor %}
+</section>
+
+<section class="card" id="aktionen">
+  <h2>{% translate "Aktionen" %}</h2>
+  <p class="muted small">{% translate "Alles, was nach außen geht, landet erst im Eingang zur Freigabe und dann als Entwurf in Outlook. Gesendet wird nichts: das machst du selbst." %}</p>
+  <datalist id="source-addresses">{% for a in known_addresses %}<option value="{{ a }}">{% endfor %}</datalist>
+  {# support button #}
+
+  {% if 'reply' in offered %}
+  <details id="aktion-reply"><summary><b>{% translate "Antwort per Mail" %}</b> <span class="muted small">{% translate "an den Absender, als Entwurf im Mailverlauf" %}</span></summary>
+    <form method="post" action="{% url 'web:source_action' source.urn 'antwort' %}">{% csrf_token %}
+      {% for field in reply_form %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% for e in field.errors %}<div class="msg error">{{ e }}</div>{% endfor %}{% endfor %}
+      <div class="btns" style="margin-top:8px"><button class="btn primary">{% translate "Antwort entwerfen" %}</button></div>
+    </form>
+  </details>
+  {% endif %}
+
+  {% if 'forward' in offered %}
+  <details id="aktion-forward"{% if forward_form.errors %} open{% endif %}><summary><b>{% translate "Weiterleiten" %}</b> <span class="muted small">{% translate "mit allen Anhängen, als Entwurf" %}</span></summary>
+    <form method="post" action="{% url 'web:source_action' source.urn 'weiterleiten' %}">{% csrf_token %}
+      {% for field in forward_form %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% for e in field.errors %}<div class="msg error">{{ e }}</div>{% endfor %}{% endfor %}
+      <div class="btns" style="margin-top:8px"><button class="btn primary">{% translate "Weiterleitung vorbereiten" %}</button></div>
+    </form>
+  </details>
+  {% endif %}
+
+  {% if 'share' in offered %}
+  <details id="aktion-share"{% if share_form.errors %} open{% endif %}><summary><b>{% translate "Teilen per Mail" %}</b> <span class="muted small">{% if upload %}{% translate "auf Wunsch mit der Datei im Anhang" %}{% else %}{% translate "mit Link zum Dokument" %}{% endif %}</span></summary>
+    {% if mailboxes %}<form method="post" action="{% url 'web:source_action' source.urn 'mail' %}">{% csrf_token %}<input type="hidden" name="purpose" value="share">
+      {% for field in share_form %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% for e in field.errors %}<div class="msg error">{{ e }}</div>{% endfor %}{% endfor %}
+      <div class="btns" style="margin-top:8px"><button class="btn primary">{% translate "Entwurf vorschlagen" %}</button></div>
+    </form>{% else %}<p class="muted small">{% translate "Dafür braucht es ein aktives Postfach einer Microsoft-365-Verbindung." %}</p>{% endif %}
+  </details>
+  {% endif %}
+
+  {% if 'answer_mail' in offered %}
+  <details id="aktion-answer_mail"{% if answer_form.errors %} open{% endif %}><summary><b>{% translate "Antwort per Mail" %}</b> <span class="muted small">{% translate "auf das Schreiben, als Entwurf" %}</span></summary>
+    {% if mailboxes %}<form method="post" action="{% url 'web:source_action' source.urn 'mail' %}">{% csrf_token %}<input type="hidden" name="purpose" value="answer">
+      {% for field in answer_form %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% for e in field.errors %}<div class="msg error">{{ e }}</div>{% endfor %}{% endfor %}
+      <div class="btns" style="margin-top:8px"><button class="btn primary">{% translate "Entwurf vorschlagen" %}</button></div>
+    </form>{% else %}<p class="muted small">{% translate "Dafür braucht es ein aktives Postfach einer Microsoft-365-Verbindung." %}</p>{% endif %}
+  </details>
+  {% endif %}
+
+  {% if 'letter' in offered %}
+  <details id="aktion-letter"{% if letter_form.errors %} open{% endif %}><summary><b>{% translate "Brief ausarbeiten" %}</b> <span class="muted small">{% translate "nur Text zum Prüfen, privat oder Perculasoft" %}</span></summary>
+    <form method="post" action="{% url 'web:source_action' source.urn 'brief' %}">{% csrf_token %}
+      {% for field in letter_form %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% for e in field.errors %}<div class="msg error">{{ e }}</div>{% endfor %}{% endfor %}
+      <div class="btns" style="margin-top:8px"><button class="btn primary">{% translate "Brief aufsetzen" %}</button></div>
+    </form>
+  </details>
+  {% endif %}
+
+  <div class="btns" style="margin-top:12px">
+    {% if 'todo' in offered %}<form method="post" action="{% url 'web:source_action' source.urn 'aufgabe' %}" class="inline" id="aktion-todo">{% csrf_token %}<button class="btn">{% translate "Aufgabe anlegen" %}</button></form>{% endif %}
+    {% if 'offers' in offered %}<form method="post" action="{% url 'web:source_action' source.urn 'skills' %}" class="inline" id="aktion-offers">{% csrf_token %}<button class="btn">{% translate "Passende Skills anbieten" %}</button></form>{% endif %}
+    {% if 'reanalyse' in offered %}<form method="post" action="{% url 'web:source_action' source.urn 'neu-analysieren' %}" class="inline" id="aktion-reanalyse">{% csrf_token %}<button class="btn">{% translate "Neu analysieren" %}</button></form>{% endif %}
+    {% if 'remove' in offered %}<form method="post" action="{% url 'web:source_action' source.urn 'entfernen' %}" class="inline" id="aktion-remove" onsubmit="return confirm('{% translate "Aus dem Kontext von Jeeves entfernen? Das Original bleibt erhalten." %}')">{% csrf_token %}<button class="btn no">{% if mail and attachments %}{% translate "Aus dem Kontext entfernen (mit Anhängen)" %}{% else %}{% translate "Aus dem Kontext entfernen" %}{% endif %}</button></form>{% endif %}
+  </div>
+  {% if 'remove' in offered %}<p class="muted small">{% if mail %}{% translate "Entfernen betrifft nur Jeeves: die Mail bleibt in Outlook." %}{% elif upload %}{% translate "Entfernen betrifft nur die Suche: die Datei bleibt gespeichert und abrufbar." %}{% else %}{% translate "Entfernen betrifft nur Jeeves: das Dokument bleibt in Outline." %}{% endif %}</p>{% endif %}
+</section>
+{% endif %}
+
+{% if letters %}
+<section class="card">
+  <h2>{% translate "Brief-Entwürfe" %}</h2>
+  {% for l in letters %}
+  <div class="item">
+    <div class="t">{{ l.subject }} <span class="muted small">{{ l.sender }} · {{ l.at|date:"d.m. H:i" }}</span></div>
+    <blockquote class="raw">{{ l.recipient|linebreaksbr }}<br><br><b>{{ l.subject }}</b><br><br>{{ l.text|linebreaksbr }}</blockquote>
+  </div>
+  {% endfor %}
+  <p class="muted small">{% translate "Nur Text: Briefkopf und Versand machst du außerhalb von Jeeves." %}</p>
+</section>
+{% endif %}
+
+{% if runs %}
+<section class="card">
+  <h2>{% translate "Was Jeeves damit gemacht hat" %}</h2>
+  {% for row in runs %}
+  <div class="item">
+    <div class="t">{{ row.task.name }} <span class="tag">{{ row.task.get_status_display }}</span> <span class="muted small">{{ row.task.created_at|date:"d.m. H:i" }}</span></div>
+    {% if row.summary %}<div class="s">{{ row.summary }}</div>{% endif %}
+    {% if row.proposal %}<div class="s small"><a href="{% url 'web:proposal' row.proposal.pk %}">{{ row.proposal.title }}</a> <span class="tag">{{ row.proposal.category }}</span> <span class="muted">{{ row.proposal.get_status_display }}</span></div>{% endif %}
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>{% translate "Volltext" %}</h2>
+  {% if text %}
+    {% if source.kind == 'outline' %}<div class="prose md">{{ text|markdown }}</div>{% else %}<blockquote class="raw">{{ text|linebreaksbr }}</blockquote>{% endif %}
+  {% else %}<p class="muted">{% translate "Kein Text im Kontext." %}</p>{% endif %}
+</section>
+{% endblock %}

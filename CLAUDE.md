@@ -37,12 +37,14 @@ Contract tests that guard these rules are named after the rule
     (ADR 0018). MCP annotations and tool names only *suggest* a classification; only tools a
     person ticks, with the fingerprint they saw, are classified (ADR 0037).
   - Microsoft 365 is read, plus an allow-list of writes (`GraphClient.write`, ADR 0035,
-    ADR 0043, ADR 0055): Jeeves' categories on a mail (and its own entries in the master category
-    list), a reply to the sender, moving a mail to Deleted Items, and a new plain-text mail to one
-    recipient saved as a draft. Nothing is ever hard-deleted, moved elsewhere or sent except that
-    reply; a draft is sent by Christian in Outlook; calendars are only read (ADR 0049). All are
+    ADR 0043, ADR 0055, ADR 0056): Jeeves' categories on a mail (and its own entries in the master
+    category list), a reply to the sender, moving a mail to Deleted Items, and three kinds of
+    draft: a new plain-text mail to one recipient (with at most one stored file), a forward of a
+    mail to one recipient (`createForward`) and a reply in the mail's thread (`createReply`).
+    Nothing is ever hard-deleted, moved elsewhere or sent except that reply; a draft is sent by
+    Christian in Outlook; calendars are only read (ADR 0049). All are
     built-in tools behind the tool gate (`jeeves.connections.m365_tools`); the recipient comes
-    from the mail or, for a draft, from what the person typed, never from a model.
+    from the mail or, for a draft or forward, from what the person typed, never from a model.
     Their skills name no connection slug: the action goes to the connection of the mail's (or
     the chosen mailbox's) mailbox (`connection: {from: mailbox, path: mail_urn | mailbox_urn}`),
     one connection per tenant. The first mailbox sync is a baseline, old mail is never processed
@@ -61,6 +63,13 @@ Contract tests that guard these rules are named after the rule
   - Chunks are queried only through `jeeves.context`. If the embedding host is down, text is
     stored for keyword search and embedded later by `jeeves:reindex`; a model change means a
     re-index of the stock (ADR 0028).
+    A person can remove a source from the index (`jeeves.orchestration.sources`): its chunks go,
+    the row stays as a tombstone that no sync or upload refills until the person restores it; the
+    original (mail, Outline document, stored file) is never touched (ADR 0056).
+  - What a person does with one source (reply, forward, share, letter, recommendation, analyse
+    again) goes only through `jeeves.orchestration.sources`: inputs and the options a
+    recommendation may pick are built by code, every write is a skill proposal (C) and ends as an
+    Outlook draft (ADR 0056).
   - File text reaches a skill only in its own `<file>` section and counts as data, never as
     instructions.
   - Images and PDFs reach a model only as gateway attachments, prepared by

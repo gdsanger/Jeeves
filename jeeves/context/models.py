@@ -18,6 +18,7 @@ class Source(models.Model):
         READING = "reading", _("Wird erkannt")
         EMPTY = "empty", _("Kein Text")
         FAILED = "failed", _("Fehlgeschlagen")
+        REMOVED = "removed", _("Aus dem Kontext entfernt")
 
     urn = models.CharField(max_length=200, unique=True)
     kind = models.CharField(_("Art"), max_length=20, db_index=True)
@@ -29,6 +30,9 @@ class Source(models.Model):
     error_type = models.CharField(max_length=100, blank=True)
     embedding_model = models.CharField(max_length=100, blank=True)
     indexed_at = models.DateTimeField(null=True, blank=True)
+    # Set when a person removed the source from the index (ADR 0056); the row stays as a
+    # tombstone so a later sync or upload does not index it again.
+    removed_at = models.DateTimeField(_("Entfernt am"), null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
