@@ -1,4 +1,4 @@
-{% extends "web/base.html" %}{% load i18n %}
+{% extends "web/base.html" %}{% load i18n jeeves_text %}
 {% block title %}{{ proposal.title }} · Jeeves{% endblock %}
 {% block content %}
 <section class="card {% if proposal.status in open_states %}needs{% endif %}">
@@ -7,10 +7,20 @@
     <div class="t" style="font-size:17px">{{ proposal.title }}</div>
     <div class="s">{{ proposal.summary }}</div>
     <span class="tag status-{{ proposal.status }}">{{ proposal.get_status_display }}</span>
+    {% if sentry_notice and sentry_notice.resolved_at %}<span class="tag ctx">{% translate "In Sentry gelöst" %}</span>{% endif %}
     {% for ctx in proposal.contexts %}<span class="tag ctx">{{ ctx }}</span>{% endfor %}
     <span class="muted small">{{ proposal.skill }} · {{ proposal.run_urn }} · {% translate "läuft ab" %} {{ proposal.expires_at|date:"d.m.Y H:i" }}</span>
   </div>
-  {% if run %}<details><summary class="muted">{% translate "Ergebnis des Skills" %}</summary><pre>{{ run_result }}</pre></details>{% endif %}
+  {% if run and run.result %}
+  <div class="result">
+    {% for row in run.result|result_fields %}
+    <div class="field"><span class="label">{{ row.label }}</span>
+      {% if row.long %}<div class="md">{{ row.value|markdown }}</div>{% elif row.is_text %}<span class="value">{{ row.value }}</span>{% else %}<pre>{{ row.value }}</pre>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  <details><summary class="muted small">{% translate "Rohdaten des Skills" %}</summary><pre>{{ run_result }}</pre></details>
+  {% endif %}
 </section>
 
 <section class="card">
@@ -40,6 +50,8 @@
     <input type="hidden" name="fingerprint" value="{{ proposal.fingerprint }}">
     <input type="text" name="note" placeholder="{% translate 'Notiz (optional)' %}" style="max-width:360px">
     {% if proposal.status == "pending" %}<button class="btn ok" formaction="{% url 'web:proposal_approve' proposal.pk %}">{% translate "Freigeben" %}</button>{% endif %}
+    {% if sentry_notice and not sentry_notice.resolved_at and proposal.status == "unclear" %}<button class="btn" formaction="{% url 'web:proposal_reanalyse' proposal.pk %}">{% translate "Neu analysieren" %}</button>{% endif %}
+    {% if sentry_issue %}<button class="btn no" formaction="{% url 'web:proposal_discard' proposal.pk %}" title="{% translate 'Schließt den Vorschlag und stellt den Sentry-Hinweis ruhig' %}">{% blocktranslate %}Verwerfen: nichts zu tun{% endblocktranslate %}</button>{% endif %}
     <button class="btn no" formaction="{% url 'web:proposal_reject' proposal.pk %}">{% if proposal.status == "unclear" %}{% translate "Erledigt" %}{% else %}{% translate "Ablehnen" %}{% endif %}</button>
   </form>
 </section>

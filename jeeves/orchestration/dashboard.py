@@ -12,7 +12,8 @@ from jeeves.ai import gateway
 from jeeves.approvals.models import Proposal
 from jeeves.connections.health import overview
 
-from .models import Autonomy, Notice, Task
+from .models import Autonomy, Task
+from .notices import open_notices
 
 
 def _today_start():
@@ -29,7 +30,7 @@ def core(user) -> dict:
     working = tasks.filter(status__in=(Task.Status.QUEUED, Task.Status.RUNNING)).count()
     held = tasks.filter(status=Task.Status.HELD).count()
     needs = Proposal.objects.filter(on_behalf_of=user, status__in=Proposal.OPEN).count()
-    needs += Notice.objects.filter(on_behalf_of=user, resolved_at__isnull=True).count()
+    needs += open_notices(user).count()
     done_today = tasks.filter(status=Task.Status.DONE, finished_at__gte=_today_start()).count()
     if paused:
         state = "paused"
