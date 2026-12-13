@@ -383,3 +383,68 @@ class OfferLinterTests(TempSkills):
         write_skill(self.root, meta=meta)
         skill = load("triage")
         self.assertEqual((skill.label, skill.suggest_for), ("Als Beleg ablegen", ("upload",)))
+
+
+class DraftTests(TestCase):
+    def setUp(self):
+        import tempfile
+
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = Path(self.tmp.name) / "repo"
+        self.local = Path(self.tmp.name) / "local"
+        self.repo.mkdir()
+        self.dirs = override_settings(
+            JEEVES_SKILLS_DIR=str(self.repo), JEEVES_LOCAL_SKILLS_DIR=str(self.local)
+        )
+        self.dirs.enable()
+        write_skill(self.repo)
+        self.user = get_user_model().objects.create_user("christian")
+        self.yaml = (self.repo / "triage" / "jeeves.yaml").read_text()
+        self.md = (
+            (self.repo / "triage" / "SKILL.md").read_text().replace("name: triage", "name: notiz")
+        )
+
+    def tearDown(self):
+        self.dirs.disable()
+        self.tmp.cleanup()
+
+    def test_accept_writes_the_skill_and_it_loads(self):
+        from jeeves.skills import drafts
+        from jeeves.skills.definition import load
+
+        draft = drafts.save("notiz", self.md, self.yaml, on_behalf_of=self.user)
+        self.assertEqual(draft.problems, [])
+        with self.assertRaises(SkillInvalid):
+            load("notiz")
+        drafts.accept(draft, by_user=self.user)
+        self.assertEqual(load("notiz").name, "notiz")
+        self.assertTrue((self.local / "notiz" / "SKILL.md").is_file())
+        with self.assertRaises(drafts.DraftError):
+            drafts.accept(draft, by_user=self.user)
+
+    def test_draft_with_problems_cannot_be_accepted(self):
+        from jeeves.skills import drafts
+
+        draft = drafts.save("notiz", "kaputt", self.yaml, on_behalf_of=self.user)
+        self.assertTrue(draft.problems)
+        with self.assertRaises(drafts.DraftError) as ctx:
+            drafts.accept(draft, by_user=self.user)
+        self.assertEqual(ctx.exception.reason, "lint_problems")
+
+    def test_repository_skill_wins_and_cannot_be_drafted(self):
+        from jeeves.skills import drafts
+        from jeeves.skills.definition import skill_folder
+
+        with self.assertRaises(drafts.DraftError):
+            drafts.save("triage", self.md, self.yaml, on_behalf_of=self.user)
+        (self.local / "triage").mkdir(parents=True)
+        self.assertEqual(skill_folder("triage"), self.repo / "triage")
+
+    def test_new_draft_replaces_the_open_one(self):
+        from jeeves.skills import drafts
+        from jeeves.skills.models import SkillDraft
+
+        first = drafts.save("notiz", self.md, self.yaml, on_behalf_of=self.user)
+        drafts.save("notiz", self.md, self.yaml, on_behalf_of=self.user)
+        first.refresh_from_db()
+        self.assertEqual(first.status, SkillDraft.Status.DISCARDED)

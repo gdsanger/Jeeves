@@ -33,3 +33,9 @@ Background worker: `python manage.py qcluster`.
 
 Docker Compose on the Linux box, deployed automatically after every merge to `main`:
 see [docs/deployment.md](docs/deployment.md) and ADR 0031.
+
+## Connecting Claude (MCP)
+
+Jeeves serves MCP at `https://<JEEVES_BASE_URL>/mcp`, protected by its own OAuth 2.1 server.
+In Claude, add a custom connector with that URL; Claude registers itself and you log in with
+your Jeeves account. Approvals, skill drafts and the emergency stop stay in the app (ADR 0033).

@@ -53,5 +53,6 @@ below it, never above. Checked by `lint-imports`.
   quick actions and AI-first upload with three suggestions (ADR 0027)
 - **K4** Context: index with hybrid search and file text for skills (ADR 0028); Outline as
   first source (ADR 0029); memory with confirmed facts and experience (ADR 0030)
-- **Before K5** OAuth client for MCP connections and connection page (ADR 0031); Jeeves MCP server
+- **Before K5** OAuth client for MCP connections and connection page (ADR 0032); Jeeves MCP
+  server with OAuth and skill drafts (ADR 0033)
 - **K5** First real flow: central mail intake

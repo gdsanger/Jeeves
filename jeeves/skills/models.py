@@ -49,3 +49,40 @@ class SkillRun(models.Model):
     @property
     def urn(self) -> URN:
         return URN("jeeves", "run", str(self.pk))
+
+
+class SkillDraft(models.Model):
+    """A skill written by AI through the Jeeves MCP server. It takes effect only after a person
+    accepts it in the app (ADR 0033)."""
+
+    class Status(models.TextChoices):
+        DRAFT = "draft", _("Entwurf")
+        ACCEPTED = "accepted", _("Übernommen")
+        DISCARDED = "discarded", _("Verworfen")
+
+    name = models.CharField(_("Skill"), max_length=64)
+    skill_md = models.TextField()
+    jeeves_yaml = models.TextField()
+    problems = models.JSONField(default=list, blank=True)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.DRAFT)
+    note = models.CharField(_("Notiz"), max_length=500, blank=True)
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+
+    class Meta:
+        verbose_name = _("Skill-Entwurf")
+        verbose_name_plural = _("Skill-Entwürfe")
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.name} ({self.status})"
+
+    @property
+    def urn(self) -> URN:
+        return URN("jeeves", "skilldraft", str(self.pk))

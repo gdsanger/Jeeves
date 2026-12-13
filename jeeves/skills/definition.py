@@ -80,7 +80,24 @@ class Skill:
 
 
 def skills_dir() -> Path:
+    """Skills shipped with the repository (reviewed through git)."""
     return Path(settings.JEEVES_SKILLS_DIR)
+
+
+def local_skills_dir() -> Path | None:
+    """Skills accepted in the app from drafts (ADR 0033); ``None`` if not configured."""
+    value = getattr(settings, "JEEVES_LOCAL_SKILLS_DIR", "")
+    return Path(value) if value else None
+
+
+def skill_folder(name: str) -> Path | None:
+    """Folder of a skill. A repository skill always wins; local skills never shadow it."""
+    if not NAME_RE.match(name):
+        return None
+    for root in (skills_dir(), local_skills_dir()):
+        if root is not None and (root / name).is_dir():
+            return root / name
+    return None
 
 
 def _split_frontmatter(text: str) -> tuple[dict | None, str]:
@@ -233,8 +250,8 @@ def _version(folder: Path) -> str:
 def load(name: str) -> Skill:
     if not NAME_RE.match(name):
         raise SkillInvalid(name, ["invalid skill name"])
-    folder = skills_dir() / name
-    if not folder.is_dir():
+    folder = skill_folder(name)
+    if folder is None:
         raise SkillInvalid(name, ["skill not found"])
     problems = lint(folder)
     if problems:
@@ -288,7 +305,11 @@ def valid_skills() -> list[Skill]:
 
 
 def all_skill_folders() -> list[Path]:
-    root = skills_dir()
-    if not root.is_dir():
-        return []
-    return sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith("."))
+    folders: dict[str, Path] = {}
+    for root in (skills_dir(), local_skills_dir()):
+        if root is None or not root.is_dir():
+            continue
+        for p in root.iterdir():
+            if p.is_dir() and not p.name.startswith(".") and p.name not in folders:
+                folders[p.name] = p
+    return [folders[name] for name in sorted(folders)]

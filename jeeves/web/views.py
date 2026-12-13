@@ -32,8 +32,9 @@ from jeeves.orchestration import dashboard
 from jeeves.orchestration import service as orchestration
 from jeeves.orchestration.models import Autonomy, Suggestion, Task
 from jeeves.rules.models import Rule
-from jeeves.skills.definition import all_skill_folders, lint
-from jeeves.skills.models import SkillRun
+from jeeves.skills import drafts as skill_drafts
+from jeeves.skills.definition import all_skill_folders, lint, skill_folder
+from jeeves.skills.models import SkillDraft, SkillRun
 from jeeves.storage import service as storage
 from jeeves.storage.models import Upload
 
@@ -228,6 +229,10 @@ def studio(request):
             "nav": "studio",
             "skills": skills,
             "agents": _agents_raw(),
+            "drafts": [
+                {"replaces": skill_folder(d.name) is not None, **_draft_dict(d)}
+                for d in SkillDraft.objects.filter(status=SkillDraft.Status.DRAFT)
+            ],
             "rules": Rule.objects.all(),
             "tools": tools,
             "unclassified": tools.filter(classification=Tool.Classification.UNCLASSIFIED).count(),
@@ -561,3 +566,32 @@ def connection_sync_tools(request, pk: int):
             request, _("Abgleich fehlgeschlagen (%(reason)s).") % {"reason": exc.error_type}
         )
     return redirect("web:connections")
+
+
+def _draft_dict(draft: SkillDraft) -> dict:
+    return {
+        "pk": draft.pk,
+        "name": draft.name,
+        "note": draft.note,
+        "problems": draft.problems,
+        "skill_md": draft.skill_md,
+        "jeeves_yaml": draft.jeeves_yaml,
+        "created_at": draft.created_at,
+    }
+
+
+@login_required
+@require_POST
+def draft_decide(request, pk: int, decision: str):
+    if decision not in ("accept", "discard"):
+        raise Http404
+    draft = get_object_or_404(SkillDraft, pk=pk, on_behalf_of=request.user)
+    try:
+        if decision == "accept":
+            skill_drafts.accept(draft, by_user=request.user)
+            messages.success(request, _("Skill %(name)s ist aktiv.") % {"name": draft.name})
+        else:
+            skill_drafts.discard(draft, by_user=request.user)
+    except skill_drafts.DraftError as exc:
+        messages.error(request, _("Nicht möglich (%(reason)s).") % {"reason": exc.reason})
+    return redirect("web:studio")

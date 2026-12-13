@@ -186,7 +186,7 @@ class Mailbox(models.Model):
 
 
 class OAuthGrant(models.Model):
-    """OAuth state of one MCP connection (ADR 0031). Tokens and client secret are encrypted
+    """OAuth state of one MCP connection (ADR 0032). Tokens and client secret are encrypted
     together in one blob and never shown; only status and expiry are visible."""
 
     class Status(models.TextChoices):

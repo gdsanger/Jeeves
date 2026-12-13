@@ -46,6 +46,7 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "django.contrib.postgres",
     "django_q",
+    "oauth2_provider",
     *JEEVES_APPS,
 ]
 
@@ -235,4 +236,50 @@ LOGGING = {
     "root": {"handlers": ["console"], "level": "INFO"},
     # httpx logs full URLs at INFO (mailbox addresses, delta tokens).
     "loggers": {"httpx": {"level": "WARNING"}, "httpcore": {"level": "WARNING"}},
+}
+
+
+# Skills accepted in the app from drafts written through MCP (ADR 0033). In the container this
+# lives on the media volume so it survives deploys; repository skills stay in JEEVES_SKILLS_DIR.
+JEEVES_LOCAL_SKILLS_DIR = env("JEEVES_LOCAL_SKILLS_DIR", default="")
+
+# Jeeves as MCP server and OAuth 2.1 authorization server for Claude (ADR 0033).
+JEEVES_BASE_URL = env("JEEVES_BASE_URL", default="http://localhost:8000").rstrip("/")
+MCP_RESOURCE_URL = f"{JEEVES_BASE_URL}/mcp"
+MCP_SCOPE = "jeeves"
+# Redirect URIs that may register through Dynamic Client Registration (exact match).
+MCP_ALLOWED_REDIRECT_URIS = env.list(
+    "MCP_ALLOWED_REDIRECT_URIS",
+    default=["https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback"],
+)
+# Origins allowed to call /mcp from a browser (DNS rebinding protection).
+MCP_ALLOWED_ORIGINS = env.list(
+    "MCP_ALLOWED_ORIGINS", default=["https://claude.ai", "https://claude.com"]
+)
+OAUTH2_PROVIDER = {
+    "SCOPES": {MCP_SCOPE: "Zugriff auf Jeeves über Claude"},
+    "DEFAULT_SCOPES": [MCP_SCOPE],
+    "OIDC_ISS_ENDPOINT": JEEVES_BASE_URL,
+    "PKCE_REQUIRED": True,
+    "ACCESS_TOKEN_EXPIRE_SECONDS": 3600,
+    "REFRESH_TOKEN_EXPIRE_SECONDS": 30 * 24 * 3600,
+    "ROTATE_REFRESH_TOKEN": True,
+    "REFRESH_TOKEN_REUSE_PROTECTION": True,
+    "REQUEST_APPROVAL_PROMPT": "auto",
+    "ALLOWED_REDIRECT_URI_SCHEMES": ["https"],
+    "DCR_ENABLED": True,
+    "DCR_REGISTRATION_PERMISSION_CLASSES": ("jeeves.mcp_server.oauth.AllowedRedirectUris",),
+    "OAUTH2_RESPONSE_TYPES_SUPPORTED": ["code"],
+    "OAUTH2_GRANT_TYPES_SUPPORTED": ["authorization_code", "refresh_token"],
+    "OAUTH2_TOKEN_ENDPOINT_AUTH_METHODS_SUPPORTED": [
+        "none",
+        "client_secret_post",
+        "client_secret_basic",
+    ],
+    "COMPLIANT_BCP_RFC9700_IMPLICIT_GRANT": True,
+    "COMPLIANT_BCP_RFC9700_PASSWORD_GRANT": True,
+    "COMPLIANT_BCP_RFC9700_PKCE_METHOD": True,
+    "COMPLIANT_BCP_RFC9700_ACCESS_TOKEN_TRANSPORT": True,
+    "COMPLIANT_BCP_RFC9700_AUTHZ_RESPONSE_ISS": True,
+    "COMPLIANT_BCP_RFC9700_TOKEN_STORAGE": True,
 }

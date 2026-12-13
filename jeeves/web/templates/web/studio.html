@@ -2,6 +2,25 @@
 {% block title %}{% translate "Studio" %} · Jeeves{% endblock %}
 {% block content %}
 <p class="muted">{% translate "Rohansicht. Skills entstehen und ändern sich über die KI (Jeeves-MCP), Regeln und Werkzeuge vorerst über die Verwaltung." %} <a href="{% url 'admin:index' %}">{% translate "Verwaltung" %}</a></p>
+{% if drafts %}
+<section class="card">
+  <h2>{% translate "Skill-Entwürfe" %}<span class="count">{{ drafts|length }}</span></h2>
+  <p class="muted small">{% translate "Von der KI über MCP angelegt. Wirksam erst, wenn du sie übernimmst." %}</p>
+  {% for draft in drafts %}
+  <div class="item">
+    <div class="t">{{ draft.name }} {% if draft.replaces %}<span class="tag">{% translate "ersetzt bestehenden Skill" %}</span>{% else %}<span class="tag">{% translate "neu" %}</span>{% endif %} {% if draft.problems %}<span class="tag cat-C">{% translate "ungültig" %}</span>{% endif %}</div>
+    <div class="s muted small">{{ draft.created_at|date:"d.m. H:i" }}{% if draft.note %} · {{ draft.note }}{% endif %}</div>
+    {% for p in draft.problems %}<div class="s status-error">{{ p }}</div>{% endfor %}
+    <details><summary class="muted small">SKILL.md</summary><pre>{{ draft.skill_md }}</pre></details>
+    <details><summary class="muted small">jeeves.yaml</summary><pre>{{ draft.jeeves_yaml }}</pre></details>
+    <div class="btns">
+      {% if not draft.problems %}<form method="post" action="{% url 'web:draft_decide' draft.pk 'accept' %}">{% csrf_token %}<button class="btn primary">{% translate "Übernehmen" %}</button></form>{% endif %}
+      <form method="post" action="{% url 'web:draft_decide' draft.pk 'discard' %}">{% csrf_token %}<button class="btn">{% translate "Verwerfen" %}</button></form>
+    </div>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
 <section class="card">
   <h2>{% translate "Skills" %}<span class="count">{{ skills|length }}</span></h2>
   {% for skill in skills %}

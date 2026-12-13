@@ -400,3 +400,46 @@ class ConnectionsPageTests(TestCase):
             "/verbindungen/oauth/callback/", {"state": "x", "code": "c"}, follow=True
         )
         self.assertContains(response, "state_mismatch")
+
+
+class DraftReviewTests(TestCase):
+    def setUp(self):
+        from jeeves.skills.tests import write_skill
+
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        (root / "repo").mkdir()
+        write_skill(root / "repo")
+        self.dirs = override_settings(
+            JEEVES_SKILLS_DIR=str(root / "repo"), JEEVES_LOCAL_SKILLS_DIR=str(root / "local")
+        )
+        self.dirs.enable()
+        self.root = root
+        self.user = get_user_model().objects.create_user("christian", password="pw")
+        self.client.force_login(self.user)
+
+    def tearDown(self):
+        self.dirs.disable()
+        self.tmp.cleanup()
+
+    def draft(self):
+        from jeeves.skills import drafts
+
+        md = (self.root / "repo/triage/SKILL.md").read_text().replace("name: triage", "name: notiz")
+        yml = (self.root / "repo/triage/jeeves.yaml").read_text()
+        return drafts.save("notiz", md, yml, on_behalf_of=self.user)
+
+    def test_studio_shows_draft_and_accept_activates_it(self):
+        draft = self.draft()
+        self.assertContains(self.client.get("/studio/"), "Skill-Entwürfe")
+        self.client.post(f"/studio/entwuerfe/{draft.pk}/accept/")
+        self.assertTrue((self.root / "local/notiz/SKILL.md").is_file())
+
+    def test_foreign_draft_and_unknown_decision_are_404(self):
+        draft = self.draft()
+        self.assertEqual(
+            self.client.post(f"/studio/entwuerfe/{draft.pk}/publish/").status_code, 404
+        )
+        other = get_user_model().objects.create_user("fremd")
+        self.client.force_login(other)
+        self.assertEqual(self.client.post(f"/studio/entwuerfe/{draft.pk}/accept/").status_code, 404)

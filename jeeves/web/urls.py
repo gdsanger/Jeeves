@@ -20,6 +20,7 @@ urlpatterns = [
     path("kontext/", views.context_search, name="context"),
     path("gedaechtnis/", views.memory_page, name="memory"),
     path("verbindungen/", views.connections_page, name="connections"),
+    path("studio/entwuerfe/<int:pk>/<str:decision>/", views.draft_decide, name="draft_decide"),
     path("verbindungen/<int:pk>/anmelden/", views.connection_login, name="connection_login"),
     path("verbindungen/<int:pk>/werkzeuge/", views.connection_sync_tools, name="connection_tools"),
     path("verbindungen/oauth/callback/", views.oauth_callback, name="oauth_callback"),

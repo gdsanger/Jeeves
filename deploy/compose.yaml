@@ -15,6 +15,8 @@ x-app: &app
     DATABASE_URL: postgres://${POSTGRES_USER:-jeeves}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD missing}@db:5432/${POSTGRES_DB:-jeeves}
     JEEVES_EMBEDDINGS_BASE_URL: ${JEEVES_EMBEDDINGS_BASE_URL:-http://ollama:11434/v1}
     JEEVES_BEHIND_TLS_PROXY: ${JEEVES_BEHIND_TLS_PROXY:-true}
+    # Skills accepted from drafts live on the media volume and survive deploys (ADR 0033).
+    JEEVES_LOCAL_SKILLS_DIR: ${JEEVES_LOCAL_SKILLS_DIR:-/app/media/skills}
   restart: unless-stopped
   # Uploads when no S3 bucket is configured (development fallback); with S3 it stays empty.
   volumes:

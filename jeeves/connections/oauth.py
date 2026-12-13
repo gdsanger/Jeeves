@@ -1,4 +1,4 @@
-"""OAuth 2.1 for MCP connections (ADR 0031).
+"""OAuth 2.1 for MCP connections (ADR 0032).
 
 Follows the MCP authorization spec: discovery of the protected resource (RFC 9728) and its
 authorization server (RFC 8414), dynamic client registration (RFC 7591) as a public client,

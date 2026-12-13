@@ -2,7 +2,7 @@
 
 Synchronous facade over the async ``mcp`` SDK, because callers run in Django views and
 django-q workers. Authentication: with ``config.auth == "oauth"`` the access token comes from
-``jeeves.connections.oauth`` (refreshed when due, ADR 0031); otherwise the connection secret is
+``jeeves.connections.oauth`` (refreshed when due, ADR 0032); otherwise the connection secret is
 sent as a bearer token.
 """
 

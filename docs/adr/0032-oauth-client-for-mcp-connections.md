@@ -1,4 +1,4 @@
-# ADR 0031: OAuth client for MCP connections
+# ADR 0032: OAuth client for MCP connections
 
 - Status: Accepted
 - Date: 2026-12-13
