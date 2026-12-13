@@ -1,4 +1,4 @@
-"""Send one test error to Sentry to check the setup (ADR 0038)."""
+"""Send one test error to Sentry to check the setup (ADR 0039)."""
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError

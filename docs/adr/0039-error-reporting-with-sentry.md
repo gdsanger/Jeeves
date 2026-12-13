@@ -1,4 +1,4 @@
-# ADR 0038: Error reporting with Sentry
+# ADR 0039: Error reporting with Sentry
 
 - Status: Accepted
 - Date: 2026-12-13

@@ -1,4 +1,4 @@
-"""Error reports carry metadata only (ADR 0038)."""
+"""Error reports carry metadata only (ADR 0039)."""
 
 import logging
 

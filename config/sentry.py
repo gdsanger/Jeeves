@@ -1,4 +1,4 @@
-"""Error reporting to Sentry (ADR 0038).
+"""Error reporting to Sentry (ADR 0039).
 
 Sentry is off unless ``SENTRY_DSN`` is set; the DSN lives in the environment
 (``/etc/jeeves/jeeves.env``), never in the repository. Web and worker both load the

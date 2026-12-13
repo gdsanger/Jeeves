@@ -49,7 +49,7 @@ class AiHttpTimeoutNestingContract(SimpleTestCase):
 
 
 class ErrorReportsCarryMetadataOnlyContract(SimpleTestCase):
-    """Sentry collects no content: no bodies, prompts, results or frame variables (ADR 0038)."""
+    """Sentry collects no content: no bodies, prompts, results or frame variables (ADR 0039)."""
 
     def test_every_content_category_is_switched_off(self):
         from config.sentry import DATA_COLLECTION
