@@ -197,6 +197,17 @@ class NoticeViewTests(TestCase):
         self.assertEqual(response.context["open_count"], 1)
         self.assertNotContains(response, "Nichts offen. Alles erledigt.")
 
+    def test_needs_card_refreshes_itself(self):
+        home = self.client.get(reverse("web:home"))
+        self.assertContains(home, f'hx-get="{reverse("web:live_needs")}"')
+        live = self.client.get(reverse("web:live_needs"))
+        self.assertContains(live, "Abhol- und Quittungs-API")
+        self.assertEqual(live.context["open_count"], 1)
+        Notice.objects.update(resolved_at="2026-12-13T08:00:00Z")
+        live = self.client.get(reverse("web:live_needs"))
+        self.assertContains(live, "Nichts offen. Alles erledigt.")
+        self.assertNotContains(live, "<html")
+
     def test_inbox_lists_notices(self):
         self.assertContains(self.client.get(reverse("web:inbox")), "Hinweise aus Fachanwendungen")
 
