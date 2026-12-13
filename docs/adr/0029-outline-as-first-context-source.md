@@ -27,6 +27,14 @@ find them, but never change them.
 - Schedule `jeeves:sync-sources` every 15 minutes. Every sync is audited (counts and error type
   only). The "Kontext" page shows the sync state.
 
+## Amendment (2026-12-13)
+
+- Reindexing works chunk batch by chunk batch (8 chunks), each batch committed on its own, so a
+  large document can never block the queue when a job is cut off.
+- Embedding requests have their own HTTP timeout (`JEEVES_EMBEDDINGS_HTTP_TIMEOUT`, 45 s); budget
+  plus one batch stays below the cluster timeout (contract test).
+- `manage.py reindex_context` checks the host and embeds everything pending at once.
+
 ## Consequences
 
 - A document is searchable by keywords within 15 minutes and by meaning shortly after.

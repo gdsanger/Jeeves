@@ -178,6 +178,9 @@ JEEVES_EMBEDDINGS_BASE_URL = env("JEEVES_EMBEDDINGS_BASE_URL", default="")
 JEEVES_EMBEDDINGS_API_KEY = env("JEEVES_EMBEDDINGS_API_KEY", default="")
 # Embedding model in the price table (provider "embeddings", ADR 0021). A change means re-index.
 JEEVES_EMBEDDINGS_MODEL = env("JEEVES_EMBEDDINGS_MODEL", default="bge-m3")
+# One embedding batch must fit, together with the reindex budget, inside the short cluster
+# timeout of scheduled jobs (contract test).
+JEEVES_EMBEDDINGS_HTTP_TIMEOUT = 45
 # Most characters of a source's text handed to a skill (ADR 0028).
 JEEVES_CONTEXT_TEXT_MAX_CHARS = 60_000
 JEEVES_OUTLINE_FULL_SYNC_HOURS = 24

@@ -30,7 +30,7 @@ class EmbeddingsProvider:
             self._http = httpx.Client(
                 base_url=settings.JEEVES_EMBEDDINGS_BASE_URL.rstrip("/"),
                 headers=headers,
-                timeout=settings.JEEVES_CONNECTION_HTTP_TIMEOUT,
+                timeout=settings.JEEVES_EMBEDDINGS_HTTP_TIMEOUT,
             )
         return self._http
 
