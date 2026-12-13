@@ -114,7 +114,9 @@ def qualify(todo: Todo, *, by_user) -> Task | None:
             origin_urn=str(todo.urn),
             followup=Task.Followup.QUALIFY_TODO,
         )
-        Todo.objects.filter(pk=todo.pk).update(qualification=Todo.Qualification.RUNNING)
+        Todo.objects.filter(pk=todo.pk).update(
+            qualification=Todo.Qualification.RUNNING, qualification_error=""
+        )
     return task
 
 
@@ -136,6 +138,15 @@ def _due(value) -> date | None:
         return None
 
 
+def _failure(run) -> str:
+    """Why a qualification run gave nothing usable, as a short code (metadata, no model text)."""
+    if run is None:
+        return "timeout"
+    if run.status == SkillRun.Status.UNCLEAR:
+        return "unclear"
+    return (run.error_type or run.status or "error")[:100]
+
+
 def apply_qualification(task: Task, run) -> bool:
     """Copy a qualification result into its todo, field by field (code, not the model, writes).
 
@@ -150,7 +161,8 @@ def apply_qualification(task: Task, run) -> bool:
         result = run.result if run is not None else None
         if run is None or run.status != SkillRun.Status.OK or not isinstance(result, dict):
             todo.qualification = Todo.Qualification.FAILED
-            todo.save(update_fields=["qualification"])
+            todo.qualification_error = _failure(run)
+            todo.save(update_fields=["qualification", "qualification_error"])
             return False
         if todo.status != Todo.Status.OPEN or (todo.edited_at and todo.edited_at > task.created_at):
             todo.qualification = Todo.Qualification.DONE
@@ -169,6 +181,7 @@ def apply_qualification(task: Task, run) -> bool:
         todo.next_step = next_step if next_step in Todo.Next.values else ""
         todo.next_reason = _text(result.get("next_reason"), 300) or ""
         todo.qualification = Todo.Qualification.DONE
+        todo.qualification_error = ""
         todo.qualified_at = timezone.now()
         todo.save()
         _index(todo)

@@ -11,7 +11,7 @@
     {% if todo.product %}<span class="tag ctx">{{ todo.product }}</span>{% endif %}
   </div>
   {% if todo.next_step %}<p class="why"><b>{% translate "Empfehlung:" %} {{ todo.get_next_step_display }}</b>{% if todo.next_reason %} · {{ todo.next_reason }}{% endif %}</p>{% endif %}
-  {% if todo.qualification == "failed" %}<p class="why">{% translate "Die Qualifizierung ist fehlgeschlagen. Du kannst sie neu anstoßen." %}</p>{% endif %}
+  {% if todo.qualification == "failed" %}<p class="why">{% translate "Die Qualifizierung ist fehlgeschlagen." %}{% if todo.qualification_problem %} {{ todo.qualification_problem }}{% endif %} {% translate "Du kannst sie neu anstoßen." %}</p>{% endif %}
   {% if todo.description %}<div class="prose md">{{ todo.description|markdown }}</div>{% endif %}
   <p class="muted small">{% translate "Ursprünglich notiert" %} ({{ todo.created_at|date:"d.m.Y H:i" }}):</p>
   <blockquote class="raw">{{ todo.text|linebreaksbr }}</blockquote>

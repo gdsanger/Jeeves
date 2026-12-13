@@ -23,6 +23,46 @@ FALLBACK_BETA = "server-side-fallback-2026-07-01"
 FALLBACK_MODELS = frozenset({"claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2"})
 
 
+# JSON Schema keywords the structured-output API rejects with HTTP 400. They are dropped from the
+# schema sent to the API only; the caller still validates the answer against the full schema
+# (``jeeves.skills.runner.parse_envelope``), so the constraint is kept, just checked by code.
+UNSUPPORTED_SCHEMA_KEYWORDS = frozenset(
+    {
+        "minimum",
+        "maximum",
+        "exclusiveMinimum",
+        "exclusiveMaximum",
+        "multipleOf",
+        "minLength",
+        "maxLength",
+        "minItems",
+        "maxItems",
+        "uniqueItems",
+    }
+)
+
+
+# Keywords whose value maps names to subschemas: the names are data, never keywords.
+_NAMED_SUBSCHEMAS = frozenset({"properties", "patternProperties", "$defs", "definitions"})
+
+
+def api_schema(schema):
+    """The schema without keywords the API does not support, recursively."""
+    if isinstance(schema, list):
+        return [api_schema(item) for item in schema]
+    if not isinstance(schema, dict):
+        return schema
+    cleaned = {}
+    for key, value in schema.items():
+        if key in UNSUPPORTED_SCHEMA_KEYWORDS:
+            continue
+        if key in _NAMED_SUBSCHEMAS and isinstance(value, dict):
+            cleaned[key] = {name: api_schema(sub) for name, sub in value.items()}
+        else:
+            cleaned[key] = api_schema(value)
+    return cleaned
+
+
 def _message(message: Message) -> dict:
     """Plain text, or content blocks with the attachments first (images and PDFs)."""
     if not message.attachments:
@@ -71,7 +111,10 @@ class AnthropicProvider:
         if request.effort:
             output_config["effort"] = request.effort
         if request.json_schema is not None:
-            output_config["format"] = {"type": "json_schema", "schema": request.json_schema}
+            output_config["format"] = {
+                "type": "json_schema",
+                "schema": api_schema(request.json_schema),
+            }
         if output_config:
             params["output_config"] = output_config
         if request.model in FALLBACK_MODELS:
