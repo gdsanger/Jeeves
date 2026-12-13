@@ -23,6 +23,15 @@
   {% endif %}
 </section>
 
+{% if missing_rule_project %}
+<section class="card needs">
+  <h2>{% translate "Regel fehlt" %}</h2>
+  <p>{% blocktranslate with project=missing_rule_project %}Für das Sentry-Projekt „{{ project }}“ gibt es noch keine Regel, die das Agira-Projekt und den Typ festlegt. Deshalb fehlt die Aktion „Issue anlegen“.{% endblocktranslate %}</p>
+  <p class="btns"><a class="btn ok" href="{{ rule_add_url }}" target="_blank" rel="noopener">{% translate "Regel anlegen" %}</a>
+  <span class="muted small">{% translate "Agira-Projekt und Typ statt der 0 eintragen, speichern, dann hier „Neu analysieren“." %}</span></p>
+</section>
+{% endif %}
+
 <section class="card">
   <h2>{% translate "Aktionen" %}</h2>
   {% for action in actions %}
