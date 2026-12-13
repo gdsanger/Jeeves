@@ -1,7 +1,7 @@
 """Create, decide and execute proposals.
 
-``approve`` and ``reject`` are called from the app only, never from the MCP server or a chat
-(contract test). Category A proposals are approved by rule, on behalf of the principal.
+``approve``, ``reject`` and ``discard`` are called from the app only, never from the MCP server
+or a chat (contract test). Category A proposals are approved by rule, on behalf of the principal.
 Execution is at most once per action; an execution that has started is never repeated.
 """
 
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 from datetime import timedelta
 
 from django.conf import settings
@@ -24,6 +25,22 @@ from jeeves.core.urn import URN, InvalidURN
 from jeeves.storage.models import Upload
 
 from .models import ActionExecution, Proposal, fingerprint
+
+TITLE_MAX = 160
+
+
+def short_title(text: str, limit: int = TITLE_MAX) -> str:
+    """A title that never ends mid-word: the first sentence if it fits, else cut at the last
+    space before ``limit`` with an ellipsis. Model-written titles are often whole paragraphs."""
+    text = " ".join(str(text).split())
+    if len(text) <= limit:
+        return text
+    head = text[:limit]
+    ends = [m.end() for m in re.finditer(r"[.!?](?= )", head) if m.end() >= limit // 4]
+    if ends:
+        return head[: ends[0]]
+    cut = head[: limit - 1].rsplit(" ", 1)[0] if " " in head[: limit - 1] else head[: limit - 1]
+    return cut.rstrip(" ,;:-–") + "…"
 
 
 class ProposalError(Exception):
@@ -49,7 +66,7 @@ def create(
         run_urn=str(run_urn),
         category=category,
         status=Proposal.Status.UNCLEAR if unclear else Proposal.Status.PENDING,
-        title=title[:300],
+        title=short_title(title),
         summary=summary,
         actions=actions,
         fingerprint=fingerprint(category, actions),
@@ -133,15 +150,33 @@ def approve_by_rule(proposal: Proposal) -> Proposal:
 
 
 def reject(proposal: Proposal, *, by_user, note: str = "") -> Proposal:
+    """Reject a pending proposal. An unclear one has nothing to reject: closing it means the
+    person took care of it ("Erledigt")."""
+    status = (
+        Proposal.Status.DISMISSED
+        if proposal.status == Proposal.Status.UNCLEAR
+        else Proposal.Status.REJECTED
+    )
+    return _close(proposal, by_user=by_user, note=note, status=status, unclear_only=False)
+
+
+def discard(proposal: Proposal, *, by_user, note: str = "") -> Proposal:
+    """Close an unclear proposal as "nothing to do" ("Verwerfen"): unlike "Erledigt", the
+    person says Jeeves' case was not worth handling. Only for unclear proposals; a pending one
+    is rejected."""
+    return _close(
+        proposal, by_user=by_user, note=note, status=Proposal.Status.REJECTED, unclear_only=True
+    )
+
+
+def _close(proposal: Proposal, *, by_user, note: str, status: str, unclear_only: bool):
     with transaction.atomic():
         proposal = Proposal.objects.select_for_update().get(pk=proposal.pk)
         if proposal.status not in Proposal.OPEN:
             raise ProposalError("Proposal is not open.", reason="not_open")
-        proposal.status = (
-            Proposal.Status.DISMISSED
-            if proposal.status == Proposal.Status.UNCLEAR
-            else Proposal.Status.REJECTED
-        )
+        if unclear_only and proposal.status != Proposal.Status.UNCLEAR:
+            raise ProposalError("Proposal is not unclear.", reason="not_unclear")
+        proposal.status = status
         proposal.decided_at = timezone.now()
         proposal.decided_by = by_user
         proposal.decision_note = note
@@ -152,8 +187,34 @@ def reject(proposal: Proposal, *, by_user, note: str = "") -> Proposal:
         on_behalf_of=by_user,
         object_urn=proposal.urn,
         skill=proposal.skill,
+        details={"status": status},
     )
     return proposal
+
+
+def fold(proposals, *, into: Proposal) -> int:
+    """Close unclear proposals whose case another open proposal already carries to the person,
+    e.g. a step of an agent that itself ended unclear: one mail, one entry under "Braucht dich".
+    Only unclear proposals (they have no actions); a pending one stays a choice of its own."""
+    folded = 0
+    for candidate in proposals:
+        with transaction.atomic():
+            proposal = Proposal.objects.select_for_update().get(pk=candidate.pk)
+            if proposal.status != Proposal.Status.UNCLEAR or proposal.pk == into.pk:
+                continue
+            proposal.status = Proposal.Status.FOLDED
+            proposal.decided_at = timezone.now()
+            proposal.decision_note = f"Zusammengeführt mit {into.urn}"
+            proposal.save(update_fields=["status", "decided_at", "decision_note"])
+        audit.record(
+            action="approvals.folded",
+            on_behalf_of=proposal.on_behalf_of,
+            object_urn=proposal.urn,
+            skill=proposal.skill,
+            details={"into": str(into.urn)},
+        )
+        folded += 1
+    return folded
 
 
 def correct(proposal: Proposal, *, by_user, action_index: int, arguments: dict) -> Proposal:

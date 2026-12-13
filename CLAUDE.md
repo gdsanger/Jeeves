@@ -148,6 +148,9 @@ Contract tests that guard these rules are named after the rule
   rule. Only the app switches it.
 - Rules: most restrictive matching category wins; a run that is not `ok` is
   always C; a rule is validated against its schema before it is stored (ADR 0023).
+- An unclear proposal closes by a person's click as "Erledigt" (`dismissed`) or "Verwerfen"
+  (`rejected`). An agent that ends not ok carries its case: unclear proposals of its steps are
+  folded into its proposal by code, pending ones stay (ADR 0051).
 - Every executed action has exactly one `ActionExecution` row (unique per
   proposal and index); a failed action is never retried, it needs a new proposal.
 
