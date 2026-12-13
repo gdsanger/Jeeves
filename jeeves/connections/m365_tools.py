@@ -1,9 +1,9 @@
-"""Microsoft 365 as built-in tools behind the tool gate (ADR 0035).
+"""Microsoft 365 as built-in tools behind the tool gate (ADR 0035, ADR 0043).
 
 Jeeves' own writes to Microsoft 365 are offered like MCP tools, so they pass the same gate as
 any other write (ADR 0018): they are in the catalogue, blocked until a person classifies them,
-count against the connection's daily write limit and are never retried. The target of both
-tools is the mail (``mail_urn``); it is preset as target argument, so it can only come from a
+count against the connection's daily write limit and are never retried. The target of every
+tool is the mail (``mail_urn``); it is preset as target argument, so it can only come from a
 task's own inputs, a rule or a fixed value, never from model output.
 """
 
@@ -18,7 +18,11 @@ from .catalogue import ToolSpec
 from .mcp_client import ToolResult
 from .models import Connection, MailMessage
 
-TARGET_ARGS = {"mark_mail": ["mail_urn"], "reply_to_mail": ["mail_urn"]}
+TARGET_ARGS = {
+    "mark_mail": ["mail_urn"],
+    "reply_to_mail": ["mail_urn"],
+    "trash_mail": ["mail_urn"],
+}
 
 LABELS = {
     "proposal": "Vorschlag offen",
@@ -58,6 +62,20 @@ TOOLS = [
             "additionalProperties": False,
         },
         annotations={"readOnlyHint": False, "destructiveHint": False},
+    ),
+    ToolSpec(
+        name="trash_mail",
+        description=(
+            "Move a mail Jeeves has processed to the mailbox's Deleted Items folder. Recoverable "
+            "there; never a permanent delete."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {"mail_urn": MAIL_URN},
+            "required": ["mail_urn"],
+            "additionalProperties": False,
+        },
+        annotations={"readOnlyHint": False, "destructiveHint": True},
     ),
 ]
 
@@ -103,6 +121,13 @@ class M365Tools:
                     return _error("Empty reply.")
                 m365.reply(mail.mailbox, mail.graph_id, text, client=graph)
                 return _ok({"mail_urn": str(mail.urn), "replied": True})
+            if name == "trash_mail":
+                new_id = m365.move_to_trash(mail.mailbox, mail.graph_id, client=graph)
+                if new_id != mail.graph_id:
+                    # Later actions on this mail (a category, a reply) need its new id.
+                    mail.graph_id = new_id
+                    mail.save(update_fields=["graph_id", "updated_at"])
+                return _ok({"mail_urn": str(mail.urn), "trashed": True})
         except m365.GraphError as exc:
             return _error(f"Graph error {exc.status or exc.code}.")
         return _error("Unknown tool.")

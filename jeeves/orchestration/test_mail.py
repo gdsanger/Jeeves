@@ -40,10 +40,12 @@ PDF = b"%PDF-1.4 invoice"
 class Graph:
     """httpx MockTransport for token, delta, message fetch and the allow-listed writes."""
 
-    def __init__(self, message=None, categories=None):
+    def __init__(self, message=None, categories=None, master=None, master_status=200):
         self.requests = []
         self.message = message or {}
         self.categories = categories or []
+        self.master = master if master is not None else ["Jeeves"]
+        self.master_status = master_status
 
     def __call__(self, request: httpx.Request):
         self.requests.append(request)
@@ -72,6 +74,18 @@ class Graph:
             return httpx.Response(
                 200, json={"value": [{"id": "old"}], "@odata.deltaLink": DELTA + "?$deltatoken=1"}
             )
+        if path.endswith("/outlook/masterCategories"):
+            if self.master_status != 200:
+                return httpx.Response(
+                    self.master_status, json={"error": {"code": "ErrorAccessDenied"}}
+                )
+            if request.method == "GET":
+                return httpx.Response(
+                    200, json={"value": [{"displayName": n} for n in self.master]}
+                )
+            return httpx.Response(201, json=json.loads(request.content))
+        if request.method == "POST" and path.endswith("/move"):
+            return httpx.Response(201, json={"id": "m1-moved"})
         if request.method == "GET" and "/messages/" in path:
             if request.url.params.get("$select") == "categories":
                 return httpx.Response(200, json={"categories": self.categories})
@@ -235,6 +249,8 @@ class GraphWriteTests(MailBase):
             ("PATCH", "/users/a/messages/1", {"isRead": True}),
             ("POST", "/users/a/messages/1/forward", {"comment": "x"}),
             ("POST", "/users/a/messages/1/reply", {"comment": "x", "toRecipients": []}),
+            ("POST", "/users/a/messages/1/move", {"destinationId": "archive"}),
+            ("POST", "/users/a/outlook/masterCategories", {"displayName": "Privat"}),
         ]:
             with self.assertRaises(m365.GraphError):
                 client.write(method, path, body)
@@ -249,6 +265,40 @@ class GraphWriteTests(MailBase):
         self.assertEqual(
             json.loads(patch.content), {"categories": ["Rot", "Jeeves", "Jeeves: Spam"]}
         )
+
+    def test_mark_adds_missing_jeeves_categories_to_the_master_list(self):
+        # Outlook shows a category only if the master list knows it (2026-12-13).
+        stub = Graph(master=["Jeeves", "Rot"])
+        tools = M365Tools(self.conn, graph=self.graph(stub))
+        tools.call_tool("mark_mail", {"mail_urn": str(self.mail().urn), "label": "newsletter"})
+        created = [
+            json.loads(r.content)
+            for r in stub.requests
+            if r.method == "POST" and r.url.path.endswith("/masterCategories")
+        ]
+        self.assertEqual(created, [{"displayName": "Jeeves: Werbung", "color": "preset9"}])
+
+    def test_mark_still_categorises_without_mailbox_settings_permission(self):
+        stub = Graph(master_status=403)
+        tools = M365Tools(self.conn, graph=self.graph(stub))
+        with self.assertLogs("jeeves.connections.m365", "WARNING"):
+            result = tools.call_tool(
+                "mark_mail", {"mail_urn": str(self.mail().urn), "label": "info"}
+            )
+        self.assertFalse(result.is_error)
+        self.assertTrue(any(r.method == "PATCH" for r in stub.requests))
+
+    def test_trash_moves_to_deleted_items_and_keeps_the_new_id(self):
+        stub = Graph()
+        mail = self.mail()
+        tools = M365Tools(self.conn, graph=self.graph(stub))
+        result = tools.call_tool("trash_mail", {"mail_urn": str(mail.urn)})
+        self.assertFalse(result.is_error)
+        move = [r for r in stub.requests if r.url.path.endswith("/move")][0]
+        self.assertTrue(move.url.path.endswith("/messages/m1/move"))
+        self.assertEqual(json.loads(move.content), {"destinationId": "deleteditems"})
+        mail.refresh_from_db()
+        self.assertEqual(mail.graph_id, "m1-moved")
 
     def test_reply_goes_through_the_reply_endpoint_with_signature(self):
         stub = Graph()
@@ -276,7 +326,7 @@ class GraphWriteTests(MailBase):
     def test_catalogue_sync_presets_the_mail_as_target(self):
         sync_connection_tools(self.conn, on_behalf_of=self.user)
         tools = {t.name: t for t in Tool.objects.filter(connection=self.conn)}
-        self.assertEqual(set(tools), {"mark_mail", "reply_to_mail"})
+        self.assertEqual(set(tools), {"mark_mail", "reply_to_mail", "trash_mail"})
         for tool in tools.values():
             self.assertEqual(tool.target_args, ["mail_urn"])
             self.assertEqual(tool.classification, Tool.Classification.UNCLASSIFIED)

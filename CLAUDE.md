@@ -36,11 +36,14 @@ Contract tests that guard these rules are named after the rule
     classifies them; write calls count against a daily limit and are never retried
     (ADR 0018). MCP annotations and tool names only *suggest* a classification; only tools a
     person ticks, with the fingerprint they saw, are classified (ADR 0037).
-  - Microsoft 365 is read, plus exactly two allow-listed writes: Jeeves' categories on a mail
-    and a reply to its sender (`GraphClient.write`, ADR 0035). Both are built-in tools behind
-    the tool gate (`jeeves.connections.m365_tools`); the recipient comes from the mail, never
-    from a model. Their skills name no connection slug: the action goes to the connection of the
-    mail's mailbox (`connection: {from: mailbox, path: mail_urn}`), one connection per tenant. The first mailbox sync is a baseline, old mail is never processed (ADR 0019).
+  - Microsoft 365 is read, plus an allow-list of writes (`GraphClient.write`, ADR 0035,
+    ADR 0043): Jeeves' categories on a mail (and its own entries in the master category list),
+    a reply to the sender, and moving a mail to Deleted Items. Nothing is ever hard-deleted or
+    moved elsewhere. All are built-in tools behind the tool gate
+    (`jeeves.connections.m365_tools`); the recipient comes from the mail, never from a model.
+    Their skills name no connection slug: the action goes to the connection of the mail's
+    mailbox (`connection: {from: mailbox, path: mail_urn}`), one connection per tenant. The
+    first mailbox sync is a baseline, old mail is never processed (ADR 0019).
   - Mail enters only through `jeeves.orchestration.mail`: poll records it, one job per mail
     fetches it, stores attachments, indexes the text and accepts one `mail.received` event per
     internet message id (ADR 0034). Mail text reaches a skill only in its own `<mail>` section

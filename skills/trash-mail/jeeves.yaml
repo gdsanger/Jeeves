@@ -1,0 +1,23 @@
+category: C   # autonomous only through a rule Christian sets (e.g. input.kind == newsletter -> A)
+label: In den Papierkorb
+model: {provider: anthropic, model: claude-haiku-5-5, effort: low}
+max_tokens: 512
+cost_limit_eur: 0.01
+input_schema:
+  type: object
+  properties:
+    mail_urn: {type: string, pattern: "^jeeves:mail:[0-9]+$"}
+    kind: {type: string, enum: [newsletter, spam]}
+  required: [mail_urn, kind]
+result_schema:
+  type: object
+  properties:
+    reason: {type: string}
+  required: [reason]
+  additionalProperties: false
+actions:
+  - name: trash
+    connection: {from: mailbox, path: mail_urn}
+    tool: trash_mail
+    arguments:
+      mail_urn: {from: input, path: mail_urn}

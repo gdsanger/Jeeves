@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-13
 - Amends: ADR 0019 (Microsoft 365 read-only)
+- Amended by: ADR 0043 (move to Deleted Items, master categories)
 
 ## Context
 

@@ -335,21 +335,45 @@ class M365Tests(Base):
 
 
 class M365ReadOnlyContract(TestCase):
-    """Microsoft 365 is read-only (ADR 0019) except for the allow-list of ADR 0035: the Graph
-    client has GET plus one ``write`` method that only sends the allow-listed calls."""
+    """Microsoft 365 is read-only (ADR 0019) except for the allow-list of ADR 0035 and ADR 0043:
+    the Graph client has GET plus one ``write`` method that only sends the allow-listed calls.
+    Moving goes to Deleted Items only; nothing is ever hard-deleted."""
 
     def test_graph_client_has_no_write_methods(self):
         for name in ("post", "put", "patch", "delete", "send"):
             self.assertFalse(hasattr(m365.GraphClient, name), name)
 
-    def test_write_allow_list_is_categories_and_reply_only(self):
-        self.assertEqual(
-            [(method, keys) for method, _pattern, keys in m365.WRITE_ALLOW_LIST],
-            [("PATCH", {"categories"}), ("POST", {"comment"})],
+    def _allowed(self, method, path, body):
+        return any(
+            method == m and pattern.match(path) and check(body)
+            for m, pattern, check in m365.WRITE_ALLOW_LIST
         )
-        patterns = [pattern.pattern for _m, pattern, _k in m365.WRITE_ALLOW_LIST]
-        self.assertTrue(patterns[0].endswith("/messages/[^/]+$"))
-        self.assertTrue(patterns[1].endswith("/messages/[^/]+/reply$"))
+
+    def test_write_allow_list_is_categories_reply_and_trash_only(self):
+        self.assertEqual(
+            [method for method, _p, _c in m365.WRITE_ALLOW_LIST], ["PATCH", "POST", "POST", "POST"]
+        )
+        allowed = [
+            ("PATCH", "/users/a/messages/1", {"categories": ["Jeeves"]}),
+            ("POST", "/users/a/messages/1/reply", {"comment": "x"}),
+            ("POST", "/users/a/messages/1/move", {"destinationId": "deleteditems"}),
+            ("POST", "/users/a/outlook/masterCategories", {"displayName": "Jeeves: Spam"}),
+        ]
+        for call in allowed:
+            self.assertTrue(self._allowed(*call), call)
+        refused = [
+            ("DELETE", "/users/a/messages/1", {}),
+            ("POST", "/users/a/messages/1/permanentDelete", {}),
+            ("PATCH", "/users/a/messages/1", {"isRead": True}),
+            ("POST", "/users/a/messages/1/move", {"destinationId": "inbox"}),
+            ("POST", "/users/a/messages/1/move", {"destinationId": "recoverableitemsdeletions"}),
+            ("POST", "/users/a/messages/1/copy", {"destinationId": "deleteditems"}),
+            ("POST", "/users/a/outlook/masterCategories", {"displayName": "Rot"}),
+            ("POST", "/users/a/outlook/masterCategories", {"displayName": "Jeevesx"}),
+            ("POST", "/users/a/messages/1/reply", {"comment": "x", "toRecipients": []}),
+        ]
+        for call in refused:
+            self.assertFalse(self._allowed(*call), call)
 
 
 @override_settings(JEEVES_ENCRYPTION_KEYS=[KEY])
