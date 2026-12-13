@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
@@ -18,7 +20,10 @@ from jeeves.agents.definition import lint as lint_agent
 from jeeves.agents.models import AgentRun
 from jeeves.approvals import service as approvals
 from jeeves.approvals.models import Proposal
-from jeeves.connections.models import Tool
+from jeeves.connections import oauth
+from jeeves.connections.mcp_client import McpError
+from jeeves.connections.models import Connection, Tool
+from jeeves.connections.tools import sync_connection_tools
 from jeeves.context import service as context
 from jeeves.context.models import Source, SyncState
 from jeeves.memory import service as memory
@@ -467,3 +472,92 @@ def fact_decide(request, pk: int, decision: str):
     except memory.MemoryError:
         messages.error(request, _("Dieser Fakt wurde bereits entschieden."))
     return redirect("web:memory")
+
+
+OAUTH_SESSION_KEY = "jeeves_oauth_pending"
+
+
+@login_required
+def connections_page(request):
+    connections = Connection.objects.select_related("sync_state", "oauth").prefetch_related("tools")
+    rows = []
+    for connection in connections:
+        grant = getattr(connection, "oauth", None)
+        tools = list(connection.tools.all())
+        rows.append(
+            {
+                "connection": connection,
+                "uses_oauth": (connection.config or {}).get("auth") == "oauth",
+                "grant": grant,
+                "sync": getattr(connection, "sync_state", None),
+                "tools": len([t for t in tools if t.removed_at is None]),
+                "unclassified": len(
+                    [
+                        t
+                        for t in tools
+                        if t.removed_at is None and t.classification == "unclassified"
+                    ]
+                ),
+            }
+        )
+    return render(request, "web/connections.html", {"nav": "connections", "rows": rows})
+
+
+def _redirect_uri(request) -> str:
+    uri = request.build_absolute_uri(reverse("web:oauth_callback"))
+    if not uri.startswith("https://") and not settings.DEBUG:
+        raise oauth.OAuthError("Jeeves must be served over https.", reason="not_https")
+    return uri
+
+
+@login_required
+@require_POST
+def connection_login(request, pk: int):
+    connection = get_object_or_404(Connection, pk=pk, kind=Connection.Kind.MCP)
+    try:
+        url, pending = oauth.start(
+            connection, redirect_uri=_redirect_uri(request), by_user=request.user
+        )
+    except oauth.OAuthError as exc:
+        messages.error(request, _("Anmeldung nicht möglich (%(reason)s).") % {"reason": exc.reason})
+        return redirect("web:connections")
+    request.session[OAUTH_SESSION_KEY] = pending.as_dict()
+    return redirect(url)
+
+
+@login_required
+def oauth_callback(request):
+    pending = request.session.pop(OAUTH_SESSION_KEY, None)
+    if request.GET.get("error"):
+        messages.error(request, _("Anmeldung abgebrochen."))
+        return redirect("web:connections")
+    try:
+        grant = oauth.finish(
+            pending,
+            state=request.GET.get("state", ""),
+            code=request.GET.get("code", ""),
+            by_user=request.user,
+        )
+    except oauth.OAuthError as exc:
+        messages.error(
+            request, _("Anmeldung fehlgeschlagen (%(reason)s).") % {"reason": exc.reason}
+        )
+        return redirect("web:connections")
+    messages.success(request, _("%(name)s ist verbunden.") % {"name": grant.connection.name})
+    return redirect("web:connections")
+
+
+@login_required
+@require_POST
+def connection_sync_tools(request, pk: int):
+    connection = get_object_or_404(Connection, pk=pk, kind=Connection.Kind.MCP)
+    try:
+        sync_connection_tools(connection, on_behalf_of=request.user)
+        messages.success(
+            request, _("Werkzeuge abgeglichen. Neue Werkzeuge sind gesperrt, bis du sie einstufst.")
+        )
+    except McpError as exc:
+        messages.error(
+            request, _("Abgleich fehlgeschlagen (%(reason)s).") % {"reason": exc.error_type}
+        )
+    return redirect("web:connections")

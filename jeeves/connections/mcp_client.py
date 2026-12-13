@@ -1,8 +1,9 @@
 """Client for remote MCP servers (streamable HTTP).
 
 Synchronous facade over the async ``mcp`` SDK, because callers run in Django views and
-django-q workers. Authentication is a bearer token from the connection secret; the full OAuth
-flow (ADR 0005) follows later.
+django-q workers. Authentication: with ``config.auth == "oauth"`` the access token comes from
+``jeeves.connections.oauth`` (refreshed when due, ADR 0031); otherwise the connection secret is
+sent as a bearer token.
 """
 
 from __future__ import annotations
@@ -46,7 +47,15 @@ class McpClient:
         url = (connection.config or {}).get("url")
         if not url:
             raise McpError("Connection has no 'url' in config.", error_type="not_configured")
-        token = connection.get_secret()
+        if (connection.config or {}).get("auth") == "oauth":
+            from .oauth import OAuthError, access_token
+
+            try:
+                token = access_token(connection)
+            except OAuthError as exc:
+                raise McpError(str(exc), error_type=exc.reason) from exc
+        else:
+            token = connection.get_secret()
 
         def factory():
             from mcp.client.streamable_http import (
