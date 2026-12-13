@@ -17,7 +17,7 @@ from jeeves.skills.models import SkillRun
 from jeeves.skills.runner import run_skill
 from jeeves.storage.models import Upload
 
-from . import mail, notices, reconcile, service
+from . import mail, notices, reconcile, service, todos
 from .models import Task
 
 
@@ -69,10 +69,14 @@ def _run_skill_task(task: Task) -> None:
             status=SkillRun.Status.ERROR, error_type="timeout", finished_at=timezone.now()
         )
         service.finish_task(task, status=Task.Status.FAILED, error_type="timeout")
+        if task.followup == Task.Followup.QUALIFY_TODO:
+            todos.apply_qualification(task, None)
         raise
     task.run_urn = str(run.urn)
     if task.followup == Task.Followup.RANK_SUGGESTIONS and run.status == SkillRun.Status.OK:
         service.apply_ranking(task.origin_urn, run.result)
+    if task.followup == Task.Followup.QUALIFY_TODO:
+        todos.apply_qualification(task, run)
     service.finish_task(
         task,
         status=Task.Status.FAILED if run.status == SkillRun.Status.ERROR else Task.Status.DONE,

@@ -130,6 +130,17 @@ class ToolFunctionTests(SkillDirs, TestCase):
         with self.assertRaises(tools.ToolError):
             tools.get_task(self.user, result["task_id"])
 
+    def test_capture_and_list_todos(self):
+        with mock.patch("jeeves.orchestration.service.async_task"):
+            result = tools.capture_todo(self.user, "Kalle: TCC-Export hakt")
+        self.assertTrue(result["url"].endswith(f"/aufgaben/{result['todo_id']}/"))
+        listed = tools.list_open_todos(self.user)
+        self.assertEqual([t["title"] for t in listed], ["Kalle: TCC-Export hakt"])
+        other = get_user_model().objects.create_user("fremd")
+        self.assertEqual(tools.list_open_todos(other), [])
+        with self.assertRaises(tools.ToolError):
+            tools.capture_todo(self.user, " ")
+
     def test_nothing_can_approve_or_change_rules_through_mcp(self):
         names = {t.name for t in tools.REGISTRY}
         for forbidden in ("approve", "reject", "accept", "rule", "pause", "autonomy", "classify"):

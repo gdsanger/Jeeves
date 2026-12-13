@@ -25,9 +25,11 @@ from jeeves.skills.definition import SkillInvalid, valid_skills
 from jeeves.skills.definition import load as load_skill
 from jeeves.skills.models import SkillRun
 
-from .models import Autonomy, Event, Suggestion, Task
+from .models import Autonomy, Event, Suggestion, Task, Todo
 
 SUGGESTIONS_SHOWN = 3
+# Offers for a todo are shown with the todo, not in the dock (ADR 0042).
+TODO_URN_PREFIX = "jeeves:todo:"
 
 JOB_RUN_TASK = "jeeves.orchestration.jobs.run_task"
 JOB_AGENT_STEP = "jeeves.orchestration.jobs.agent_step"
@@ -349,20 +351,45 @@ def offer_for_upload(upload, *, by_user) -> list[Suggestion]:
 
     The suggestions exist at once in a fixed order; with two or more candidates a ranking
     skill (``JEEVES_SUGGESTION_SKILL``) orders them in the background. The model only ranks:
-    it cannot add a skill, and the inputs are built here, from the upload.
+    it cannot add a skill, and the inputs are built here, from the upload. A new upload replaces
+    older open offers for files; offers for todos stay (each todo keeps its own).
     """
-    source = str(upload.urn)
     inputs = {
-        "upload_urn": source,
+        "upload_urn": str(upload.urn),
         "filename": upload.original_name,
         "content_type": upload.content_type,
     }
-    candidates = upload_candidates()
-    created = []
     with transaction.atomic():
         Suggestion.objects.filter(on_behalf_of=by_user, status=Suggestion.Status.OFFERED).exclude(
-            source_urn=source
-        ).update(status=Suggestion.Status.DISMISSED, decided_at=timezone.now())
+            source_urn=str(upload.urn)
+        ).exclude(source_urn__startswith=TODO_URN_PREFIX).update(
+            status=Suggestion.Status.DISMISSED, decided_at=timezone.now()
+        )
+        return offer(
+            str(upload.urn),
+            upload_candidates(),
+            inputs=inputs,
+            ranking_inputs={**inputs, "size": upload.size},
+            instruction=True,
+            by_user=by_user,
+        )
+
+
+def offer(
+    source: str,
+    candidates,
+    *,
+    inputs: dict,
+    ranking_inputs: dict | None,
+    instruction: bool,
+    by_user,
+) -> list[Suggestion]:
+    """Offer ``candidates`` (skills from declarations) for ``source`` and, with two or more and
+    ``ranking_inputs``, queue the ranking skill. ``inputs`` are built by the caller from the
+    source, never by a model; with ``instruction`` each suggestion also carries its label as
+    instruction."""
+    created = []
+    with transaction.atomic():
         for rank, skill in enumerate(candidates):
             suggestion, was_created = Suggestion.objects.get_or_create(
                 source_urn=source,
@@ -370,7 +397,7 @@ def offer_for_upload(upload, *, by_user) -> list[Suggestion]:
                 defaults={
                     "kind": Task.Kind.SKILL,
                     "label": skill.label,
-                    "inputs": {**inputs, "instruction": skill.label},
+                    "inputs": {**inputs, "instruction": skill.label} if instruction else inputs,
                     "rank": rank,
                     "on_behalf_of": by_user,
                 },
@@ -381,15 +408,12 @@ def offer_for_upload(upload, *, by_user) -> list[Suggestion]:
                 suggestion.save(update_fields=["status", "decided_at"])
             created.append(suggestion)
         ranking_skill = settings.JEEVES_SUGGESTION_SKILL
-        if len(candidates) >= 2 and ranking_skill:
+        if len(candidates) >= 2 and ranking_skill and ranking_inputs is not None:
             submit(
                 Task.Kind.SKILL,
                 ranking_skill,
                 {
-                    "upload_urn": source,
-                    "filename": upload.original_name,
-                    "content_type": upload.content_type,
-                    "size": upload.size,
+                    **ranking_inputs,
                     "candidates": [
                         {"skill": c.name, "label": c.label, "description": c.description}
                         for c in candidates
@@ -436,10 +460,11 @@ def apply_ranking(source_urn: str, result) -> int:
 
 
 def offered_suggestions(user) -> list[Suggestion]:
+    """Open offers for the dock (uploads); offers for a todo stay with the todo."""
     return list(
-        Suggestion.objects.filter(on_behalf_of=user, status=Suggestion.Status.OFFERED)[
-            :SUGGESTIONS_SHOWN
-        ]
+        Suggestion.objects.filter(on_behalf_of=user, status=Suggestion.Status.OFFERED).exclude(
+            source_urn__startswith=TODO_URN_PREFIX
+        )[:SUGGESTIONS_SHOWN]
     )
 
 
@@ -465,6 +490,8 @@ def accept_suggestion(suggestion: Suggestion, *, by_user) -> Task:
         Suggestion.objects.filter(
             source_urn=suggestion.source_urn, status=Suggestion.Status.OFFERED
         ).update(status=Suggestion.Status.DISMISSED, decided_at=now)
+        if suggestion.source_urn.startswith(TODO_URN_PREFIX):
+            _hand_over_todo(suggestion.source_urn, task, now)
         audit.record(
             action="orchestration.suggestion_accepted",
             on_behalf_of=by_user,
@@ -474,6 +501,16 @@ def accept_suggestion(suggestion: Suggestion, *, by_user) -> Task:
             details={"task": str(task.urn), "source": suggestion.source_urn},
         )
     return task
+
+
+def _hand_over_todo(todo_urn: str, task: Task, now) -> None:
+    """A todo whose suggestion was accepted is handed over: the hand-over skill runs and its
+    proposal waits in the inbox. The todo can be reopened if the proposal is rejected."""
+    todo_id = todo_urn.removeprefix(TODO_URN_PREFIX)
+    if todo_id.isdigit():
+        Todo.objects.filter(pk=int(todo_id), status=Todo.Status.OPEN).update(
+            status=Todo.Status.HANDED_OVER, task_urn=str(task.urn), closed_at=now
+        )
 
 
 def dismiss_suggestions(source_urn: str, *, by_user) -> int:

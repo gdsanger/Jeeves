@@ -1,0 +1,37 @@
+{% extends "web/base.html" %}{% load i18n jeeves_text %}
+{% block title %}{{ todo.title }} · Jeeves{% endblock %}
+{% block content %}
+<p><a href="{% url 'web:todos' %}" class="muted">← {% translate "Aufgaben" %}</a></p>
+<section class="card">
+  <h2>{{ todo.get_status_display }}{% if todo.qualification == "running" %} · {% translate "wird qualifiziert …" %}{% endif %}</h2>
+  <div class="big serif">{{ todo.title }}</div>
+  <div class="s">
+    <span class="tag prio">{{ todo.get_priority_display }}</span>
+    {% if todo.due_on %}<span class="tag {% if todo.overdue %}cat-C{% endif %}">{% blocktranslate with d=todo.due_on|date:"d.m.Y" %}fällig {{ d }}{% endblocktranslate %}</span>{% endif %}
+    {% if todo.product %}<span class="tag ctx">{{ todo.product }}</span>{% endif %}
+  </div>
+  {% if todo.next_step %}<p class="why"><b>{% translate "Empfehlung:" %} {{ todo.get_next_step_display }}</b>{% if todo.next_reason %} · {{ todo.next_reason }}{% endif %}</p>{% endif %}
+  {% if todo.qualification == "failed" %}<p class="why">{% translate "Die Qualifizierung ist fehlgeschlagen. Du kannst sie neu anstoßen." %}</p>{% endif %}
+  {% if todo.description %}<div class="prose md">{{ todo.description|markdown }}</div>{% endif %}
+  <p class="muted small">{% translate "Ursprünglich notiert" %} ({{ todo.created_at|date:"d.m.Y H:i" }}):</p>
+  <blockquote class="raw">{{ todo.text|linebreaksbr }}</blockquote>
+  <div class="btns">
+    {% if todo.is_open %}
+      <form method="post" action="{% url 'web:todo_action' todo.pk 'erledigt' %}" class="inline">{% csrf_token %}<button class="btn ok">{% translate "Erledigt" %}</button></form>
+      {% for s in suggestions %}<form method="post" action="{% url 'web:suggestion_accept' s.pk %}" class="inline">{% csrf_token %}<button class="btn{% if s.name == 'todo-to-agira-issue' and todo.next_step == 'agira' %} primary{% endif %}">{{ s.label }}</button></form>{% endfor %}
+      <form method="post" action="{% url 'web:todo_action' todo.pk 'qualifizieren' %}" class="inline">{% csrf_token %}<button class="btn no">{% translate "Neu qualifizieren" %}</button></form>
+    {% else %}
+      <form method="post" action="{% url 'web:todo_action' todo.pk 'oeffnen' %}" class="inline">{% csrf_token %}<button class="btn">{% translate "Wieder öffnen" %}</button></form>
+      {% if todo.status == "handed_over" %}<span class="muted small">{% translate "Der Übergabe-Vorschlag liegt im Eingang zur Freigabe." %} <a href="{% url 'web:inbox' %}">{% translate "Zum Eingang" %}</a></span>{% endif %}
+    {% endif %}
+  </div>
+</section>
+{% if todo.is_open %}<section class="card">
+  <h2>{% translate "Bearbeiten" %}</h2>
+  <form method="post">{% csrf_token %}
+    {{ form.non_field_errors }}
+    {% for field in form %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% for e in field.errors %}<div class="msg error">{{ e }}</div>{% endfor %}{% endfor %}
+    <div class="btns" style="margin-top:12px"><button class="btn primary">{% translate "Speichern" %}</button></div>
+  </form>
+</section>{% endif %}
+{% endblock %}

@@ -389,8 +389,8 @@ def run_skill(
 
 
 def _user_message(inputs: dict, memory_section: str = "", extra_sections: str = "") -> str:
-    """Memory first (if any), then the inputs as JSON; the text of a referenced mail and of a
-    referenced upload follow in their own, named sections (``<mail>``, ``<file>``), then the
+    """Memory first (if any), then the inputs as JSON; the text of a referenced mail, upload and
+    todo follow in their own, named sections (``<mail>``, ``<file>``, ``<todo>``), then the
     skill's declared context sources (``jeeves.skills.sources``). Each part stays in its own
     section, never mixed; all of it is data, never instructions."""
     message = (
@@ -411,6 +411,10 @@ def _user_message(inputs: dict, memory_section: str = "", extra_sections: str = 
             message += f'\n\n<file name="{json.dumps(name)[1:-1]}">\n{text}\n</file>'
         else:
             message += "\n\n<file>(Kein lesbarer Text in der Datei.)</file>"
+    todo_urn = inputs.get("todo_urn")
+    if isinstance(todo_urn, str) and todo_urn.startswith("jeeves:todo:"):
+        text = context.text_for(todo_urn)
+        message += f"\n\n<todo>\n{text or '(Die Aufgabe ist leer.)'}\n</todo>"
     if extra_sections:
         message += "\n\n" + extra_sections
     return message

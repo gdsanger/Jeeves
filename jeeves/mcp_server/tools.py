@@ -17,6 +17,7 @@ from jeeves.approvals.models import Proposal
 from jeeves.context import service as context
 from jeeves.memory import service as memory
 from jeeves.orchestration import service as orchestration
+from jeeves.orchestration import todos
 from jeeves.orchestration.models import Task
 from jeeves.skills import drafts
 from jeeves.skills.definition import all_skill_folders, lint, skill_folder, valid_skills
@@ -268,3 +269,46 @@ def run(definition: ToolDef, user, arguments: dict):
         return definition.function(user, **arguments), None
     except ToolError as exc:
         return None, exc
+
+
+@tool(
+    "capture_todo",
+    "Aufgabe notieren",
+    """Note a task for Christian in Jeeves, in his own words ("bei Kalle: TCC-Export hakt, bei
+Gelegenheit ansehen"). Jeeves keeps the text as it is and qualifies it afterwards with its
+context (title, description, priority, due date, recommendation). Nothing is written anywhere
+else; handing it over to Agira happens in the app. Returns the todo and its link.""",
+    read_only=False,
+)
+def capture_todo(user, text: str):
+    try:
+        todo = todos.capture(text, by_user=user)
+    except todos.TodoError as exc:
+        raise ToolError(
+            "Die Aufgabe ist leer." if exc.reason == "empty" else "Die Aufgabe ist zu lang.",
+            f"Text mit 1 bis {todos.TEXT_MAX} Zeichen schicken.",
+        ) from exc
+    return {"todo_id": todo.pk, "urn": str(todo.urn), "url": _app_url(f"/aufgaben/{todo.pk}/")}
+
+
+@tool(
+    "list_open_todos",
+    "Offene Aufgaben",
+    """Christian's open tasks in Jeeves, most urgent first: title, priority (1 high to 4 low),
+due date, product, Jeeves' recommendation and the link. Changing or closing them happens in
+the app.""",
+    read_only=True,
+)
+def list_open_todos(user):
+    return [
+        {
+            "todo_id": entry["todo"].pk,
+            "title": entry["todo"].title,
+            "priority": entry["todo"].priority,
+            "due_on": entry["todo"].due_on.isoformat() if entry["todo"].due_on else None,
+            "product": entry["todo"].product,
+            "recommendation": entry["todo"].next_step,
+            "url": _app_url(f"/aufgaben/{entry['todo'].pk}/"),
+        }
+        for entry in todos.open_todos(user)
+    ]

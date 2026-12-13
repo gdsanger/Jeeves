@@ -36,8 +36,8 @@ YAML_KEYS = {
     "context_sources",
 }
 # Prompt sections code gathers before the model call (``jeeves.skills.sources``).
-CONTEXT_SOURCES = ("sentry_issue", "search", "agira_open_items")
-SUGGEST_FOR = ("upload",)
+CONTEXT_SOURCES = ("sentry_issue", "search", "agira_open_items", "agira_projects")
+SUGGEST_FOR = ("upload", "todo")
 LABEL_MAX = 80
 REQUIRED_YAML_KEYS = {"category", "model", "input_schema", "result_schema"}
 
@@ -144,6 +144,10 @@ def lint_offer(meta: dict, problems: list[str], *, allow_suggest: bool = True) -
         problems.append("suggest_for is not supported here.")
     elif not isinstance(suggest_for, list) or not all(s in SUGGEST_FOR for s in suggest_for):
         problems.append(f"suggest_for must be a list of {SUGGEST_FOR}.")
+    elif "todo" in suggest_for:
+        properties = (meta.get("input_schema") or {}).get("properties") or {}
+        if "todo_urn" not in properties:
+            problems.append("a skill offered for todos must accept the input todo_urn.")
     quick = meta.get("quick_action", False)
     if not isinstance(quick, bool):
         problems.append("quick_action must be true or false.")

@@ -132,3 +132,13 @@ main.dashboard > .msg{grid-column:1/-1}
 .md p,.md ul,.md ol{margin:6px 0;line-height:1.55}
 .md ul,.md ol{padding-left:22px}
 .md code{background:var(--ink);border:1px solid var(--line);border-radius:5px;padding:0 4px;font-size:.92em}
+
+/* Todos (ADR 0042) */
+.capture textarea{font-family:inherit;font-size:16px;min-height:84px;margin-bottom:10px}
+.todo.prio-1{border-left:3px solid var(--coral);padding-left:10px}.todo.prio-2{border-left:3px solid var(--amber);padding-left:10px}
+.tag.prio{color:var(--text)}
+.big{font-size:18px;margin:2px 0 8px}
+.prose{line-height:1.5;margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--ink)}
+blockquote.raw{margin:4px 0 14px;padding:8px 12px;border-left:3px solid var(--brass);color:var(--muted)}
+input[type=date],input[type=number]{background:var(--ink);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:9px 11px;font:inherit}
+@media (max-width:700px){header{flex-wrap:wrap;gap:8px 10px}header .chip,header .spacer{display:none}header .brand{margin-right:auto}nav{order:5;width:100%;flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}nav a{white-space:nowrap;padding:6px 10px}.todo .btns .btn{padding:9px 14px}}

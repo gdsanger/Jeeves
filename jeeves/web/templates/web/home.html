@@ -5,6 +5,10 @@
 
 <section class="col">
   {% include "web/_needs.html" %}
+  <div class="card">
+    <h2><a href="{% url 'web:todos' %}" style="color:inherit;text-decoration:none">{% translate "Aufgaben" %}</a>{% if todo_count %}<span class="count">{{ todo_count }}</span>{% endif %}</h2>
+    {% include "web/_todo_capture.html" with next="home" rows=2 csrf_token=csrf_token only %}
+  </div>
   <div class="card agenda">
     <h2>{% translate "Heute & morgen" %}</h2>
     {% for proposal in due_soon %}

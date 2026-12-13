@@ -72,6 +72,12 @@ Contract tests that guard these rules are named after the rule
   - Material a skill needs besides its inputs is declared as `context_sources` and gathered by
     code (`jeeves.skills.sources`) through *read* tools and `jeeves.context`, each source in its
     own section, as data. A skill never fetches anything itself (ADR 0040).
+  - Christian's tasks live in Jeeves as `Todo` ("Aufgabe"), only through
+    `jeeves.orchestration.todos`. Capturing needs nothing but the text and never waits for a
+    model or the embedding host; the raw text never changes. A qualification skill writes
+    nothing: code applies its result field by field and never over a later edit by the person.
+    Hand-overs to business applications are suggestions (`suggest_for: [todo]`) and go through
+    approval like every write (ADR 0042).
   - Reconcilers (`jeeves.orchestration.reconcile`) keep a business application in step without
     a model: a *read* tool finds the cases, each becomes one proposal with a declared action
     (idempotent per case via an event), rules decide, category A runs by rule unless paused.

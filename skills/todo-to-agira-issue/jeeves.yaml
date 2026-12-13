@@ -1,0 +1,30 @@
+category: C
+model: {provider: anthropic, model: claude-sonnet-5-5, effort: low}
+max_tokens: 2048
+cost_limit_eur: 0.10
+label: Als Issue nach Agira
+suggest_for: [todo]
+context_sources: [search]
+input_schema:
+  type: object
+  properties:
+    todo_urn: {type: string, pattern: "^jeeves:todo:[0-9]+$"}
+  required: [todo_urn]
+  additionalProperties: false
+result_schema:
+  type: object
+  properties:
+    title: {type: string}
+    description: {type: string}
+    product: {type: string}
+  required: [title, description, product]
+  additionalProperties: false
+actions:
+  - name: create_issue
+    connection: agira
+    tool: create_item
+    arguments:
+      project_id: {from: rule, path: agira_project}
+      type_id: {from: rule, path: agira_type}
+      title: {from: result, path: title}
+      description: {from: result, path: description}

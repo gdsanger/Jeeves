@@ -5,7 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Jeeves{% endblock %}</title>
 <link rel="stylesheet" href="{% static 'jeeves/app.css' %}">
+<link rel="manifest" href="{% url 'web:manifest' %}">
+<meta name="theme-color" content="#0f1218">
+<link rel="icon" href="{% static 'jeeves/icon-192.png' %}">
+<link rel="apple-touch-icon" href="{% static 'jeeves/icon-192.png' %}">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Jeeves">
 <script src="{% static 'jeeves/htmx-2.0.11.min.js' %}" defer></script>
+<script src="{% static 'jeeves/todos.js' %}" defer></script>
 </head>
 <body class="{% if autonomy_paused %}halted{% endif %}" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
 <header>
@@ -16,6 +23,7 @@
   {% if user.is_authenticated %}
   <nav>
     <a href="{% url 'web:home' %}" class="{% if nav == 'home' %}on{% endif %}">{% translate "Übersicht" %}</a>
+    <a href="{% url 'web:todos' %}" class="{% if nav == 'todos' %}on{% endif %}">{% translate "Aufgaben" %}</a>
     <a href="{% url 'web:inbox' %}" class="{% if nav == 'inbox' %}on{% endif %}">{% translate "Eingang" %}</a>
     <a href="{% url 'web:mail' %}" class="{% if nav == 'mail' %}on{% endif %}">{% translate "Post" %}</a>
     <a href="{% url 'web:control_room' %}" class="{% if nav == 'control' %}on{% endif %}">{% translate "Leitstand" %}</a>
