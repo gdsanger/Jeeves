@@ -1,0 +1,28 @@
+category: C
+model: {provider: anthropic, model: claude-haiku-5-5, effort: low}
+max_tokens: 1024
+cost_limit_eur: 0.03
+label: Weiterleiten
+input_schema:
+  type: object
+  properties:
+    mail_urn: {type: string, pattern: "^jeeves:mail:[0-9]+$"}
+    to: {type: string, format: email}
+    to_name: {type: string, maxLength: 200}
+    hint: {type: string, maxLength: 1000}
+  required: [mail_urn, to]
+  additionalProperties: false
+result_schema:
+  type: object
+  properties:
+    comment: {type: string}
+  required: [comment]
+  additionalProperties: false
+actions:
+  - name: save_forward
+    connection: {from: mailbox, path: mail_urn}
+    tool: forward_mail
+    arguments:
+      mail_urn: {from: input, path: mail_urn}
+      to: {from: input, path: to}
+      comment: {from: result, path: comment}

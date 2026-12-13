@@ -9,6 +9,7 @@ from urllib.parse import urlencode
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.paginator import Paginator
 from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.templatetags.static import static
@@ -28,11 +29,11 @@ from jeeves.connections.mcp_client import McpError
 from jeeves.connections.models import Connection, Mailbox, Tool
 from jeeves.connections.tools import sync_connection_tools
 from jeeves.context import service as context
-from jeeves.context.models import Source, SyncState
+from jeeves.context.models import SyncState
 from jeeves.memory import service as memory
 from jeeves.memory.models import Experience, Fact
 from jeeves.orchestration import autonomy as autonomy_degree
-from jeeves.orchestration import dashboard, notices, sentry, support, todos
+from jeeves.orchestration import dashboard, notices, sentry, sources, support, todos
 from jeeves.orchestration import mail as mail_intake
 from jeeves.orchestration import service as orchestration
 from jeeves.orchestration import uploads as upload_hand_on
@@ -45,7 +46,13 @@ from jeeves.storage import service as storage
 from jeeves.storage.models import Upload
 
 from .forms import (
+    KIND_LABELS,
+    ForwardForm,
+    HintForm,
+    LetterForm,
     ReminderForm,
+    SourceMailForm,
+    SourceSearchForm,
     SupportCaseForm,
     TodoCaptureForm,
     TodoForm,
@@ -628,19 +635,237 @@ def suggestions_dismiss(request, pk: int):
 
 @login_required
 def context_search(request):
-    query = request.GET.get("q", "").strip()[:500]
-    hits = context.search(query, limit=12) if query else []
+    """Search over the whole context (ADR 0056): mail, uploads (also read by vision), Outline,
+    filtered by kind and context label; without a query, the newest sources."""
+    facets = context.facets()
+    form = SourceSearchForm(request.GET or None, kinds=facets["kinds"], contexts=facets["contexts"])
+    data = form.cleaned_data if form.is_valid() else {}
+    query = (data.get("q") or "").strip()
+    kinds, labels = data.get("art") or [], data.get("kontext") or []
+    removed = bool(data.get("entfernt"))
+    hits = (
+        context.search_sources(query, kinds=kinds, contexts=labels) if query and not removed else []
+    )
+    page = None
+    if not query or removed:
+        page = Paginator(
+            context.sources(kinds=kinds, contexts=labels, removed=removed), SOURCES_PER_PAGE
+        ).get_page(request.GET.get("seite"))
+    params = request.GET.copy()
+    params.pop("seite", None)
     return render(
         request,
         "web/context.html",
         {
             "nav": "context",
+            "form": form,
             "query": query,
             "hits": hits,
-            "sources": Source.objects.all()[:30],
+            "page": page,
+            "page_params": params.urlencode(),
+            "kind_labels": KIND_LABELS,
             "syncs": SyncState.objects.select_related("connection"),
         },
     )
+
+
+SOURCES_PER_PAGE = 30
+SOURCE_PROBLEMS = {
+    "not_offered": gettext_lazy("Das geht bei dieser Quelle nicht."),
+    "running": gettext_lazy("Dafür läuft schon ein Auftrag. Einen Moment bitte."),
+    "recipient": gettext_lazy("Die Empfängeradresse ist ungültig."),
+    "mailbox": gettext_lazy("Dieses Postfach steht nicht zur Verfügung."),
+    "sender": gettext_lazy("Unbekannter Absender."),
+    "purpose": gettext_lazy("Unbekannte Aktion."),
+    "no_file": gettext_lazy("Anhängen geht nur bei einer gespeicherten Datei."),
+    "too_large": gettext_lazy(
+        "Die Datei ist für einen Mail-Entwurf zu groß. Schick sie ohne Anhang oder aus Outlook."
+    ),
+    "no_event": gettext_lazy("Zu dieser Mail gibt es noch keinen Analyse-Auftrag."),
+    "not_removed": gettext_lazy("Die Quelle ist nicht entfernt."),
+    "mail_missing": gettext_lazy("Die Mail ist Jeeves nicht mehr bekannt."),
+    "mailbox_off": gettext_lazy("Das Postfach oder seine Verbindung ist ausgeschaltet."),
+    "graph": gettext_lazy("Outlook hat nicht geantwortet. Versuch es gleich noch einmal."),
+    "not_found": gettext_lazy(
+        "Die Mail ist nicht mehr im Postfach (gelöscht oder in ein Archiv verschoben)."
+    ),
+    "no_original": gettext_lazy("Zu dieser Quelle ist kein Original bekannt."),
+}
+
+
+def _source_or_404(urn: str):
+    source = sources.get(urn)
+    if source is None:
+        raise Http404
+    return source
+
+
+def _source_page(request, source, *, forms_in=None, status=200):
+    forms_in = forms_in or {}
+    mailboxes = todos.reminder_mailboxes()
+    offered = sources.options(source)
+    mail = sources.mail_of(source)
+    return render(
+        request,
+        "web/source.html",
+        {
+            "nav": "context",
+            "source": source,
+            "kind_label": KIND_LABELS.get(source.kind, source.kind),
+            "text": context.full_text(source.urn),
+            "mail": mail,
+            "upload": sources.upload_of(source),
+            "todo": sources.todo_of(source),
+            "attachments": sources.attachments(source),
+            "offered": offered,
+            "removable": source.kind in sources.REMOVABLE,
+            "advice": sources.advice(source),
+            "letters": sources.letters(source),
+            "runs": sources.runs(source),
+            "suggestions": Suggestion.objects.filter(
+                source_urn=source.urn,
+                on_behalf_of=request.user,
+                status=Suggestion.Status.OFFERED,
+            ),
+            "has_original": source.kind in ("mail", "upload", "todo")
+            or str((source.metadata or {}).get("url") or "").startswith("https://"),
+            "reply_form": forms_in.get("reply") or HintForm(prefix="reply"),
+            "forward_form": forms_in.get("forward") or ForwardForm(prefix="forward"),
+            "share_form": forms_in.get("share")
+            or SourceMailForm(
+                prefix="share", mailboxes=mailboxes, with_file=sources.upload_of(source) is not None
+            ),
+            "answer_form": forms_in.get("answer")
+            or SourceMailForm(prefix="answer", mailboxes=mailboxes),
+            "letter_form": forms_in.get("letter") or LetterForm(prefix="letter"),
+            "mailboxes": mailboxes,
+            "known_addresses": todos.known_addresses(),
+        },
+        status=status,
+    )
+
+
+@login_required
+def source_detail(request, urn: str):
+    """One source: full text, link to the original and what can be done with it (ADR 0056)."""
+    return _source_page(request, _source_or_404(urn))
+
+
+@login_required
+def source_original(request, urn: str):
+    source = _source_or_404(urn)
+    try:
+        found = sources.original(source)
+    except sources.SourceError as exc:
+        messages.error(request, SOURCE_PROBLEMS.get(exc.reason, str(exc)))
+        return redirect("web:source", urn=source.urn)
+    if found.upload is not None:
+        return redirect("web:download", pk=found.upload.pk)
+    if found.todo is not None:
+        return redirect("web:todo", pk=found.todo.pk)
+    return redirect(found.url)
+
+
+SOURCE_DONE = {
+    "empfehlung": gettext_lazy("Sehr wohl, ich sehe mir das an. Die Empfehlung steht gleich hier."),
+    "antwort": gettext_lazy(
+        "Sehr wohl. Die Antwort liegt gleich im Eingang zur Freigabe; danach steht sie als "
+        "Entwurf im Mailverlauf in Outlook. Senden musst du sie selbst."
+    ),
+    "weiterleiten": gettext_lazy(
+        "Sehr wohl. Die Weiterleitung liegt gleich im Eingang zur Freigabe; danach steht sie "
+        "als Entwurf in Outlook. Senden musst du sie selbst."
+    ),
+    "mail": gettext_lazy(
+        "Sehr wohl. Der Entwurf liegt gleich im Eingang zur Freigabe; danach steht er in "
+        "Outlook unter Entwürfe. Senden musst du ihn selbst."
+    ),
+    "brief": gettext_lazy("Sehr wohl, ich setze den Brief auf. Der Text steht gleich hier."),
+    "aufgabe": gettext_lazy("Aufgabe angelegt; ich qualifiziere sie."),
+    "skills": gettext_lazy("Die passenden Skills stehen jetzt zur Auswahl."),
+    "neu-analysieren": gettext_lazy(
+        "Sehr wohl, ich gehe die Mail noch einmal durch. Vorschläge landen im Eingang."
+    ),
+    "entfernen": gettext_lazy(
+        "Aus dem Kontext entfernt. Jeeves findet sie nicht mehr; das Original ist unverändert."
+    ),
+    "wiederherstellen": gettext_lazy("Ich nehme die Quelle wieder in den Kontext auf."),
+}
+
+
+@login_required
+@require_POST
+def source_action(request, urn: str, action: str):
+    """One action on a source. Writes elsewhere go through a skill and its proposal; nothing
+    runs here but the service call."""
+    source = _source_or_404(urn)
+    if action not in SOURCE_DONE:
+        raise Http404
+    user, post = request.user, request.POST
+    mailboxes = todos.reminder_mailboxes()
+    try:
+        if action == "empfehlung":
+            sources.advise(source, by_user=user)
+        elif action == "antwort":
+            form = HintForm(post, prefix="reply")
+            if not form.is_valid():
+                return _source_page(request, source, forms_in={"reply": form}, status=400)
+            sources.reply(source, hint=form.cleaned_data["hint"], by_user=user)
+        elif action == "weiterleiten":
+            form = ForwardForm(post, prefix="forward")
+            if not form.is_valid():
+                return _source_page(request, source, forms_in={"forward": form}, status=400)
+            data = form.cleaned_data
+            sources.forward(
+                source, to=data["to"], to_name=data["to_name"], hint=data["hint"], by_user=user
+            )
+        elif action == "mail":
+            purpose = post.get("purpose", "")
+            prefix = "share" if purpose == "share" else "answer"
+            form = SourceMailForm(
+                post,
+                prefix=prefix,
+                mailboxes=mailboxes,
+                with_file=prefix == "share" and sources.upload_of(source) is not None,
+            )
+            if not form.is_valid():
+                return _source_page(request, source, forms_in={prefix: form}, status=400)
+            data = form.cleaned_data
+            sources.mail_about(
+                source,
+                purpose=purpose,
+                mailbox=data["mailbox"],
+                to=data["to"],
+                to_name=data["to_name"],
+                hint=data["hint"],
+                attach=bool(data.get("attach")),
+                by_user=user,
+            )
+        elif action == "brief":
+            form = LetterForm(post, prefix="letter")
+            if not form.is_valid():
+                return _source_page(request, source, forms_in={"letter": form}, status=400)
+            data = form.cleaned_data
+            sources.draft_letter(source, sender=data["sender"], hint=data["hint"], by_user=user)
+        elif action == "aufgabe":
+            todo = sources.to_todo(source, by_user=user)
+            messages.success(request, SOURCE_DONE[action])
+            return redirect("web:todo", pk=todo.pk)
+        elif action == "skills":
+            sources.offer_skills(source, by_user=user)
+        elif action == "neu-analysieren":
+            sources.reanalyse(source, by_user=user)
+        elif action == "entfernen":
+            sources.remove(source, by_user=user)
+        elif action == "wiederherstellen":
+            sources.restore(source, by_user=user)
+    except sources.SourceError as exc:
+        messages.error(request, SOURCE_PROBLEMS.get(exc.reason, str(exc)))
+    except todos.TodoError as exc:
+        messages.error(request, TODO_PROBLEMS.get(exc.reason, str(exc)))
+    else:
+        messages.success(request, SOURCE_DONE[action])
+    return redirect("web:source", urn=source.urn)
 
 
 @login_required
@@ -1269,10 +1494,10 @@ def support_case(request, pk: int):
 
 
 def _source_link(source_urn: str) -> str:
-    """Link to the source's own page, where the app has one."""
+    """Link to the source's own page (ADR 0056)."""
     try:
         return reverse("web:source", args=[source_urn])
-    except NoReverseMatch:  # the source page comes with its own change; until then no link
+    except NoReverseMatch:  # an URN the route does not accept gets no link
         return ""
 
 

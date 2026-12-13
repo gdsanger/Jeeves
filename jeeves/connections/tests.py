@@ -375,9 +375,10 @@ class M365ReadOnlyContract(TestCase):
         )
 
     def test_write_allow_list_is_categories_reply_trash_and_draft_only(self):
+        # ADR 0056 adds two drafts: a forward (createForward) and a reply (createReply).
         self.assertEqual(
             [method for method, _p, _c in m365.WRITE_ALLOW_LIST],
-            ["PATCH", "POST", "POST", "POST", "POST"],
+            ["PATCH", "POST", "POST", "POST", "POST", "POST", "POST"],
         )
         allowed = [
             ("PATCH", "/users/a/messages/1", {"categories": ["Jeeves"]}),

@@ -1,0 +1,41 @@
+category: C
+model: {provider: anthropic, model: claude-sonnet-5-5, effort: low}
+max_tokens: 2048
+cost_limit_eur: 0.10
+label: Mit Datei teilen
+context_sources: [search]
+input_schema:
+  type: object
+  properties:
+    mailbox_urn: {type: string, pattern: "^jeeves:mailbox:[0-9]+$"}
+    to: {type: string, format: email}
+    to_name: {type: string, maxLength: 200}
+    hint: {type: string, maxLength: 1000}
+    purpose: {type: string, enum: [share, answer]}
+    title: {type: string, maxLength: 300}
+    kind: {type: string, maxLength: 20}
+    mail_urn: {type: string, pattern: "^jeeves:mail:[0-9]+$"}
+    upload_urn: {type: string, pattern: "^jeeves:upload:[0-9]+$"}
+    filename: {type: string, maxLength: 255}
+    source_urn: {type: string, maxLength: 200}
+    link: {type: string, maxLength: 1000}
+  required: [mailbox_urn, to, purpose, upload_urn, filename]
+  additionalProperties: false
+result_schema:
+  type: object
+  properties:
+    subject: {type: string, minLength: 1, maxLength: 255}
+    text: {type: string, minLength: 1}
+  required: [subject, text]
+  additionalProperties: false
+actions:
+  - name: save_draft
+    connection: {from: mailbox, path: mailbox_urn}
+    tool: draft_mail_with_file
+    arguments:
+      mailbox_urn: {from: input, path: mailbox_urn}
+      to: {from: input, path: to}
+      subject: {from: result, path: subject}
+      text: {from: result, path: text}
+      filename: {from: input, path: filename}
+      file: {from: file, path: upload_urn}

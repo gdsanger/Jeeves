@@ -1,18 +1,48 @@
-{% extends "web/base.html" %}{% load i18n %}
+{% extends "web/base.html" %}{% load i18n jeeves_text %}
 {% block title %}{% translate "Kontext" %} · Jeeves{% endblock %}
 {% block content %}
 <section class="card">
   <h2>{% translate "Suchen" %}</h2>
-  <form method="get" class="btns"><input type="text" name="q" value="{{ query }}" placeholder="{% translate 'Wonach suchst du?' %}" style="flex:1"><button class="btn primary">{% translate "Suchen" %}</button></form>
-  {% if query %}
-    {% for hit in hits %}
-    <div class="item">
-      <div class="t">{{ hit.title|default:hit.source_urn }} <span class="tag">{{ hit.kind }}</span> <span class="muted small">#{{ hit.chunk_index }}</span></div>
-      <div class="s">{{ hit.text|truncatechars:400 }}</div>
+  <p class="muted small">{% translate "Durchsucht alles, was Jeeves im Kontext hat: Mails, hochgeladene Dateien (auch per Bilderkennung gelesene Fotos und Scans), Outline-Dokumente und Aufgaben." %}</p>
+  <form method="get">
+    <div class="btns"><input type="text" name="q" value="{{ query }}" placeholder="{% translate 'Wonach suchst du? z. B. „DHL Einlieferungsbeleg“' %}" style="flex:1"><button class="btn primary">{% translate "Suchen" %}</button></div>
+    <div class="filters small" style="margin-top:8px">
+      {% if form.art.field.choices %}<span class="muted">{% translate "Art:" %}</span>
+      {% for value, label in form.art.field.choices %}<label class="chip"><input type="checkbox" name="art" value="{{ value }}"{% if value in form.art.value %} checked{% endif %}> {{ label }}</label> {% endfor %}{% endif %}
+      {% if form.kontext.field.choices %}<span class="muted">· {% translate "Kontext:" %}</span>
+      {% for value, label in form.kontext.field.choices %}<label class="chip"><input type="checkbox" name="kontext" value="{{ value }}"{% if value in form.kontext.value %} checked{% endif %}> {{ label }}</label> {% endfor %}{% endif %}
+      <span class="muted">·</span> <label class="chip"><input type="checkbox" name="entfernt" value="1"{% if form.entfernt.value %} checked{% endif %}> {% translate "Entfernte zeigen" %}</label>
     </div>
-    {% empty %}<p class="muted">{% translate "Nichts gefunden." %}</p>{% endfor %}
-  {% endif %}
+  </form>
 </section>
+{% if query and not page %}
+<section class="card">
+  <h2>{% translate "Treffer" %}<span class="count">{{ hits|length }}</span></h2>
+  {% for hit in hits %}
+  <div class="item">
+    <div class="t"><a href="{% url 'web:source' hit.source.urn %}">{{ hit.source.title|default:hit.source.urn }}</a>
+      <span class="tag">{{ hit.source.kind|kind_label }}</span>
+      {% for c in hit.source.contexts %}<span class="tag ctx">{{ c }}</span> {% endfor %}
+      <span class="muted small">{% if hit.source.metadata.sender %}{{ hit.source.metadata.sender }} · {% endif %}{{ hit.source.indexed_at|date:"d.m.Y" }}</span>
+    </div>
+    {% for passage in hit.passages %}<div class="s">{{ passage|truncatechars:400 }}</div>{% endfor %}
+  </div>
+  {% empty %}<p class="muted">{% translate "Nichts gefunden." %}</p>{% endfor %}
+</section>
+{% endif %}
+{% if page %}
+<section class="card">
+  <h2>{% if form.entfernt.value %}{% translate "Aus dem Kontext entfernt" %}{% else %}{% translate "Quellen" %}{% endif %}<span class="count">{{ page.paginator.count }}</span></h2>
+  <table><tr><th>{% translate "Titel" %}</th><th>{% translate "Art" %}</th><th>{% translate "Kontexte" %}</th><th>{% translate "Status" %}</th><th>{% translate "Indiziert" %}</th></tr>
+  {% for s in page %}<tr><td><a href="{% url 'web:source' s.urn %}">{{ s.title|default:s.urn }}</a></td><td>{{ s.kind|kind_label }}</td><td>{% for c in s.contexts %}<span class="tag ctx">{{ c }}</span> {% endfor %}</td><td class="{% if s.status == 'indexed' %}status-ok{% elif s.status == 'failed' %}status-error{% else %}status-pending{% endif %}">{{ s.get_status_display }}{% if s.metadata.read_by == 'vision' %} · <span class="small">{% translate "per Bilderkennung" %}</span>{% endif %}{% if s.error_type %} · <span class="small">{{ s.error_type }}</span>{% endif %}</td><td class="small">{% if s.removed_at %}{{ s.removed_at|date:"d.m. H:i" }}{% else %}{{ s.indexed_at|date:"d.m. H:i" }}{% endif %}</td></tr>
+  {% empty %}<tr><td colspan="5" class="muted">{% translate "Keine Quellen." %}</td></tr>{% endfor %}</table>
+  {% if page.has_other_pages %}<div class="btns" style="margin-top:8px">
+    {% if page.has_previous %}<a class="btn" href="?{{ page_params }}{% if page_params %}&amp;{% endif %}seite={{ page.previous_page_number }}">← {% translate "Neuere" %}</a>{% endif %}
+    <span class="muted small">{% blocktranslate with n=page.number m=page.paginator.num_pages %}Seite {{ n }} von {{ m }}{% endblocktranslate %}</span>
+    {% if page.has_next %}<a class="btn" href="?{{ page_params }}{% if page_params %}&amp;{% endif %}seite={{ page.next_page_number }}">{% translate "Ältere" %} →</a>{% endif %}
+  </div>{% endif %}
+</section>
+{% endif %}
 {% if syncs %}
 <section class="card">
   <h2>{% translate "Abgleich" %}</h2>
@@ -20,10 +50,4 @@
   {% for sync in syncs %}<tr><td>{{ sync.connection.name }}</td><td>{{ sync.documents }}</td><td class="{% if sync.error_type %}status-error{% else %}status-ok{% endif %}">{{ sync.last_sync_at|date:"d.m. H:i"|default:"–" }}{% if sync.error_type %} · <span class="small">{{ sync.error_type }}</span>{% endif %}</td><td class="small">{{ sync.last_full_at|date:"d.m. H:i"|default:"–" }}</td></tr>{% endfor %}</table>
 </section>
 {% endif %}
-<section class="card">
-  <h2>{% translate "Quellen" %}<span class="count">{{ sources|length }}</span></h2>
-  <table><tr><th>{% translate "Titel" %}</th><th>{% translate "Art" %}</th><th>{% translate "Status" %}</th><th>{% translate "Indiziert" %}</th></tr>
-  {% for s in sources %}<tr><td>{{ s.title|default:s.urn }}</td><td>{{ s.kind }}</td><td class="{% if s.status == 'indexed' %}status-ok{% elif s.status == 'failed' %}status-error{% else %}status-pending{% endif %}">{{ s.get_status_display }}{% if s.metadata.read_by == 'vision' %} · <span class="small">{% translate "per Bilderkennung" %}</span>{% endif %}{% if s.error_type %} · <span class="small">{{ s.error_type }}</span>{% endif %}</td><td class="small">{{ s.indexed_at|date:"d.m. H:i" }}</td></tr>
-  {% empty %}<tr><td colspan="4" class="muted">{% translate "Noch nichts indiziert." %}</td></tr>{% endfor %}</table>
-</section>
 {% endblock %}

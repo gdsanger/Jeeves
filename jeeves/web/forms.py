@@ -148,3 +148,73 @@ class ToolClassifyForm(forms.Form):
             raise forms.ValidationError(_("Kein Werkzeug ausgewählt."))
         data["tools"] = seen
         return data
+
+
+KIND_LABELS = {
+    "mail": _("Mail"),
+    "upload": _("Datei"),
+    "outline": _("Outline"),
+    "todo": _("Aufgabe"),
+}
+
+
+class SourceSearchForm(forms.Form):
+    """Search over the context index (ADR 0056); kinds and labels come from the index."""
+
+    q = forms.CharField(label=_("Suche"), required=False, max_length=500)
+    art = forms.MultipleChoiceField(label=_("Art"), required=False, choices=())
+    kontext = forms.MultipleChoiceField(label=_("Kontext"), required=False, choices=())
+    entfernt = forms.BooleanField(label=_("Entfernte zeigen"), required=False)
+
+    def __init__(self, *args, kinds=(), contexts=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["art"].choices = [(k, KIND_LABELS.get(k, k)) for k in kinds]
+        self.fields["kontext"].choices = [(c, c) for c in contexts]
+
+
+class HintForm(forms.Form):
+    hint = forms.CharField(
+        label=_("Was soll drinstehen? (optional)"),
+        max_length=1000,
+        required=False,
+        widget=forms.Textarea(attrs={"rows": 2}),
+    )
+
+
+class ForwardForm(HintForm):
+    to = forms.EmailField(
+        label=_("An"),
+        widget=forms.EmailInput(attrs={"list": "source-addresses", "autocomplete": "email"}),
+    )
+    to_name = forms.CharField(
+        label=_("Name (für die Anrede, optional)"), max_length=200, required=False
+    )
+    field_order = ["to", "to_name", "hint"]
+
+
+class SourceMailForm(ForwardForm):
+    """A mail about an upload or a document: mailbox and recipient are the person's choice."""
+
+    mailbox = forms.ChoiceField(label=_("Absenden aus"))
+    attach = forms.BooleanField(label=_("Datei anhängen"), required=False)
+    field_order = ["mailbox", "to", "to_name", "hint", "attach"]
+
+    def __init__(self, *args, mailboxes=(), with_file=False, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.mailboxes = {str(m.pk): m for m in mailboxes}
+        self.fields["mailbox"].choices = [
+            (str(m.pk), f"{m.address} ({m.connection.name})") for m in mailboxes
+        ]
+        if not with_file:
+            del self.fields["attach"]
+
+    def clean_mailbox(self):
+        return self.mailboxes[self.cleaned_data["mailbox"]]
+
+
+class LetterForm(HintForm):
+    sender = forms.ChoiceField(
+        label=_("Absender"),
+        choices=[("privat", _("Privat")), ("perculasoft", _("Perculasoft e.K."))],
+    )
+    field_order = ["sender", "hint"]
