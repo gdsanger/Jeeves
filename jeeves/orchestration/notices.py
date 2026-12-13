@@ -225,7 +225,13 @@ WATCHES: tuple[Watch, ...] = (
 )
 
 
+# Notices Jeeves raises about itself (no watch, no tool): source -> label.
+INTERNAL_SOURCES = {"backup": "Datensicherung"}
+
+
 def source_label(source: str) -> str:
+    if source in INTERNAL_SOURCES:
+        return INTERNAL_SOURCES[source]
     return next((w.label for w in WATCHES if w.source == source), source)
 
 
@@ -338,6 +344,41 @@ def poll_notices() -> None:
     user = principal()
     for watch in WATCHES:
         poll_watch(watch, on_behalf_of=user)
+
+
+def raise_internal(source: str, key: str, *, title: str, reason: str, detail: str, on_behalf_of):
+    """Open (or refresh) a notice about Jeeves itself, e.g. a failed backup (ADR 0044).
+
+    Same lifecycle as a watched notice: it stays until ``resolve_internal`` is called for its
+    source, and a dismissed notice comes back only after it had been resolved.
+    """
+    if source not in INTERNAL_SOURCES:
+        raise ValueError(source)
+    now = timezone.now()
+    with transaction.atomic():
+        notice, _created = Notice.objects.select_for_update().get_or_create(
+            source=source,
+            key=key,
+            defaults={"on_behalf_of": on_behalf_of, "last_seen_at": now, "title": title},
+        )
+        if notice.resolved_at is not None:
+            notice.dismissed_at = None  # back after being resolved: a new situation
+            notice.first_seen_at = now
+        notice.title = title
+        notice.reason = reason
+        notice.detail = detail
+        notice.last_seen_at = now
+        notice.resolved_at = None
+        notice.save()
+    return notice
+
+
+def resolve_internal(source: str) -> int:
+    if source not in INTERNAL_SOURCES:
+        raise ValueError(source)
+    return Notice.objects.filter(source=source, resolved_at__isnull=True).update(
+        resolved_at=timezone.now()
+    )
 
 
 SENTRY_SKILL = "sentry-to-agira"

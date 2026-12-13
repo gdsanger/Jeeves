@@ -62,9 +62,18 @@ Contract tests that guard these rules are named after the rule
     A skill may only *propose* facts (`remember`); a person confirms them in the app.
     Experience is condensed by code from the audit log, never by a model (ADR 0030).
   - Scheduled jobs run with the short cluster timeout; bulk work (sync, reindex) defers
-    embeddings or stops after a time budget instead of raising the timeout.
+    embeddings or stops after a time budget instead of raising the timeout. The one exception
+    is the database backup, which cannot stop halfway: its schedule passes its own timeout
+    (`q_options`), inside the nesting rule below (ADR 0044).
+  - The database is backed up only by `jeeves.orchestration.backup` (worker, schedule
+    `jeeves:backup`): `pg_dump`, encrypted with `age` to public keys, to S3 under its own prefix
+    through `jeeves.storage.backups`. The box never holds the private key; without a recipient
+    the backup fails instead of storing plaintext. Retention deletes only backup-named files and
+    only after a successful upload. A failure goes to Sentry and becomes a notice; the next
+    success resolves it (ADR 0044).
   - Notices ("Braucht dich" pointers to business applications) come only from declared watches in
-    `jeeves.orchestration.notices`: code calls a tool classified as *read*, a parser builds the
+    `jeeves.orchestration.notices` (plus `raise_internal` for Jeeves' own state, e.g. a failed
+    backup): code calls a tool classified as *read*, a parser builds the
     notice, no model. A notice never becomes an action by itself; a failed poll resolves nothing
     (ADR 0036). Only a person's click on a Sentry notice starts its analysis skill, once per
     Sentry issue (ADR 0040). One Sentry error is one entry under "Braucht dich": the notice steps

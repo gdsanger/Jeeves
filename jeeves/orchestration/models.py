@@ -302,3 +302,44 @@ class Todo(models.Model):
     @property
     def overdue(self) -> bool:
         return bool(self.due_on and self.is_open and self.due_on < timezone.localdate())
+
+
+class BackupRun(models.Model):
+    """One database backup (ADR 0044). Written only by ``jeeves.orchestration.backup``.
+
+    ``status`` is the only state: ``running`` until the job ends, then ``succeeded`` or
+    ``failed`` (a timeout or an interrupted run is ``failed`` too). The systems panel reads the
+    last success from here.
+    """
+
+    class Status(models.TextChoices):
+        RUNNING = "running", _("Läuft")
+        SUCCEEDED = "succeeded", _("Erfolgreich")
+        FAILED = "failed", _("Fehlgeschlagen")
+
+    status = models.CharField(
+        _("Status"), max_length=16, choices=Status.choices, default=Status.RUNNING
+    )
+    started_at = models.DateTimeField(_("Begonnen"), default=timezone.now, db_index=True)
+    finished_at = models.DateTimeField(_("Beendet"), null=True, blank=True)
+    # Object keys of the stored file (daily, and weekly when this run also became one).
+    keys = models.JSONField(_("Ablage"), default=list, blank=True)
+    size = models.PositiveBigIntegerField(_("Größe"), null=True, blank=True)
+    sha256 = models.CharField(max_length=64, blank=True)
+    encrypted = models.BooleanField(_("Verschlüsselt"), default=False)
+    pruned = models.JSONField(_("Aufgeräumt"), default=list, blank=True)
+    # Short, code-written reason ("dump", "encrypt", "upload", "timeout" …) plus a technical tail.
+    error_step = models.CharField(_("Fehlerschritt"), max_length=32, blank=True)
+    error = models.CharField(_("Fehler"), max_length=500, blank=True)
+
+    class Meta:
+        verbose_name = _("Datensicherung")
+        verbose_name_plural = _("Datensicherungen")
+        ordering = ["-started_at", "-pk"]
+
+    def __str__(self) -> str:
+        return f"{self.started_at:%Y-%m-%d %H:%M} {self.status}"
+
+    @property
+    def urn(self) -> URN:
+        return URN("jeeves", "backup", str(self.pk))

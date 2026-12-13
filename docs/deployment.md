@@ -131,7 +131,8 @@ Error reporting (ADR 0039): create a *Django* project in Sentry, put its DSN int
 `jc exec web python manage.py sentry_check` (the test error shows up as "Jeeves Sentry check").
 Without a DSN Sentry stays off.
 
-Volumes: `pgdata` (database), `ollama` (model), `media` (uploads only without S3). A database
-backup is not set up yet; until then, `jc exec -T db pg_dump -U jeeves jeeves > backup.sql`.
+Volumes: `pgdata` (database), `ollama` (model), `media` (uploads only without S3). The
+database is backed up by the worker every night to S3, encrypted with age (ADR 0044); setup,
+manual run and restore test: [`backup.md`](backup.md).
 Keep `JEEVES_ENCRYPTION_KEYS` in a password manager: without them stored connection secrets
 cannot be decrypted.
