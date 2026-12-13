@@ -516,3 +516,25 @@ class DraftReviewTests(TestCase):
         other = get_user_model().objects.create_user("fremd")
         self.client.force_login(other)
         self.assertEqual(self.client.post(f"/studio/entwuerfe/{draft.pk}/accept/").status_code, 404)
+
+
+class ConnectionSyncErrorTests(TestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user("christian", password="pw")
+        self.client.force_login(self.user)
+        self.conn = Connection.objects.create(
+            name="Agira", slug="agira", kind="mcp", config={"url": "https://a.example/mcp/"}
+        )
+
+    def test_failed_sync_names_the_cause_and_a_hint(self):
+        from jeeves.connections.mcp_client import McpError
+
+        with mock.patch(
+            "jeeves.web.views.sync_connection_tools",
+            side_effect=McpError("x", error_type="HTTP 421"),
+        ):
+            response = self.client.post(
+                reverse("web:connection_tools", args=[self.conn.pk]), follow=True
+            )
+        self.assertContains(response, "Abgleich fehlgeschlagen (HTTP 421).")
+        self.assertContains(response, "erlaubten Hosts")

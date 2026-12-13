@@ -42,6 +42,17 @@ from jeeves.storage.models import Upload
 
 from .forms import ToolClassifyForm, UploadForm
 
+SYNC_HINTS = {
+    "HTTP 401": gettext_lazy("Der Server lehnt die Anmeldung ab: Token oder Header prüfen."),
+    "HTTP 403": gettext_lazy("Der Server lehnt die Anmeldung ab: Token oder Header prüfen."),
+    "HTTP 404": gettext_lazy("Unter dieser URL gibt es keinen MCP-Endpunkt: Pfad prüfen."),
+    "HTTP 405": gettext_lazy("Der Endpunkt spricht kein Streamable HTTP: URL prüfen (nicht /sse)."),
+    "HTTP 421": gettext_lazy(
+        "Der MCP-Server kennt den Hostnamen nicht: auf dem Server die erlaubten Hosts setzen."
+    ),
+    "ConnectError": gettext_lazy("Der Server ist nicht erreichbar: Adresse und Netz prüfen."),
+}
+
 PROBLEM_MESSAGES = {
     "stale": gettext_lazy("Der Vorschlag hat sich inzwischen geändert. Bitte noch einmal ansehen."),
     "expired": gettext_lazy("Der Vorschlag ist abgelaufen."),
@@ -665,9 +676,9 @@ def connection_sync_tools(request, pk: int):
             request, _("Werkzeuge abgeglichen. Neue Werkzeuge sind gesperrt, bis du sie einstufst.")
         )
     except McpError as exc:
-        messages.error(
-            request, _("Abgleich fehlgeschlagen (%(reason)s).") % {"reason": exc.error_type}
-        )
+        message = _("Abgleich fehlgeschlagen (%(reason)s).") % {"reason": exc.error_type}
+        hint = SYNC_HINTS.get(exc.error_type)
+        messages.error(request, f"{message} {hint}" if hint else message)
     return redirect("web:connections")
 
 

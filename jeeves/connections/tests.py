@@ -209,6 +209,20 @@ class McpClientTests(Base):
         with self.assertRaises(McpError):
             auth_headers(self.conn, "s3")
 
+    def test_error_type_names_the_cause_inside_exception_groups(self):
+        from jeeves.connections.mcp_client import error_type_of
+
+        request = httpx.Request("POST", "https://agira.example.com/mcp/")
+        status = httpx.HTTPStatusError(
+            "421", request=request, response=httpx.Response(421, request=request)
+        )
+        self.assertEqual(
+            error_type_of(ExceptionGroup("g", [ExceptionGroup("h", [status])])), "HTTP 421"
+        )
+        connect = httpx.ConnectError("refused", request=request)
+        self.assertEqual(error_type_of(ExceptionGroup("g", [connect])), "ConnectError")
+        self.assertEqual(error_type_of(ValueError("x")), "ValueError")
+
     def test_connection_without_url_is_rejected(self):
         self.conn.config = {}
         with self.assertRaises(McpError):
