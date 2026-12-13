@@ -1,0 +1,27 @@
+category: C
+model: {provider: anthropic, model: claude-sonnet-5-5, effort: low}
+max_tokens: 2048
+cost_limit_eur: 0.10
+label: Antwort als Entwurf
+context_sources: [search]
+input_schema:
+  type: object
+  properties:
+    mail_urn: {type: string, pattern: "^jeeves:mail:[0-9]+$"}
+    hint: {type: string, maxLength: 1000}
+  required: [mail_urn]
+  additionalProperties: false
+result_schema:
+  type: object
+  properties:
+    text: {type: string, minLength: 1}
+    purpose: {type: string}
+  required: [text, purpose]
+  additionalProperties: false
+actions:
+  - name: save_reply_draft
+    connection: {from: mailbox, path: mail_urn}
+    tool: draft_reply
+    arguments:
+      mail_urn: {from: input, path: mail_urn}
+      text: {from: result, path: text}

@@ -1,0 +1,27 @@
+category: C
+model: {provider: anthropic, model: claude-sonnet-5-5, effort: medium}
+max_tokens: 3072
+cost_limit_eur: 0.15
+label: Brief ausarbeiten
+context_sources: [search]
+input_schema:
+  type: object
+  properties:
+    sender: {type: string, enum: [privat, perculasoft]}
+    hint: {type: string, maxLength: 1000}
+    title: {type: string, maxLength: 300}
+    kind: {type: string, maxLength: 20}
+    mail_urn: {type: string, pattern: "^jeeves:mail:[0-9]+$"}
+    upload_urn: {type: string, pattern: "^jeeves:upload:[0-9]+$"}
+    filename: {type: string, maxLength: 255}
+    source_urn: {type: string, maxLength: 200}
+  required: [sender]
+  additionalProperties: false
+result_schema:
+  type: object
+  properties:
+    recipient: {type: string}
+    subject: {type: string, minLength: 1}
+    text: {type: string, minLength: 1}
+  required: [recipient, subject, text]
+  additionalProperties: false

@@ -369,11 +369,26 @@ class GraphWriteTests(MailBase):
         tools = {t.name: t for t in Tool.objects.filter(connection=self.conn)}
         self.assertEqual(
             set(tools),
-            {"mark_mail", "reply_to_mail", "trash_mail", "draft_mail", "list_calendar_events"},
+            {
+                "mark_mail",
+                "reply_to_mail",
+                "trash_mail",
+                "draft_mail",
+                "draft_mail_with_file",
+                "forward_mail",
+                "draft_reply",
+                "list_calendar_events",
+            },
         )
         # The calendar read has no target: it writes nothing (ADR 0049). A draft has no mail to
         # answer: its targets are the mailbox and the one recipient (ADR 0055).
-        special = {"list_calendar_events": [], "draft_mail": ["mailbox_urn", "to"]}
+        # A forward goes to the mail and the one recipient typed (ADR 0056).
+        special = {
+            "list_calendar_events": [],
+            "draft_mail": ["mailbox_urn", "to"],
+            "draft_mail_with_file": ["mailbox_urn", "to"],
+            "forward_mail": ["mail_urn", "to"],
+        }
         for tool in tools.values():
             self.assertEqual(tool.target_args, special.get(tool.name, ["mail_urn"]))
             self.assertEqual(tool.classification, Tool.Classification.UNCLASSIFIED)

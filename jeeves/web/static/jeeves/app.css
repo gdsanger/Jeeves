@@ -179,3 +179,4 @@ input[type=date],input[type=number]{background:var(--ink);color:var(--text);bord
 .agira-closed li{padding:3px 0;border-top:1px solid var(--line)}.agira-closed li:first-child{border-top:0}
 .agira-closed a{color:var(--text);text-decoration:none}.agira-closed a:hover{color:var(--brass2)}
 .agira-row .s a{color:var(--muted)}
+#aktionen details{margin:10px 0;padding:8px 0;border-top:1px solid var(--line)}#aktionen summary{cursor:pointer}

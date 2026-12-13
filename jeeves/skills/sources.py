@@ -111,13 +111,19 @@ def _query(inputs: dict) -> str:
     return " ".join(p for p in parts if isinstance(p, str) and p).strip()[:500]
 
 
+def _own_urns(inputs: dict) -> set[str]:
+    """The sources the skill already gets in their own section; search leaves them out."""
+    keys = ("todo_urn", "mail_urn", "upload_urn", "source_urn")
+    return {v for k in keys if isinstance(v := inputs.get(k), str) and v}
+
+
 def search(inputs: dict, *, on_behalf_of, contexts=(), skill: str = "") -> str:
     query = _query(inputs)
     if not query:
         return ""
-    own = _todo_urn(inputs)
-    hits = context.search(query, limit=SEARCH_LIMIT + (1 if own else 0))
-    hits = [h for h in hits if h.source_urn != own][:SEARCH_LIMIT]
+    own = _own_urns(inputs)
+    hits = context.search(query, limit=SEARCH_LIMIT + len(own))
+    hits = [h for h in hits if h.source_urn not in own][:SEARCH_LIMIT]
     if not hits:
         return "<context>\n(Keine passenden Einträge im Kontext.)\n</context>"
     blocks = [

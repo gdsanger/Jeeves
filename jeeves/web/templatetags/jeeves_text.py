@@ -122,3 +122,11 @@ def result_fields(result) -> list[dict]:
             }
         )
     return rows
+
+
+@register.filter
+def kind_label(kind) -> str:
+    """German label of a context source kind (``mail`` → "Mail")."""
+    from jeeves.web.forms import KIND_LABELS
+
+    return str(KIND_LABELS.get(kind, kind))

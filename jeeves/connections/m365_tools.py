@@ -11,6 +11,11 @@ connection's mailboxes. Its targets are the mailbox (``mailbox_urn``) and the on
 (``to``), both preset as target arguments, so they come from the task's own inputs (what the
 person typed), never from a model. It never sends; the draft waits in Outlook.
 
+``draft_mail_with_file`` and ``forward_mail`` (ADR 0056) work the same way: a draft with one
+stored file attached (the file argument is resolved to its bytes only when the action runs),
+a forward of a received mail with its attachments to one recipient, and a reply to its
+sender in the mail's thread, each saved in Drafts.
+
 ``list_calendar_events`` is the one reading tool (ADR 0049): the occurrences of a few days in
 one calendar of the tenant. It is meant to be classified as *read*; the calendars it may read
 are fixed by the connection (``calendar_addresses``), not by the caller.
@@ -18,7 +23,10 @@ are fixed by the connection (``calendar_addresses``), not by the caller.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
+import mimetypes
 from datetime import date, datetime, time, timedelta
 
 import httpx
@@ -39,6 +47,9 @@ TARGET_ARGS = {
     "reply_to_mail": ["mail_urn"],
     "trash_mail": ["mail_urn"],
     "draft_mail": ["mailbox_urn", "to"],
+    "draft_mail_with_file": ["mailbox_urn", "to"],
+    "forward_mail": ["mail_urn", "to"],
+    "draft_reply": ["mail_urn"],
     "list_calendar_events": [],
 }
 CALENDAR_DAYS_MAX = 14
@@ -119,6 +130,62 @@ TOOLS = [
         annotations={"readOnlyHint": False, "destructiveHint": False},
     ),
     ToolSpec(
+        name="draft_mail_with_file",
+        description=(
+            "Save a new mail to one recipient with one stored file attached as a draft in one "
+            "of this tenant's mailboxes, with the mailbox's signature. Never sends: the draft "
+            "waits in Outlook's Drafts folder until Christian sends it himself."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "mailbox_urn": MAILBOX_URN,
+                "to": {"type": "string", "format": "email"},
+                "subject": {"type": "string", "minLength": 1, "maxLength": SUBJECT_MAX},
+                "text": {"type": "string", "minLength": 1},
+                "filename": {"type": "string", "minLength": 1, "maxLength": 255},
+                "file": {"type": "string", "description": "The file's bytes, base64."},
+            },
+            "required": ["mailbox_urn", "to", "subject", "text", "filename", "file"],
+            "additionalProperties": False,
+        },
+        annotations={"readOnlyHint": False, "destructiveHint": False},
+    ),
+    ToolSpec(
+        name="forward_mail",
+        description=(
+            "Save a forward of a mail Jeeves received (with its attachments) to one recipient "
+            "as a draft in the mailbox it arrived in, with a short comment and the mailbox's "
+            "signature. Never sends: the draft waits in Outlook's Drafts folder."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "mail_urn": MAIL_URN,
+                "to": {"type": "string", "format": "email"},
+                "comment": {"type": "string"},
+            },
+            "required": ["mail_urn", "to", "comment"],
+            "additionalProperties": False,
+        },
+        annotations={"readOnlyHint": False, "destructiveHint": False},
+    ),
+    ToolSpec(
+        name="draft_reply",
+        description=(
+            "Save a reply to the sender of a mail Jeeves received as a draft in its thread, in "
+            "the mailbox it arrived in, with the mailbox's signature. The recipient is taken "
+            "from the mail. Never sends: the draft waits in Outlook's Drafts folder."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {"mail_urn": MAIL_URN, "text": {"type": "string", "minLength": 1}},
+            "required": ["mail_urn", "text"],
+            "additionalProperties": False,
+        },
+        annotations={"readOnlyHint": False, "destructiveHint": False},
+    ),
+    ToolSpec(
         name="list_calendar_events",
         description=(
             "List the appointments in one calendar of this tenant for a few days: subject, "
@@ -186,7 +253,7 @@ class M365Tools:
             pk=int(parsed.id), connection=self.connection, enabled=True
         ).first()
 
-    def _draft(self, arguments: dict) -> ToolResult:
+    def _draft(self, arguments: dict, *, with_file: bool = False) -> ToolResult:
         mailbox = self._mailbox(arguments.get("mailbox_urn"))
         if mailbox is None:
             return _error("Mailbox not found in this connection.")
@@ -200,12 +267,22 @@ class M365Tools:
             return _error("Invalid subject.")
         if not isinstance(text, str) or not text.strip():
             return _error("Empty text.")
+        attachment = None
+        if with_file:
+            attachment = _attachment(arguments)
+            if isinstance(attachment, ToolResult):
+                return attachment
         graph = self.graph or m365.GraphClient(self.connection)
         try:
-            draft = m365.create_draft(mailbox, to, subject, text, client=graph)
+            draft = m365.create_draft(
+                mailbox, to, subject, text, attachment=attachment, client=graph
+            )
         except m365.GraphError as exc:
             return _error(f"Graph error {exc.status or exc.code}.")
-        return _ok({"mailbox": mailbox.address, "to": to, "draft": True, **draft})
+        result = {"mailbox": mailbox.address, "to": to, "draft": True, **draft}
+        if attachment is not None:
+            result["filename"] = attachment.name
+        return _ok(result)
 
     def _calendar(self, arguments: dict) -> ToolResult:
         calendar = arguments.get("calendar")
@@ -261,6 +338,8 @@ class M365Tools:
             return self._calendar(arguments)
         if name == "draft_mail":
             return self._draft(arguments)
+        if name == "draft_mail_with_file":
+            return self._draft(arguments, with_file=True)
         mail = self._mail(arguments.get("mail_urn"))
         if mail is None:
             return _error("Mail not found in this connection.")
@@ -278,6 +357,22 @@ class M365Tools:
                     return _error("Empty reply.")
                 m365.reply(mail.mailbox, mail.graph_id, text, client=graph)
                 return _ok({"mail_urn": str(mail.urn), "replied": True})
+            if name == "draft_reply":
+                text = arguments.get("text")
+                if not isinstance(text, str) or not text.strip():
+                    return _error("Empty reply.")
+                draft = m365.create_reply_draft(mail.mailbox, mail.graph_id, text, client=graph)
+                return _ok({"mail_urn": str(mail.urn), "draft": True, **draft})
+            if name == "forward_mail":
+                to, comment = arguments.get("to"), arguments.get("comment")
+                try:
+                    validate_email(to)
+                except ValidationError:
+                    return _error("Invalid recipient.")
+                if not isinstance(comment, str):
+                    return _error("Invalid comment.")
+                draft = m365.create_forward(mail.mailbox, mail.graph_id, to, comment, client=graph)
+                return _ok({"mail_urn": str(mail.urn), "to": to, "draft": True, **draft})
             if name == "trash_mail":
                 new_id = m365.move_to_trash(mail.mailbox, mail.graph_id, client=graph)
                 if new_id != mail.graph_id:
@@ -288,6 +383,26 @@ class M365Tools:
         except m365.GraphError as exc:
             return _error(f"Graph error {exc.status or exc.code}.")
         return _error("Unknown tool.")
+
+
+def _attachment(arguments: dict) -> m365.Attachment | ToolResult:
+    """The file of ``draft_mail_with_file``; a Graph draft with an inline file must stay below
+    ``JEEVES_MAIL_ATTACHMENT_MAX_BYTES`` (Graph refuses requests above about 3 MB)."""
+    filename, raw = arguments.get("filename"), arguments.get("file")
+    if not isinstance(filename, str) or not filename.strip() or len(filename) > 255:
+        return _error("Invalid file name.")
+    if not isinstance(raw, str) or not raw:
+        return _error("No file.")
+    try:
+        data = base64.b64decode(raw, validate=True)
+    except (binascii.Error, ValueError):
+        return _error("File is not base64.")
+    if not data:
+        return _error("Empty file.")
+    if len(data) > settings.JEEVES_MAIL_ATTACHMENT_MAX_BYTES:
+        return _error("File too large for a mail draft.")
+    content_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+    return m365.Attachment(name=filename.strip(), content_type=content_type, data=data)
 
 
 def _ok(data: dict) -> ToolResult:

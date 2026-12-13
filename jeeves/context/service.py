@@ -8,6 +8,10 @@ full-text search (German) by reciprocal rank fusion.
 Images and scans carry no text layer. They are read by a skill through the AI gateway (ADR
 0047); this module only hands out the prepared file (``attachment_for``) and indexes what the
 skill's result says (``index_reading``), as text like any other source.
+
+A person can take a source out of the index (``remove_from_index``, ADR 0056): its chunks are
+deleted and the row stays as a tombstone, so a sync or a repeated upload does not index it
+again until ``restore`` lifts it. The original (mailbox, Outline, storage) is never touched.
 """
 
 from __future__ import annotations
@@ -34,6 +38,10 @@ from .models import Chunk, Source
 
 EMBED_BATCH = 8
 RRF_K = 60
+
+
+class SourceGone(Exception):
+    """The source is not in the index (unknown URN or removed)."""
 
 
 @dataclass(frozen=True)
@@ -85,6 +93,8 @@ def index_text(
     content_hash = hashlib.sha256(text.encode()).hexdigest()
     model = settings.JEEVES_EMBEDDINGS_MODEL
     source = Source.objects.filter(urn=str(urn)).first()
+    if source is not None and source.status == Source.Status.REMOVED:
+        return source  # a person removed it; only ``restore`` brings it back (ADR 0056)
     if (
         source is not None
         and source.content_hash == content_hash
@@ -163,6 +173,8 @@ def index_upload(upload: Upload) -> Source:
     """Extract and index an upload. A file without readable text becomes ``empty``; whether it
     is then read by vision is the orchestrator's decision (``needs_reading``)."""
     existing = Source.objects.filter(urn=str(upload.urn)).first()
+    if existing is not None and existing.status == Source.Status.REMOVED:
+        return existing
     if existing is not None and (existing.metadata or {}).get("read_by") == "vision":
         # Uploads are content-addressed: the file cannot have changed, keep what was read.
         return existing
@@ -261,6 +273,8 @@ def index_reading(
 def text_for(urn: str, *, max_chars: int | None = None) -> str:
     """Full text of a source, from the index or, for an upload not indexed yet, read now."""
     source = Source.objects.filter(urn=str(urn)).first()
+    if source is not None and source.status == Source.Status.REMOVED:
+        return ""
     if source is not None and source.status in (Source.Status.INDEXED, Source.Status.KEYWORDS_ONLY):
         text = _join(list(source.chunks.values_list("text", flat=True)))
     else:
@@ -276,8 +290,122 @@ def text_for(urn: str, *, max_chars: int | None = None) -> str:
 
 
 def _join(chunks: list[str]) -> str:
-    """Rebuild text from overlapping chunks (good enough for prompts: overlap may repeat)."""
-    return "\n\n".join(chunks)
+    """Rebuild text from overlapping chunks.
+
+    ``chunk_text`` starts a chunk with the end of the previous one followed by a blank line;
+    that repeated head is dropped. A chunk without such a head (a table, a cut sentence) is
+    appended as it is."""
+    if not chunks:
+        return ""
+    parts = [chunks[0]]
+    for previous, chunk in zip(chunks, chunks[1:], strict=False):
+        start = 0
+        position = chunk.find("\n\n")
+        while position != -1:
+            head = chunk[:position]
+            if head and previous.endswith(head):
+                start = position + 2
+                break
+            position = chunk.find("\n\n", position + 2)
+        parts.append(chunk[start:])
+    return "\n\n".join(parts)
+
+
+def full_text(urn: str) -> str:
+    """The whole indexed text of a source, without the chunk overlap and without a limit.
+    Empty for an unknown or removed source (for the source page; prompts use ``text_for``)."""
+    source = Source.objects.filter(urn=str(urn)).first()
+    if source is None or source.status == Source.Status.REMOVED:
+        return ""
+    return _join(list(source.chunks.order_by("index").values_list("text", flat=True)))
+
+
+def remove_from_index(urn: str) -> Source:
+    """Take a source out of the index: its chunks go, the row stays as a tombstone (ADR 0056).
+
+    Only the index changes; the mail in Outlook, the Outline document and a stored file stay
+    where they are. Raises ``SourceGone`` for an unknown URN."""
+    with transaction.atomic():
+        source = Source.objects.select_for_update().filter(urn=str(urn)).first()
+        if source is None:
+            raise SourceGone(str(urn))
+        source.chunks.all().delete()
+        source.status = Source.Status.REMOVED
+        source.content_hash, source.embedding_model, source.error_type = "", "", ""
+        source.removed_at = timezone.now()
+        source.save()
+    return source
+
+
+def restore(urn: str) -> None:
+    """Lift the tombstone: the source can be indexed again by its owner (mail intake, upload,
+    sync). Does nothing for a source that is not removed."""
+    Source.objects.filter(urn=str(urn), status=Source.Status.REMOVED).delete()
+
+
+@dataclass(frozen=True)
+class SourceHit:
+    """A search result per source: its best passages, best first."""
+
+    source: Source
+    passages: list[str]
+    score: float
+
+
+def search_sources(
+    query: str,
+    *,
+    contexts: list[str] | None = None,
+    kinds: list[str] | None = None,
+    limit: int = 20,
+    passages: int = 2,
+) -> list[SourceHit]:
+    """Hybrid search grouped by source, for the app's search page."""
+    hits = search(query, contexts=contexts, kinds=kinds, limit=limit * 3)
+    grouped: dict[str, list[Hit]] = {}
+    for hit in hits:
+        grouped.setdefault(hit.source_urn, []).append(hit)
+    sources = {s.urn: s for s in Source.objects.filter(urn__in=list(grouped))}
+    results = [
+        SourceHit(
+            source=sources[urn],
+            passages=[h.text for h in group[:passages]],
+            score=group[0].score,
+        )
+        for urn, group in grouped.items()
+        if urn in sources
+    ]
+    results.sort(key=lambda r: r.score, reverse=True)
+    return results[:limit]
+
+
+def facets() -> dict:
+    """Kinds and context labels present in the index (for the search filters)."""
+    kinds = sorted(set(Source.objects.values_list("kind", flat=True).distinct()))
+    labels: set[str] = set()
+    for value in Source.objects.exclude(contexts=[]).values_list("contexts", flat=True):
+        labels.update(v for v in value or [] if isinstance(v, str))
+    return {"kinds": kinds, "contexts": sorted(labels)}
+
+
+def sources(
+    *, kinds: list[str] | None = None, contexts: list[str] | None = None, removed: bool = False
+):
+    """Indexed sources, newest first; with ``removed`` only the removed ones."""
+    qs = Source.objects.all()
+    qs = (
+        qs.filter(status=Source.Status.REMOVED)
+        if removed
+        else qs.exclude(status=Source.Status.REMOVED)
+    )
+    if kinds:
+        qs = qs.filter(kind__in=kinds)
+    if contexts:
+        condition = Q()
+        for ctx in contexts:
+            condition |= Q(contexts__contains=[ctx])
+        qs = qs.filter(condition)
+    return qs
 
 
 def search(

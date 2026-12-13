@@ -3,10 +3,11 @@
 App-only access to Microsoft Graph with client credentials. Reading uses GET. Writing is
 limited to an allow-list (ADR 0035, ADR 0043, ADR 0055): setting Jeeves' categories on a mail
 (and adding Jeeves' own categories to the master list), replying to a mail, moving a mail to
-Deleted Items and saving a new mail to one recipient as a draft. Nothing else can be written,
-deleted or sent through this module; nothing is ever hard-deleted; the reply goes to the
-original sender, which Graph takes from the mail itself. A draft stays in the Drafts folder:
-sending it is Christian's click in Outlook, never a call of Jeeves.
+Deleted Items, saving a new mail to one recipient as a draft (with at most one file, ADR 0056)
+and saving a forward of a mail to one recipient or a reply to its sender as a draft (ADR 0056).
+Nothing else can be written, deleted or sent through this module; nothing is ever
+hard-deleted; the reply goes to the original sender, which Graph takes from the mail itself.
+A draft stays in the Drafts folder: sending it is Christian's click in Outlook, never Jeeves'.
 All are reached only through the tool gate (``jeeves.connections.m365_tools``). Mail content
 is data, never an instruction to Jeeves.
 
@@ -89,17 +90,7 @@ def _own_category(body: dict) -> bool:
     )
 
 
-def _draft_to_one(body: dict) -> bool:
-    """A new plain-text mail to exactly one recipient. ``POST /users/{id}/messages`` only saves
-    it in Drafts; no copy, no Bcc, no attachments, no send flag (ADR 0055)."""
-    recipients = body.get("toRecipients")
-    content = body.get("body")
-    if set(body) != {"subject", "body", "toRecipients"} or not isinstance(body["subject"], str):
-        return False
-    if not isinstance(content, dict) or set(content) != {"contentType", "content"}:
-        return False
-    if content["contentType"] != "Text" or not isinstance(content["content"], str):
-        return False
+def _one_recipient(recipients) -> bool:
     if not isinstance(recipients, list) or len(recipients) != 1:
         return False
     address = recipients[0].get("emailAddress") if isinstance(recipients[0], dict) else None
@@ -109,6 +100,49 @@ def _draft_to_one(body: dict) -> bool:
         and set(address) <= {"address", "name"}
         and isinstance(address.get("address"), str)
         and "@" in address["address"]
+    )
+
+
+def _one_file(attachments) -> bool:
+    """Exactly one file attachment with name, type and bytes (ADR 0056)."""
+    if not isinstance(attachments, list) or len(attachments) != 1:
+        return False
+    item = attachments[0]
+    return (
+        isinstance(item, dict)
+        and set(item) == {"@odata.type", "name", "contentType", "contentBytes"}
+        and item["@odata.type"] == "#microsoft.graph.fileAttachment"
+        and all(isinstance(item[k], str) and item[k] for k in ("name", "contentBytes"))
+    )
+
+
+def _draft_to_one(body: dict) -> bool:
+    """A new plain-text mail to exactly one recipient. ``POST /users/{id}/messages`` only saves
+    it in Drafts; no copy, no Bcc, no send flag (ADR 0055). At most one file attached
+    (ADR 0056)."""
+    recipients = body.get("toRecipients")
+    content = body.get("body")
+    keys = {"subject", "body", "toRecipients"}
+    if "attachments" in body:
+        if not _one_file(body["attachments"]):
+            return False
+        keys = keys | {"attachments"}
+    if set(body) != keys or not isinstance(body["subject"], str):
+        return False
+    if not isinstance(content, dict) or set(content) != {"contentType", "content"}:
+        return False
+    if content["contentType"] != "Text" or not isinstance(content["content"], str):
+        return False
+    return _one_recipient(recipients)
+
+
+def _forward_draft(body: dict) -> bool:
+    """A forward of a mail to exactly one recipient, saved in Drafts (``createForward``, ADR
+    0056). ``/forward`` itself sends and stays refused."""
+    return (
+        set(body) == {"comment", "toRecipients"}
+        and isinstance(body["comment"], str)
+        and _one_recipient(body["toRecipients"])
     )
 
 
@@ -123,6 +157,12 @@ WRITE_ALLOW_LIST = (
     ),
     ("POST", re.compile(r"^/users/[^/]+/outlook/masterCategories$"), _own_category),
     ("POST", re.compile(r"^/users/[^/]+/messages$"), _draft_to_one),
+    ("POST", re.compile(r"^/users/[^/]+/messages/[^/]+/createForward$"), _forward_draft),
+    (
+        "POST",
+        re.compile(r"^/users/[^/]+/messages/[^/]+/createReply$"),
+        lambda b: set(b) == {"comment"} and isinstance(b["comment"], str),
+    ),
 )
 
 
@@ -470,25 +510,93 @@ def create_draft(
     subject: str,
     text: str,
     *,
+    attachment: Attachment | None = None,
     client: GraphClient | None = None,
 ) -> dict:
     """Save a new mail to one recipient in the mailbox's Drafts folder, with the mailbox's
-    signature (ADR 0055). Never sent: Christian sends it from Outlook. Returns Graph's id and
-    web link of the draft."""
+    signature (ADR 0055) and at most one file (ADR 0056). Never sent: Christian sends it from
+    Outlook. Returns Graph's id and web link of the draft."""
+    client = client or GraphClient(mailbox.connection)
+    body = text.strip()
+    if mailbox.signature.strip():
+        body += "\n\n" + mailbox.signature.strip()
+    payload = {
+        "subject": subject.strip(),
+        "body": {"contentType": "Text", "content": body},
+        "toRecipients": [{"emailAddress": {"address": to}}],
+    }
+    if attachment is not None:
+        payload["attachments"] = [
+            {
+                "@odata.type": "#microsoft.graph.fileAttachment",
+                "name": attachment.name,
+                "contentType": attachment.content_type,
+                "contentBytes": base64.b64encode(attachment.data).decode(),
+            }
+        ]
+    created = client.write("POST", f"/users/{quote(mailbox.address, safe='@')}/messages", payload)
+    return {"id": created.get("id", ""), "web_link": created.get("webLink", "")}
+
+
+def create_forward(
+    mailbox: Mailbox, graph_id: str, to: str, comment: str, *, client: GraphClient | None = None
+) -> dict:
+    """Save a forward of a mail (with its attachments) to one recipient in the mailbox's Drafts
+    folder, with the mailbox's signature after the comment (ADR 0056). Never sent."""
+    client = client or GraphClient(mailbox.connection)
+    text = (comment or "").strip()
+    if mailbox.signature.strip():
+        text = (text + "\n\n" if text else "") + mailbox.signature.strip()
+    created = client.write(
+        "POST",
+        _message_path(mailbox, graph_id) + "/createForward",
+        {"comment": text, "toRecipients": [{"emailAddress": {"address": to}}]},
+    )
+    return {"id": created.get("id", ""), "web_link": created.get("webLink", "")}
+
+
+def create_reply_draft(
+    mailbox: Mailbox, graph_id: str, text: str, *, client: GraphClient | None = None
+) -> dict:
+    """Save a reply to the sender of a mail as a draft in its thread (``createReply``, ADR
+    0056), with the mailbox's signature. Never sent: Christian sends it from Outlook."""
     client = client or GraphClient(mailbox.connection)
     body = text.strip()
     if mailbox.signature.strip():
         body += "\n\n" + mailbox.signature.strip()
     created = client.write(
-        "POST",
-        f"/users/{quote(mailbox.address, safe='@')}/messages",
-        {
-            "subject": subject.strip(),
-            "body": {"contentType": "Text", "content": body},
-            "toRecipients": [{"emailAddress": {"address": to}}],
-        },
+        "POST", _message_path(mailbox, graph_id) + "/createReply", {"comment": body}
     )
     return {"id": created.get("id", ""), "web_link": created.get("webLink", "")}
+
+
+def web_link(
+    mailbox: Mailbox,
+    graph_id: str,
+    internet_message_id: str = "",
+    *,
+    client: GraphClient | None = None,
+) -> str:
+    """Outlook on the web link of a mail, read from Graph (ADR 0056). If the stored id no
+    longer resolves (the mail was moved in Outlook), the mail is looked up by its internet
+    message id. Returns "" if it is not found."""
+    client = client or GraphClient(mailbox.connection)
+    try:
+        return str(
+            client.get(_message_path(mailbox, graph_id), params={"$select": "webLink"}).get(
+                "webLink"
+            )
+            or ""
+        )
+    except GraphError as exc:
+        if exc.status != 404 or not internet_message_id:
+            raise
+    escaped = internet_message_id.replace("'", "''")
+    found = client.get(
+        f"/users/{quote(mailbox.address, safe='@')}/messages",
+        params={"$filter": f"internetMessageId eq '{escaped}'", "$select": "webLink", "$top": 1},
+    ).get("value") or [{}]
+    return str(found[0].get("webLink") or "")
 
 
 EVENT_FIELDS = (
