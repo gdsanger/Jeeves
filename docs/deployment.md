@@ -84,7 +84,9 @@ DJANGO_CSRF_TRUSTED_ORIGINS=https://jeeves.angerlabs.de
    (`sudo -u jeeves deploy/deploy.sh main`).
 3. Proxy host target: scheme `http`, host `jeeves-web`, port `8000`.
 
-Alternatively keep the default `jeeves-proxy` (created by `deploy.sh`) and attach the proxy
+With the default (`jeeves-proxy` or unset), `deploy.sh` creates and uses `jeeves-proxy`; a configured network
+must already exist (the deployment stops with a clear message otherwise). Alternatively keep the
+default and attach the proxy
 once with `docker network connect jeeves-proxy npm`; that attachment is lost when the proxy
 container is recreated, so the first way is preferred.
 
