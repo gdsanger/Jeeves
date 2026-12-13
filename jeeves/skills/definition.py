@@ -33,7 +33,10 @@ YAML_KEYS = {
     "label",
     "suggest_for",
     "quick_action",
+    "context_sources",
 }
+# Prompt sections code gathers before the model call (``jeeves.skills.sources``).
+CONTEXT_SOURCES = ("sentry_issue", "search", "agira_open_items")
 SUGGEST_FOR = ("upload",)
 LABEL_MAX = 80
 REQUIRED_YAML_KEYS = {"category", "model", "input_schema", "result_schema"}
@@ -86,6 +89,7 @@ class Skill:
     label: str = ""  # short German label for buttons and suggestions
     suggest_for: tuple[str, ...] = field(default_factory=tuple)
     quick_action: bool = False
+    context_sources: tuple[str, ...] = field(default_factory=tuple)
     version: str = ""  # hash over both files
 
 
@@ -266,6 +270,13 @@ def lint(folder: Path) -> list[str]:
             _check_schema(key, meta[key], problems)
     _lint_actions(meta.get("actions", []), problems)
     lint_offer(meta, problems)
+    sources = meta.get("context_sources", [])
+    if (
+        not isinstance(sources, list)
+        or not all(s in CONTEXT_SOURCES for s in sources)
+        or len(set(sources)) != len(sources)
+    ):
+        problems.append(f"context_sources must be a list of distinct {CONTEXT_SOURCES}.")
     return problems
 
 
@@ -319,6 +330,7 @@ def load(name: str) -> Skill:
         label=meta.get("label", ""),
         suggest_for=tuple(meta.get("suggest_for", [])),
         quick_action=meta.get("quick_action", False),
+        context_sources=tuple(meta.get("context_sources", [])),
         version=_version(folder),
     )
 

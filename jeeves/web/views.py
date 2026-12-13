@@ -29,10 +29,10 @@ from jeeves.context import service as context
 from jeeves.context.models import Source, SyncState
 from jeeves.memory import service as memory
 from jeeves.memory.models import Experience, Fact
-from jeeves.orchestration import dashboard, notices
+from jeeves.orchestration import dashboard, notices, sentry
 from jeeves.orchestration import mail as mail_intake
 from jeeves.orchestration import service as orchestration
-from jeeves.orchestration.models import Autonomy, Suggestion, Task
+from jeeves.orchestration.models import Autonomy, Notice, Suggestion, Task
 from jeeves.rules.models import Rule
 from jeeves.skills import drafts as skill_drafts
 from jeeves.skills.definition import all_skill_folders, lint, skill_folder
@@ -412,6 +412,21 @@ def quick_action(request):
         _offer_problem(request, exc)
     else:
         messages.success(request, _("Sehr wohl, ich kümmere mich darum."))
+    return redirect("web:home")
+
+
+@login_required
+@require_POST
+def notice_analyse(request, pk: int):
+    notice = get_object_or_404(Notice, pk=pk, on_behalf_of=request.user)
+    try:
+        sentry.analyse(notice, by_user=request.user)
+    except orchestration.OfferError as exc:
+        _offer_problem(request, exc)
+    else:
+        messages.success(
+            request, _("Sehr wohl, ich analysiere den Fehler. Der Vorschlag kommt in den Eingang.")
+        )
     return redirect("web:home")
 
 

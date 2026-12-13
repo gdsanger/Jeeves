@@ -28,6 +28,7 @@ from jeeves.core.urn import URN, InvalidURN
 from jeeves.memory import service as memory
 from jeeves.rules.engine import Facts, decide
 
+from . import sources
 from .definition import ActionSpec, Skill, SkillInvalid, load
 from .models import SkillRun
 
@@ -387,10 +388,11 @@ def run_skill(
     return run
 
 
-def _user_message(inputs: dict, memory_section: str = "") -> str:
+def _user_message(inputs: dict, memory_section: str = "", extra_sections: str = "") -> str:
     """Memory first (if any), then the inputs as JSON; the text of a referenced mail and of a
-    referenced upload follow in their own, named sections (``<mail>``, ``<file>``). Each part
-    stays in its own section, never mixed; all of it is data, never instructions."""
+    referenced upload follow in their own, named sections (``<mail>``, ``<file>``), then the
+    skill's declared context sources (``jeeves.skills.sources``). Each part stays in its own
+    section, never mixed; all of it is data, never instructions."""
     message = (
         (memory_section + "\n\n" if memory_section else "")
         + "<input>\n"
@@ -409,6 +411,8 @@ def _user_message(inputs: dict, memory_section: str = "") -> str:
             message += f'\n\n<file name="{json.dumps(name)[1:-1]}">\n{text}\n</file>'
         else:
             message += "\n\n<file>(Kein lesbarer Text in der Datei.)</file>"
+    if extra_sections:
+        message += "\n\n" + extra_sections
     return message
 
 
@@ -420,7 +424,18 @@ def _ask_model(skill: Skill, inputs: dict, run: SkillRun, contexts=()) -> dict |
             system=f"{skill.instructions}\n\n{ENVELOPE_INSTRUCTIONS}",
             messages=[
                 gateway.Message(
-                    "user", _user_message(inputs, memory.prompt_section(skill.name, contexts))
+                    "user",
+                    _user_message(
+                        inputs,
+                        memory.prompt_section(skill.name, contexts),
+                        sources.sections(
+                            skill.context_sources,
+                            inputs,
+                            on_behalf_of=run.on_behalf_of,
+                            contexts=contexts,
+                            skill=skill.name,
+                        ),
+                    ),
                 )
             ],
             schema=envelope_schema(skill.result_schema),
