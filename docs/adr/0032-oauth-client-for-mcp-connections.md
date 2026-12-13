@@ -13,7 +13,9 @@ fixed bearer token.
 ## Decision
 
 - An MCP connection with `config.auth = "oauth"` gets its token from `jeeves.connections.oauth`;
-  without it the connection secret stays a bearer token.
+  without it the connection secret stays a bearer token. The OAuth token always travels as
+  `Authorization: Bearer`; a `token_header` left over from a static-token setup (Agira) is
+  ignored, so switching a connection to OAuth only touches `auth` and `url`.
 - The flow follows the MCP authorization spec: protected resource metadata (RFC 9728), then the
   authorization server's metadata (RFC 8414, OpenID configuration as fallback), dynamic client
   registration as a public client without secret (RFC 7591), authorization code with PKCE S256

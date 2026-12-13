@@ -72,10 +72,16 @@ _HEADER_NAME = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 def auth_headers(connection: Connection, token: str) -> dict | None:
     """How the secret travels: ``Authorization: Bearer`` by default, or the header named in
     ``config.token_header`` (e.g. Agira's ``x-agira-user-token``). Never in the URL, so the
-    secret stays encrypted and out of the visible configuration."""
+    secret stays encrypted and out of the visible configuration.
+
+    An OAuth access token (``config.auth == "oauth"``) always travels as
+    ``Authorization: Bearer``, as the MCP authorization spec requires; a leftover
+    ``token_header`` from the static-token setup is ignored, so switching a
+    connection to OAuth only needs ``auth`` and ``url``."""
     if not token:
         return None
-    header = (connection.config or {}).get("token_header")
+    config = connection.config or {}
+    header = None if config.get("auth") == "oauth" else config.get("token_header")
     if header:
         if not isinstance(header, str) or not _HEADER_NAME.match(header):
             raise McpError("Invalid 'token_header' in config.", error_type="not_configured")
