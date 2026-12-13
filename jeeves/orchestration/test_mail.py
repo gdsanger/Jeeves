@@ -195,6 +195,47 @@ class IntakeTests(MailBase):
             AuditEntry.objects.filter(action="connections.mailbox_sync_failed").exists()
         )
 
+    def test_sync_error_is_kept_on_the_mailbox_and_cleared_by_success(self):
+        # A second tenant without consent showed nothing on /post/ (2026-12-13).
+        def entra(request):
+            return httpx.Response(
+                401,
+                json={
+                    "error": "invalid_client",
+                    "error_description": "AADSTS7000215: Invalid client secret provided. x",
+                },
+            )
+
+        intake.poll_mailboxes(client_factory=lambda conn: self.graph(entra))
+        self.mailbox.refresh_from_db()
+        self.assertEqual(self.mailbox.sync_error, "GraphError · 401 · invalid_client AADSTS7000215")
+        self.assertNotIn("Invalid client secret", self.mailbox.sync_error)
+        self.assertIsNotNone(self.mailbox.sync_error_at)
+        self.client.force_login(self.user)
+        page = self.client.get("/post/").content.decode()
+        self.assertIn("invalid_client AADSTS7000215", page)
+
+        intake.poll_mailboxes(client_factory=lambda conn: self.graph(Graph()))
+        self.mailbox.refresh_from_db()
+        self.assertEqual((self.mailbox.sync_error, self.mailbox.sync_error_at), ("", None))
+
+    def test_unexpected_error_in_one_mailbox_does_not_stop_the_next(self):
+        other = Connection.objects.create(name="GDS", slug="m365gds", kind="m365")
+        broken = Mailbox.objects.create(connection=other, address="ca@gds.example")
+        later = Mailbox.objects.create(connection=self.conn, address="z@example.org")
+
+        def factory(conn):
+            if conn == other:
+                raise httpx.ConnectError("no route")
+            return self.graph(Graph())
+
+        intake.poll_mailboxes(client_factory=factory)
+        broken.refresh_from_db()
+        self.mailbox.refresh_from_db()
+        later.refresh_from_db()
+        self.assertEqual(broken.sync_error, "ConnectError")
+        self.assertIsNotNone(later.baseline_at)
+
     def test_ingest_stores_attachments_indexes_text_and_starts_the_butler(self):
         mail = self.mail()
         with self.captureOnCommitCallbacks(), mock.patch("jeeves.orchestration.service.async_task"):

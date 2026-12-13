@@ -179,6 +179,11 @@ class Mailbox(models.Model):
     delta_link = models.TextField(blank=True, editable=False)
     baseline_at = models.DateTimeField(_("Beobachtet ab"), null=True, blank=True, editable=False)
     last_sync_at = models.DateTimeField(_("Letzter Abgleich"), null=True, blank=True)
+    # Why the last sync failed, as codes only (no content); cleared by the next success.
+    sync_error = models.CharField(
+        _("Fehler beim Abgleich"), max_length=200, blank=True, editable=False
+    )
+    sync_error_at = models.DateTimeField(null=True, blank=True, editable=False)
     enabled = models.BooleanField(_("Aktiv"), default=True)
     signature = models.TextField(
         _("Signatur"),
