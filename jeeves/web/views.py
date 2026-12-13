@@ -511,8 +511,13 @@ def download(request, pk: int):
         handle = upload.file.open("rb")
     except FileNotFoundError as exc:
         raise Http404 from exc
+    # A PDF opens in the browser's viewer (the link opens a new tab); everything else downloads.
+    pdf = upload.is_pdf
     response = FileResponse(
-        handle, as_attachment=True, filename=upload.original_name, content_type=upload.content_type
+        handle,
+        as_attachment=not pdf,
+        filename=upload.original_name,
+        content_type="application/pdf" if pdf else upload.content_type,
     )
     response["X-Content-Type-Options"] = "nosniff"
     return response
