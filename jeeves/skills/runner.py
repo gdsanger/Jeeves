@@ -145,7 +145,7 @@ def _file_urn(inputs: dict, path: str, trusted_inputs: dict | None) -> str:
 
 def _mailbox_connection(path: str, inputs: dict, trusted_inputs: dict | None) -> str:
     """Slug of the connection whose mailbox is named at ``path``: a mail URN (the mailbox it
-    arrived in) or a mailbox URN (ADR 0054, a new draft from that mailbox).
+    arrived in) or a mailbox URN (ADR 0055, a new draft from that mailbox).
 
     Read like a target argument: from the task's own inputs when a model chose the inputs.
     """

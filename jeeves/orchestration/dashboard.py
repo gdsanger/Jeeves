@@ -8,6 +8,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.db.models import Q
 from django.utils import timezone
+from django.utils.translation import gettext_lazy as _
 
 from jeeves.agents.models import AgentRun
 from jeeves.ai import gateway
@@ -15,7 +16,7 @@ from jeeves.approvals.models import Proposal
 from jeeves.connections.health import overview
 
 from . import backup, calendar
-from .models import Autonomy, CalendarEvent, Task, Todo
+from .models import Autonomy, CalendarEvent, Notice, Task, Todo
 from .notices import WATCHES, board_notices, open_notices, watch_ready
 
 
@@ -121,6 +122,112 @@ def kigis(user, limit: int = 6) -> dict:
     }
 
 
+# Agira item statuses in the order the tile lists them: what moves first, the pile last.
+AGIRA_STATUS_ORDER = (
+    ("Working", _("In Arbeit")),
+    ("Review", _("Klärung")),
+    ("Integrated", _("Integriert")),
+    ("ReadyForRelease", _("Bereit für Release")),
+    ("Testing", _("Umgesetzt")),
+    ("Backlog", _("Backlog")),
+    ("Inbox", _("Inbox")),
+)
+AGIRA_STATUS_RANK = {status: rank for rank, (status, _label) in enumerate(AGIRA_STATUS_ORDER)}
+AGIRA_STATUS_LABELS = dict(AGIRA_STATUS_ORDER)
+# Statuses the tile lists: something is moving, or it just arrived and wants triage. The rest
+# (Implemented, Backlog) is only counted.
+AGIRA_ACTIVE_STATUSES = ("Working", "Review", "Integrated", "ReadyForRelease", "Inbox")
+AGIRA_BOARD_SOURCES = ("agira-jobs", "agira-items", "agira-closed")
+
+
+def _when(value) -> datetime | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        moment = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return moment if timezone.is_aware(moment) else None
+
+
+def _agira_job_row(notice) -> dict:
+    data = notice.data or {}
+    return {
+        "notice": notice,
+        "running": data.get("column") == "running",
+        "waiting_limit": data.get("status") == "waiting_limit",
+        "blocked": data.get("status") == "blocked",
+        "long_running": bool(data.get("long_running")),
+        "since": _when(data.get("started_at")) or _when(data.get("created_at")),
+        "limit_reset_at": _when(data.get("limit_reset_at")),
+    }
+
+
+def _agira_item_row(notice) -> dict:
+    data = notice.data or {}
+    status = data.get("status", "")
+    return {
+        "notice": notice,
+        "status": status,
+        "status_label": AGIRA_STATUS_LABELS.get(status, notice.reason or status),
+        "updated_at": _when(data.get("updated_at")),
+        "closed_at": _when(data.get("closed_at")),
+    }
+
+
+def agira(user, limit: int = 8, closed_limit: int = 5) -> dict:
+    """The Agira tile (ADR 0053): Agent Queue jobs that are running or queued, open issues by
+    status and the issues closed in the last days, as last read by the board watches. Read
+    only; nothing here calls Agira. Jobs that wait for a human stay under "Braucht dich" and are
+    only counted here."""
+    # Only the tile's own watches decide whether it is set up; ``agira-queue`` is a "Braucht
+    # dich" watch and being ready says nothing about the tile's tools.
+    watches = [w for w in WATCHES if w.source in AGIRA_BOARD_SOURCES]
+    missing = sorted({w.tool for w in watches if not watch_ready(w)})
+    jobs = [_agira_job_row(n) for n in board_notices(user, "agira-jobs")]
+    jobs.sort(key=lambda r: (not r["running"], r["since"] or timezone.now(), r["notice"].key))
+    items = [_agira_item_row(n) for n in board_notices(user, "agira-items")]
+    epoch = timezone.make_aware(datetime(1970, 1, 1), timezone.get_current_timezone())
+    items.sort(
+        key=lambda r: (
+            AGIRA_STATUS_RANK.get(r["status"], len(AGIRA_STATUS_ORDER)),
+            -(r["updated_at"] or epoch).timestamp(),
+        )
+    )
+    counts = {status: 0 for status, _label in AGIRA_STATUS_ORDER}
+    for row in items:
+        if row["status"] in counts:
+            counts[row["status"]] += 1
+    closed = [_agira_item_row(n) for n in board_notices(user, "agira-closed")]
+    closed.sort(key=lambda r: r["closed_at"] or epoch, reverse=True)
+    attention = Notice.objects.filter(
+        on_behalf_of=user,
+        source="agira-queue",
+        resolved_at__isnull=True,
+        dismissed_at__isnull=True,
+    ).count()
+    seen = [r["notice"].last_seen_at for r in (*jobs, *items, *closed)]
+    return {
+        "configured": not missing,
+        "missing_tools": missing,
+        "jobs": jobs,
+        "running_count": sum(r["running"] for r in jobs),
+        "queued_count": sum(not r["running"] for r in jobs),
+        "attention": attention,
+        "items": [r for r in items if r["status"] in AGIRA_ACTIVE_STATUSES][:limit],
+        "item_count": len(items),
+        "active_count": sum(counts[s] for s in AGIRA_ACTIVE_STATUSES),
+        "status_counts": [
+            {"status": status, "label": label, "count": counts[status]}
+            for status, label in AGIRA_STATUS_ORDER
+            if counts[status]
+        ],
+        "closed": closed[:closed_limit],
+        "closed_count": len(closed),
+        "as_of": max(seen) if seen else None,
+    }
+
+
 def _midnight(day: date) -> datetime:
     return timezone.make_aware(datetime.combine(day, time.min), timezone.get_current_timezone())
 
@@ -174,7 +281,7 @@ def _todo_row(todo, day, today) -> dict | None:
 def agenda(user, days: int = 2) -> dict:
     """The "Heute & morgen" card (ADR 0049): appointments from the calendar snapshot, the
     person's open todos due or up for follow-up on these days (overdue ones and follow-ups not
-    yet dealt with under today, ADR 0054) and proposals that expire. Read only; nothing here
+    yet dealt with under today, ADR 0055) and proposals that expire. Read only; nothing here
     calls a calendar."""
     today = timezone.localdate()
     dates = [today + timedelta(days=n) for n in range(days)]

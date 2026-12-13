@@ -56,4 +56,6 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0050](0050-no-duplicate-or-low-value-facts.md) | No duplicate or low-value facts in memory | Accepted |
 | [0051](0051-closing-unclear-proposals.md) | Closing unclear proposals, one entry per agent case | Accepted |
 | [0052](0052-uploaded-invoices-to-kigis.md) | Uploaded invoices go to KiGis; an upload can be handed on | Accepted |
-| [0054](0054-todo-follow-up-and-reminder-drafts.md) | Follow-up dates and reminder drafts for todos | Accepted |
+| [0053](0053-agira-tile.md) | Agira tile with running jobs, open issues and recently closed ones | Accepted |
+| [0054](0054-kigis-invoice-drafts-need-you.md) | KiGis invoice drafts under "Braucht dich" | Accepted |
+| [0055](0055-todo-follow-up-and-reminder-drafts.md) | Follow-up dates and reminder drafts for todos | Accepted |

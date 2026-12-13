@@ -13,7 +13,7 @@
 - A todo ends in Jeeves (``done``) or is handed over: a click on a suggestion starts the
   hand-over skill, whose proposal waits in the inbox like every write (category C). The todo
   can be reopened if that proposal is rejected.
-- A todo Christian does himself often waits for someone else (ADR 0054). ``follow_up_on`` is
+- A todo Christian does himself often waits for someone else (ADR 0055). ``follow_up_on`` is
   the day he wants to see it again: from then on it shows under "Heute & morgen" until he sets
   a new day or closes it. ``draft_reminder`` starts the reminder skill
   (``JEEVES_TODO_REMINDER_SKILL``) for one recipient he typed and one of his mailboxes he chose;
@@ -263,7 +263,7 @@ def reminder_mailboxes() -> list[Mailbox]:
 
 def known_addresses(limit: int = 50) -> list[str]:
     """Senders of recent mail, as suggestions for the recipient field. Only a suggestion: the
-    recipient is always what the person typed (ADR 0054)."""
+    recipient is always what the person typed (ADR 0055)."""
     addresses: list[str] = []
     for sender in MailMessage.objects.exclude(sender="").values_list("sender", flat=True)[:500]:
         address = sender.strip().lower()
@@ -284,7 +284,7 @@ def draft_reminder(
     follow_up_on: date | None = None,
     by_user,
 ) -> Task:
-    """Queue the reminder skill for an open todo (ADR 0054).
+    """Queue the reminder skill for an open todo (ADR 0055).
 
     Mailbox and recipient are the person's choice and become the draft's targets; the skill
     only writes subject and text. Nothing reaches Outlook before the proposal is approved, and

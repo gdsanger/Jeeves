@@ -1,4 +1,4 @@
-# ADR 0054: Follow-up dates and reminder drafts for todos
+# ADR 0055: Follow-up dates and reminder drafts for todos
 
 - Status: Accepted
 - Date: 2026-12-13

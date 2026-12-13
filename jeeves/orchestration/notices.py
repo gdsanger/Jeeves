@@ -9,6 +9,17 @@ The ``kigis-invoices`` and ``kigis-tasks`` watches (ADR 0046) read KiGis' open o
 and the person's open KiGis tasks. They are *board* watches (``needs_you=False``): their notices
 feed the KiGis tile on the dashboard and never count towards "Braucht dich".
 
+The ``agira-items``, ``agira-closed`` and ``agira-jobs`` watches (ADR 0053) read Agira's open
+issues, the issues closed in the last days and the Agent Queue jobs that are queued or running.
+They are board watches too and feed the Agira tile; only ``agira-queue`` (jobs waiting for a
+human) counts towards "Braucht dich".
+
+The ``kigis-drafts`` watch (ADR 0054) reads KiGis' outgoing invoices still in draft, e.g. those
+a contract run created. Unlike the tile's watches it counts towards "Braucht dich": a draft
+waits for the person (check, finalise, send in KiGis), not for a customer. The person may hide
+one ("Ausblenden"); it stays hidden while KiGis lists it as a draft. Jeeves never finalises or
+sends it.
+
 The ``sentry`` watch lists unresolved Sentry issues (``search_issues``). A Sentry notice keeps the
 issue's short id and project in ``Notice.data``; from there the person can ask the skill
 ``sentry-to-agira`` to analyse the error and propose an Agira issue
@@ -26,7 +37,7 @@ import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from urllib.parse import quote, urlparse
 
@@ -319,6 +330,72 @@ def parse_kigis_task(entry: dict, connection: Connection | None = None) -> Notic
     )
 
 
+def _euro(amount: str) -> str:
+    """ "1234.50" -> "1.234,50" for display in a notice's detail line."""
+    whole, _, cents = amount.partition(".")
+    sign = "-" if whole.startswith("-") else ""
+    whole = whole.lstrip("-")
+    groups = []
+    while len(whole) > 3:
+        groups.insert(0, whole[-3:])
+        whole = whole[:-3]
+    groups.insert(0, whole)
+    return f"{sign}{'.'.join(groups)},{cents or '00'}"
+
+
+def parse_kigis_draft(entry: dict, connection: Connection | None = None) -> NoticeData | None:
+    """One outgoing invoice of KiGis' ``belege_suchen`` that is still a draft (ADR 0054).
+
+    A draft has no number yet; the notice names the customer, date and amount instead. An
+    import that waits for its check (``import_status=zu_pruefen``) is a draft too and says so.
+    """
+    beleg_id = entry.get("id")
+    if not isinstance(beleg_id, str) or not KIGIS_UUID_RE.match(beleg_id):
+        return None
+    if entry.get("typ") not in ("rechnung", "korrektur") or entry.get("status") != "entwurf":
+        return None
+    kind = "Korrekturentwurf" if entry.get("typ") == "korrektur" else "Rechnungsentwurf"
+    partner = _name(entry.get("partner"))
+    number = _text(entry.get("nummer"), 40)
+    invoice_date = _iso_date(entry.get("belegdatum"))
+    amount = _amount(entry.get("summe_brutto"))
+    currency = _text(entry.get("waehrung"), 3) or "EUR"
+    contract = entry.get("vertrag") if isinstance(entry.get("vertrag"), dict) else {}
+    contract_number = _text(contract.get("nummer"), 40)
+    to_check = entry.get("import_status") == "zu_pruefen"
+    base = kigis_web_url(connection)
+    detail = " · ".join(
+        p
+        for p in (
+            "vom " + date.fromisoformat(invoice_date).strftime("%d.%m.%Y") if invoice_date else "",
+            f"{_euro(amount)} {'€' if currency == 'EUR' else currency}" if amount else "",
+            f"Vertrag {contract_number}" if contract_number else "",
+            _text(entry.get("betreff"), 200),
+        )
+        if p
+    )
+    return NoticeData(
+        key=beleg_id,
+        title=" · ".join(p for p in (number or kind, partner) if p),
+        reason="Import prüfen" if to_check else "Entwurf",
+        detail=detail[:300],
+        url=f"{base}/admin/verkauf/beleg/{quote(beleg_id)}/change/" if base else "",
+        data={
+            "number": number,
+            "partner": partner,
+            "date": invoice_date,
+            "amount": amount,
+            "currency": currency,
+            "contract": contract_number,
+            "to_check": to_check,
+        },
+    )
+
+
+def kigis_draft_arguments(_connection: Connection) -> dict:
+    return {"typ": "rechnung", "status": "entwurf", "limit": KIGIS_PAGE}
+
+
 def kigis_invoice_arguments(_connection: Connection) -> dict:
     return {"offen": True, "limit": KIGIS_PAGE}
 
@@ -332,6 +409,117 @@ def kigis_task_arguments(connection: Connection) -> dict:
     return arguments
 
 
+AGIRA_STATUSES = frozenset(
+    ("Inbox", "Backlog", "Working", "Integrated", "Testing", "Review", "ReadyForRelease", "Closed")
+)
+AGIRA_JOB_COLUMNS = frozenset(("queued", "running"))
+AGIRA_PAGE = 200  # One page; a longer list keeps unseen notices (``cursor_key``).
+AGIRA_CLOSED_DAYS = 7
+
+
+def _iso_datetime(value) -> str:
+    """An ISO timestamp as given, if it parses; else ""."""
+    if not isinstance(value, str) or len(value) > 40:
+        return ""
+    try:
+        datetime.fromisoformat(value)
+    except ValueError:
+        return ""
+    return value
+
+
+def _agira_item(entry: dict, *, closed: bool) -> NoticeData | None:
+    item_id, status = entry.get("id"), entry.get("status")
+    if not isinstance(item_id, int) or isinstance(item_id, bool) or status not in AGIRA_STATUSES:
+        return None
+    if (status == "Closed") is not closed:
+        return None
+    project = _name(entry.get("project"))
+    item_type = _name(entry.get("type"))
+    return NoticeData(
+        key=str(item_id),
+        title=_text(entry.get("title"), 300) or f"Item #{item_id}",
+        reason=_text(entry.get("status_name"), 40) or status,
+        detail=" · ".join(p for p in (f"#{item_id}", project, item_type) if p)[:300],
+        url=_link(entry.get("url")),
+        data={
+            "id": item_id,
+            "status": status,
+            "project": project,
+            "type": item_type,
+            "updated_at": _iso_datetime(entry.get("updated_at")),
+            "closed_at": _iso_datetime(entry.get("closed_at")),
+        },
+    )
+
+
+def parse_agira_item(entry: dict, _connection: Connection | None = None) -> NoticeData | None:
+    """One open issue of Agira's ``list_items_overview`` (``state=open``)."""
+    return _agira_item(entry, closed=False)
+
+
+def parse_agira_closed_item(
+    entry: dict, _connection: Connection | None = None
+) -> NoticeData | None:
+    """One recently closed issue of Agira's ``list_items_overview`` (``state=closed``)."""
+    return _agira_item(entry, closed=True)
+
+
+def parse_agira_job(entry: dict, _connection: Connection | None = None) -> NoticeData | None:
+    """One queued or running job of Agira's ``list_agent_queue_active``."""
+    job_id, column = entry.get("job_id"), entry.get("column")
+    if not isinstance(job_id, int) or isinstance(job_id, bool) or column not in AGIRA_JOB_COLUMNS:
+        return None
+    item = entry.get("item") if isinstance(entry.get("item"), dict) else {}
+    item_id = item.get("id") if isinstance(item.get("id"), int) else None
+    provider = _text(entry.get("provider"), 20)
+    model = _text(entry.get("model"), 20)
+    links = []
+    pr_url, pr_number = _link(entry.get("pr_url")), entry.get("pr_number")
+    if pr_url:
+        links.append(
+            {"label": f"PR #{pr_number}" if isinstance(pr_number, int) else "PR", "url": pr_url}
+        )
+    item_url = _link(item.get("url"))
+    if item_url and item_id is not None:
+        links.append({"label": f"Item #{item_id}", "url": item_url})
+    return NoticeData(
+        key=str(job_id),
+        title=_text(item.get("title"), 300) or f"Agent-Queue-Job #{job_id}",
+        reason=_text(entry.get("status"), 40),
+        detail=" · ".join(
+            p
+            for p in (
+                f"#{item_id}" if item_id is not None else "",
+                _name(entry.get("project")),
+                " ".join(p for p in (provider, model) if p),
+            )
+            if p
+        )[:300],
+        url=_link(entry.get("job_url")),
+        links=links,
+        data={
+            "job_id": job_id,
+            "column": column,
+            "status": _text(entry.get("status"), 20),
+            "kind": _text(entry.get("kind"), 20),
+            "item_id": item_id,
+            "long_running": entry.get("long_running") is True,
+            "created_at": _iso_datetime(entry.get("created_at")),
+            "started_at": _iso_datetime(entry.get("started_at")),
+            "limit_reset_at": _iso_datetime(entry.get("limit_reset_at")),
+        },
+    )
+
+
+def agira_open_arguments(_connection: Connection) -> dict:
+    return {"state": "open", "limit": AGIRA_PAGE}
+
+
+def agira_closed_arguments(_connection: Connection) -> dict:
+    return {"state": "closed", "days": AGIRA_CLOSED_DAYS, "limit": AGIRA_PAGE}
+
+
 WATCHES: tuple[Watch, ...] = (
     Watch(
         source="agira-queue",
@@ -339,6 +527,36 @@ WATCHES: tuple[Watch, ...] = (
         connection="agira",
         tool="list_agent_queue_attention",
         parse=parse_agira_queue_case,
+    ),
+    Watch(
+        source="agira-jobs",
+        label="Agira Agent Queue (läuft)",
+        connection="agira",
+        tool="list_agent_queue_active",
+        parse=parse_agira_job,
+        needs_you=False,
+    ),
+    Watch(
+        source="agira-items",
+        label="Agira Issues",
+        connection="agira",
+        tool="list_items_overview",
+        parse=parse_agira_item,
+        arguments=agira_open_arguments,
+        list_key="items",
+        cursor_key="truncated",
+        needs_you=False,
+    ),
+    Watch(
+        source="agira-closed",
+        label="Agira geschlossen",
+        connection="agira",
+        tool="list_items_overview",
+        parse=parse_agira_closed_item,
+        arguments=agira_closed_arguments,
+        list_key="items",
+        cursor_key="truncated",
+        needs_you=False,
     ),
     Watch(
         source="sentry",
@@ -359,6 +577,16 @@ WATCHES: tuple[Watch, ...] = (
         list_key="eintraege",
         cursor_key="naechster_cursor",
         needs_you=False,
+    ),
+    Watch(
+        source="kigis-drafts",
+        label="KiGis Rechnungsentwürfe",
+        connection="kigis",
+        tool="belege_suchen",
+        parse=parse_kigis_draft,
+        arguments=kigis_draft_arguments,
+        list_key="eintraege",
+        cursor_key="naechster_cursor",
     ),
     Watch(
         source="kigis-tasks",

@@ -372,7 +372,7 @@ class GraphWriteTests(MailBase):
             {"mark_mail", "reply_to_mail", "trash_mail", "draft_mail", "list_calendar_events"},
         )
         # The calendar read has no target: it writes nothing (ADR 0049). A draft has no mail to
-        # answer: its targets are the mailbox and the one recipient (ADR 0054).
+        # answer: its targets are the mailbox and the one recipient (ADR 0055).
         special = {"list_calendar_events": [], "draft_mail": ["mailbox_urn", "to"]}
         for tool in tools.values():
             self.assertEqual(tool.target_args, special.get(tool.name, ["mail_urn"]))

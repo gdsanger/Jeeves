@@ -1,7 +1,7 @@
-"""Microsoft 365 (ADR 0019, ADR 0035, ADR 0043, ADR 0049, ADR 0054).
+"""Microsoft 365 (ADR 0019, ADR 0035, ADR 0043, ADR 0049, ADR 0055).
 
 App-only access to Microsoft Graph with client credentials. Reading uses GET. Writing is
-limited to an allow-list (ADR 0035, ADR 0043, ADR 0054): setting Jeeves' categories on a mail
+limited to an allow-list (ADR 0035, ADR 0043, ADR 0055): setting Jeeves' categories on a mail
 (and adding Jeeves' own categories to the master list), replying to a mail, moving a mail to
 Deleted Items and saving a new mail to one recipient as a draft. Nothing else can be written,
 deleted or sent through this module; nothing is ever hard-deleted; the reply goes to the
@@ -91,7 +91,7 @@ def _own_category(body: dict) -> bool:
 
 def _draft_to_one(body: dict) -> bool:
     """A new plain-text mail to exactly one recipient. ``POST /users/{id}/messages`` only saves
-    it in Drafts; no copy, no Bcc, no attachments, no send flag (ADR 0054)."""
+    it in Drafts; no copy, no Bcc, no attachments, no send flag (ADR 0055)."""
     recipients = body.get("toRecipients")
     content = body.get("body")
     if set(body) != {"subject", "body", "toRecipients"} or not isinstance(body["subject"], str):
@@ -473,7 +473,7 @@ def create_draft(
     client: GraphClient | None = None,
 ) -> dict:
     """Save a new mail to one recipient in the mailbox's Drafts folder, with the mailbox's
-    signature (ADR 0054). Never sent: Christian sends it from Outlook. Returns Graph's id and
+    signature (ADR 0055). Never sent: Christian sends it from Outlook. Returns Graph's id and
     web link of the draft."""
     client = client or GraphClient(mailbox.connection)
     body = text.strip()

@@ -1,4 +1,4 @@
-"""Follow-up and reminder drafts for todos Christian does himself (ADR 0054)."""
+"""Follow-up and reminder drafts for todos Christian does himself (ADR 0055)."""
 
 from __future__ import annotations
 
@@ -96,7 +96,7 @@ class Base(TestCase):
 
 class DraftAllowListContract(TestCase):
     """A draft is a new plain-text mail to exactly one recipient, saved in Drafts; nothing in
-    the allow-list sends it (ADR 0054)."""
+    the allow-list sends it (ADR 0055)."""
 
     def allowed(self, method, path, body):
         return any(

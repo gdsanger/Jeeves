@@ -98,6 +98,7 @@ def home(request):
             "now": _now_item(suggestions, open_qs),
             "running": dashboard.running(request.user),
             "kigis": dashboard.kigis(request.user),
+            "agira": dashboard.agira(request.user),
             "agenda": dashboard.agenda(request.user),
             "systems": dashboard.systems(),
             "quick_actions": orchestration.quick_actions(),
@@ -144,6 +145,11 @@ def live_core(request):
 @login_required
 def live_kigis(request):
     return render(request, "web/_kigis.html", {"kigis": dashboard.kigis(request.user)})
+
+
+@login_required
+def live_agira(request):
+    return render(request, "web/_agira.html", {"agira": dashboard.agira(request.user)})
 
 
 @login_required
@@ -562,6 +568,10 @@ def notice_analyse(request, pk: int):
 @require_POST
 def notice_discard(request, pk: int):
     notice = get_object_or_404(Notice, pk=pk, on_behalf_of=request.user)
+    if notice.source == "kigis-drafts":
+        notices.dismiss(notice, by_user=request.user)
+        messages.success(request, _("Ausgeblendet, solange der Beleg in KiGis ein Entwurf bleibt."))
+        return redirect("web:home")
     try:
         sentry.discard_notice(notice, by_user=request.user)
     except orchestration.OfferError as exc:
@@ -994,7 +1004,7 @@ def _todo_page(request, todo, *, form=None, reminder_form=None, status=200):
 @login_required
 @require_POST
 def todo_reminder(request, pk: int):
-    """Queue a reminder mail for a todo (ADR 0054). It reaches Outlook only as a draft, and only
+    """Queue a reminder mail for a todo (ADR 0055). It reaches Outlook only as a draft, and only
     after the proposal is approved in the inbox."""
     todo = get_object_or_404(Todo, pk=pk, on_behalf_of=request.user)
     form = ReminderForm(request.POST, mailboxes=todos.reminder_mailboxes())

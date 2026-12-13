@@ -266,7 +266,7 @@ class Todo(models.Model):
     priority = models.PositiveSmallIntegerField(_("Priorität"), choices=PRIORITIES, default=3)
     due_on = models.DateField(_("Fällig am"), null=True, blank=True)
     # When Christian wants to look at the todo again, e.g. to follow up on something he waits
-    # for (ADR 0054). Set only by the person, never by a qualification.
+    # for (ADR 0055). Set only by the person, never by a qualification.
     follow_up_on = models.DateField(_("Wiedervorlage am"), null=True, blank=True)
     product = models.CharField(_("Produkt"), max_length=100, blank=True)
     next_step = models.CharField(

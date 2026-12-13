@@ -1,4 +1,4 @@
-"""Microsoft 365 as built-in tools behind the tool gate (ADR 0035, ADR 0043, ADR 0049, ADR 0054).
+"""Microsoft 365 as built-in tools behind the tool gate (ADR 0035, ADR 0043, ADR 0049, ADR 0055).
 
 Jeeves' own writes to Microsoft 365 are offered like MCP tools, so they pass the same gate as
 any other write (ADR 0018): they are in the catalogue, blocked until a person classifies them,
@@ -6,7 +6,7 @@ count against the connection's daily write limit and are never retried. The targ
 tool is the mail (``mail_urn``); it is preset as target argument, so it can only come from a
 task's own inputs, a rule or a fixed value, never from model output.
 
-``draft_mail`` (ADR 0054) has no mail to answer: it saves a new mail as a draft in one of the
+``draft_mail`` (ADR 0055) has no mail to answer: it saves a new mail as a draft in one of the
 connection's mailboxes. Its targets are the mailbox (``mailbox_urn``) and the one recipient
 (``to``), both preset as target arguments, so they come from the task's own inputs (what the
 person typed), never from a model. It never sends; the draft waits in Outlook.

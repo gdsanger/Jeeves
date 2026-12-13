@@ -360,7 +360,7 @@ class M365Tests(Base):
 
 class M365ReadOnlyContract(TestCase):
     """Microsoft 365 is read-only (ADR 0019) except for the allow-list of ADR 0035, ADR 0043 and
-    ADR 0054: the Graph client has GET plus one ``write`` method that only sends the
+    ADR 0055: the Graph client has GET plus one ``write`` method that only sends the
     allow-listed calls. Moving goes to Deleted Items only; nothing is ever hard-deleted; a new
     mail is only ever a draft, never sent."""
 

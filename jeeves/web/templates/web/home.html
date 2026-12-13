@@ -57,6 +57,7 @@
       <div><b>{{ systems.cost_month|floatformat:2 }} €</b><span>{% blocktranslate with budget=systems.budget %}diesen Monat · Budget {{ budget }} €{% endblocktranslate %}</span></div>
     </div>
   </div>
+  {% include "web/_agira.html" with agira=agira only %}
   {% include "web/_kigis.html" with kigis=kigis only %}
 </section>
 

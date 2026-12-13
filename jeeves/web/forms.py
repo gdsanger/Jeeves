@@ -68,7 +68,7 @@ class TodoForm(forms.ModelForm):
 
 
 class ReminderForm(forms.Form):
-    """A reminder mail for a todo (ADR 0054): mailbox and recipient are the person's choice."""
+    """A reminder mail for a todo (ADR 0055): mailbox and recipient are the person's choice."""
 
     mailbox = forms.ChoiceField(label=_("Absenden aus"))
     to = forms.EmailField(

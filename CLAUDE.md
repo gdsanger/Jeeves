@@ -37,7 +37,7 @@ Contract tests that guard these rules are named after the rule
     (ADR 0018). MCP annotations and tool names only *suggest* a classification; only tools a
     person ticks, with the fingerprint they saw, are classified (ADR 0037).
   - Microsoft 365 is read, plus an allow-list of writes (`GraphClient.write`, ADR 0035,
-    ADR 0043, ADR 0054): Jeeves' categories on a mail (and its own entries in the master category
+    ADR 0043, ADR 0055): Jeeves' categories on a mail (and its own entries in the master category
     list), a reply to the sender, moving a mail to Deleted Items, and a new plain-text mail to one
     recipient saved as a draft. Nothing is ever hard-deleted, moved elsewhere or sent except that
     reply; a draft is sent by Christian in Outlook; calendars are only read (ADR 0049). All are
@@ -100,8 +100,11 @@ Contract tests that guard these rules are named after the rule
     `jeeves.orchestration.notices` (plus `raise_internal` for Jeeves' own state, e.g. a failed
     backup): code calls a tool classified as *read*, a parser builds the
     notice, no model. A notice never becomes an action by itself; a failed poll resolves nothing
-    (ADR 0036). Board watches (`needs_you=False`, e.g. KiGis invoices and tasks) feed a dashboard
-    tile and never count towards "Braucht dich"; overdue is judged at display time (ADR 0046). Only a person's click on a Sentry notice starts its analysis skill, once per
+    (ADR 0036). Board watches (`needs_you=False`, e.g. KiGis invoices and tasks, Agira issues and
+    running queue jobs) feed a dashboard tile and never count towards "Braucht dich"; overdue is
+    judged at display time (ADR 0046, ADR 0053). KiGis invoice drafts (`kigis-drafts`) are no
+    board watch: a draft waits for Christian and counts towards "Braucht dich"; Jeeves never
+    finalises or sends it (ADR 0054). Only a person's click on a Sentry notice starts its analysis skill, once per
     Sentry issue (ADR 0040). One Sentry error is one entry under "Braucht dich": the notice steps
     back once an analysis or its proposal exists; a dismissed notice stays dismissed until the
     source resolves the case (ADR 0041).
@@ -116,7 +119,7 @@ Contract tests that guard these rules are named after the rule
     nothing: code applies its result field by field and never over a later edit by the person.
     Hand-overs to business applications are suggestions (`suggest_for: [todo]`) and go through
     approval like every write (ADR 0042). A follow-up date is set only by the person; a todo
-    whose follow-up day has passed stays under "Heute & morgen" until the person acts (ADR 0054).
+    whose follow-up day has passed stays under "Heute & morgen" until the person acts (ADR 0055).
   - Reconcilers (`jeeves.orchestration.reconcile`) keep a business application in step without
     a model: a *read* tool finds the cases, each becomes one proposal with a declared action
     (idempotent per case via an event), rules decide, category A runs by rule unless paused.
