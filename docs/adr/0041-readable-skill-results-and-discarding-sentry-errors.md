@@ -39,3 +39,11 @@ alone proves too little. A Markdown package (plus sanitiser) for the small subse
 ## Consequences
 
 - Migration adds `Notice.dismissed_at`. Audit: `orchestration.notice_dismissed`.
+
+## Addendum: a missing rule is fixed by creating the rule
+
+When a Sentry proposal lacks its Agira target because no rule matches the Sentry project, the
+proposal page says so and links to the admin form for a new rule, prefilled with skill and
+condition (`input.sentry_project eq <slug>`); Christian fills in project and type and then
+uses "Neu analysieren". Choosing the target directly on the proposal was built and rejected
+(Christian, 2026-12-13): AI First stays manageable only if every target comes from a rule.

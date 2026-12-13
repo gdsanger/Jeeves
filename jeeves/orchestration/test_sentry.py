@@ -322,3 +322,47 @@ class OneEntryPerErrorTests(SentryCase):
         self.assertEqual(proposal.status, Proposal.Status.DISMISSED)
         with self.assertRaises(OfferError):
             sentry.reanalyse(self.proposal(), by_user=self.user)  # first run still queued
+
+
+class MissingRuleTests(TestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_superuser("christian", password="pw")
+        run = SkillRun.objects.create(
+            task_urn="jeeves:task:1",
+            skill=sentry.SKILL,
+            status="error",
+            error_type="missing_rule_target",
+            inputs={"sentry_issue": "FINDUS-1", "sentry_project": "findus"},
+            result={"title": "x", "description": "y", "product": "Findus"},
+            on_behalf_of=self.user,
+        )
+        self.proposal = Proposal.objects.create(
+            skill=sentry.SKILL,
+            run_urn=str(run.urn),
+            category="C",
+            title="DisallowedHost",
+            actions=[],
+            status=Proposal.Status.UNCLEAR,
+            on_behalf_of=self.user,
+            expires_at=timezone.now() + timedelta(days=7),
+        )
+
+    def test_page_links_to_a_prefilled_rule_form(self):
+        self.assertEqual(sentry.missing_rule_project(self.proposal), "findus")
+        self.client.force_login(self.user)
+        page = self.client.get(reverse("web:proposal", args=[self.proposal.pk]))
+        url = page.context["rule_add_url"]
+        self.assertIn("Regel fehlt", page.content.decode())
+        form = self.client.get(url)
+        initial = form.context["adminform"].form.initial
+        self.assertEqual(initial["skill"], sentry.SKILL)
+        self.assertEqual(
+            initial["conditions"],
+            [{"field": "input.sentry_project", "op": "eq", "value": "findus"}],
+        )
+        self.assertEqual(initial["effect"], {"targets": {"agira_project": 0, "agira_type": 0}})
+
+    def test_no_hint_once_the_proposal_has_actions_or_is_decided(self):
+        Proposal.objects.filter(pk=self.proposal.pk).update(status=Proposal.Status.DISMISSED)
+        self.proposal.refresh_from_db()
+        self.assertEqual(sentry.missing_rule_project(self.proposal), "")

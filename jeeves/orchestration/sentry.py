@@ -84,12 +84,16 @@ def analyse(notice: Notice, *, by_user) -> Task:
 DISCARD_NOTE = "Verworfen: nichts zu tun."
 
 
+def run_of(proposal: Proposal) -> SkillRun | None:
+    if proposal.skill != SKILL or not proposal.run_urn.startswith("jeeves:run:"):
+        return None
+    run_id = proposal.run_urn.rsplit(":", 1)[-1]
+    return SkillRun.objects.filter(pk=run_id).first() if run_id.isdigit() else None
+
+
 def short_id_of(proposal: Proposal) -> str:
     """The Sentry short id a ``sentry-to-agira`` proposal is about (from its run's inputs)."""
-    if proposal.skill != SKILL or not proposal.run_urn.startswith("jeeves:run:"):
-        return ""
-    run_id = proposal.run_urn.rsplit(":", 1)[-1]
-    run = SkillRun.objects.filter(pk=run_id).first() if run_id.isdigit() else None
+    run = run_of(proposal)
     value = (run.inputs or {}).get("sentry_issue") if run else None
     return value if isinstance(value, str) else ""
 
@@ -147,3 +151,18 @@ def reanalyse(proposal: Proposal, *, by_user) -> Task:
             origin=Task.Origin.USER,
             origin_urn=str(notice.urn),
         )
+
+
+def missing_rule_project(proposal: Proposal) -> str:
+    """The Sentry project of an open proposal that failed only for lack of a rule, else "".
+
+    Targets come from rules by design (ADR 0040): the proposal page then points to creating
+    the rule instead of offering a target choice (ADR 0041).
+    """
+    if proposal.status not in Proposal.OPEN or proposal.actions:
+        return ""
+    run = run_of(proposal)
+    if run is None or run.error_type != "missing_rule_target":
+        return ""
+    value = (run.inputs or {}).get("sentry_project")
+    return value if isinstance(value, str) else ""

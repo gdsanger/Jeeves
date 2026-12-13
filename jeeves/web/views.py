@@ -176,12 +176,34 @@ def proposal_detail(request, pk: int):
             "run_result": json.dumps(run.result, ensure_ascii=False, indent=2) if run else "",
             "sentry_issue": sentry.short_id_of(proposal),
             "sentry_notice": sentry.notice_of(proposal),
+            **_missing_rule(proposal),
         },
     )
 
 
 def _report(request, exc: approvals.ProposalError) -> None:
     messages.error(request, PROBLEM_MESSAGES.get(exc.reason, str(exc)))
+
+
+def _missing_rule(proposal) -> dict:
+    """For a Sentry proposal without a matching rule: a prefilled link to create the rule."""
+    project = sentry.missing_rule_project(proposal)
+    if not project:
+        return {}
+    query = urlencode(
+        {
+            "name": f"Sentry {project} → Agira",
+            "skill": sentry.SKILL,
+            "conditions": json.dumps(
+                [{"field": "input.sentry_project", "op": "eq", "value": project}]
+            ),
+            "effect": json.dumps({"targets": {"agira_project": 0, "agira_type": 0}}),
+        }
+    )
+    return {
+        "missing_rule_project": project,
+        "rule_add_url": f"{reverse('admin:jeeves_rules_rule_add')}?{query}",
+    }
 
 
 @login_required
