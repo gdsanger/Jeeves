@@ -47,6 +47,25 @@ class ToolResult:
     structured: dict | None = None
 
 
+def _leaf(exc: BaseException) -> BaseException:
+    """The first real error inside (nested) exception groups of anyio task groups."""
+    while isinstance(exc, BaseExceptionGroup) and exc.exceptions:
+        exc = exc.exceptions[0]
+    return exc
+
+
+def error_type_of(exc: BaseException) -> str:
+    """A short, secret-free cause: ``HTTP 401`` for a status error, else the leaf's class name.
+
+    The SDK wraps transport errors in ``ExceptionGroup``; its name alone says nothing."""
+    leaf = _leaf(exc)
+    response = getattr(leaf, "response", None)
+    status = getattr(response, "status_code", None)
+    if isinstance(status, int):
+        return f"HTTP {status}"
+    return type(leaf).__name__
+
+
 _HEADER_NAME = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 
 
@@ -110,7 +129,7 @@ class McpClient:
         except McpError:
             raise
         except Exception as exc:  # transport and protocol errors of the SDK
-            raise McpError(str(exc), error_type=type(exc).__name__) from exc
+            raise McpError(str(exc), error_type=error_type_of(exc)) from exc
 
     def list_tools(self) -> list[ToolSpec]:
         async def fetch(session: ClientSession):
