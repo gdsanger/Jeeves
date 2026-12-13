@@ -30,6 +30,7 @@ from jeeves.context import service as context
 from jeeves.context.models import Source, SyncState
 from jeeves.memory import service as memory
 from jeeves.memory.models import Experience, Fact
+from jeeves.orchestration import autonomy as autonomy_degree
 from jeeves.orchestration import dashboard, notices, sentry, todos
 from jeeves.orchestration import mail as mail_intake
 from jeeves.orchestration import service as orchestration
@@ -86,6 +87,7 @@ def home(request):
             "nav": "home",
             "greeting": _greeting(),
             "core": dashboard.core(request.user),
+            "autonomy": autonomy_degree.overview(request.user),
             **_needs(request),
             "now": _now_item(suggestions, open_qs),
             "running": dashboard.running(request.user),
@@ -431,6 +433,7 @@ def control_room(request):
         {
             "nav": "control",
             "autonomy": Autonomy.current(),
+            "degree": autonomy_degree.overview(request.user),
             "rows": rows,
             "open_count": Task.objects.filter(
                 on_behalf_of=request.user, status__in=Task.OPEN

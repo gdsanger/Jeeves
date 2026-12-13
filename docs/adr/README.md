@@ -48,3 +48,4 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0042](0042-todos-live-in-jeeves.md) | Todos live in Jeeves: capture, qualify, do or hand over | Accepted |
 | [0043](0043-trash-unwanted-mail-and-master-categories.md) | Moving unwanted mail to Deleted Items, and Jeeves' master categories | Accepted |
 | [0044](0044-database-backup-by-the-worker-to-s3.md) | Database backup by the worker, age-encrypted, to S3 | Accepted |
+| [0045](0045-degree-of-autonomy-on-the-dashboard.md) | Degree of autonomy on the dashboard | Accepted |

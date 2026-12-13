@@ -14,6 +14,23 @@
   </div>
   {% if autonomy.changed_at %}<p class="muted small">{% blocktranslate with when=autonomy.changed_at|date:"d.m.Y H:i" %}Zuletzt geändert am {{ when }}.{% endblocktranslate %}</p>{% endif %}
 </section>
+<section class="card" id="autonomiegrad">
+  <h2>{% translate "Autonomiegrad je Skill" %}<span class="muted small" style="margin-left:auto;letter-spacing:0;text-transform:none">{% blocktranslate with d=degree.window_days %}letzte {{ d }} Tage{% endblocktranslate %}</span></h2>
+  <p class="muted small">{% blocktranslate with p=degree.month.percent|default_if_none:"–" a=degree.month.autonomous n=degree.month.total %}{{ a }} von {{ n }} Fällen liefen ohne dich ({{ p }} %). Ein Fall ist ein abgeschlossener Auftrag oder ein Vorschlag eines Abgleichs; Hinweise unter „Braucht dich“ zählen nicht.{% endblocktranslate %}</p>
+  <table>
+    <tr><th>{% translate "Skill/Agent" %}</th><th>{% translate "Fälle" %}</th><th>{% translate "ohne dich" %}</th><th>{% translate "brauchten dich" %}</th><th>{% translate "Warum" %}</th><th></th></tr>
+    {% for s in degree.skills %}
+    <tr>
+      <td><strong>{{ s.name }}</strong></td>
+      <td>{{ s.total }}</td>
+      <td>{{ s.percent }} %</td>
+      <td>{{ s.needed }}</td>
+      <td>{% for reason, n in s.reasons %}<span class="tag reason-{{ reason }}">{% include "web/_autonomy_reason.html" with reason=reason only %} · {{ n }}</span>{% endfor %}</td>
+      <td>{% if s.candidate %}<span class="tag cat-A" title="{% translate 'Jede Freigabe der letzten 30 Tage unverändert erteilt: Kandidat für eine Regel mit Kategorie A.' %}">{% translate "Kandidat für A" %}</span>{% endif %}</td>
+    </tr>
+    {% empty %}<tr><td colspan="6" class="muted">{% translate "In diesem Zeitraum ist noch nichts fertig geworden." %}</td></tr>{% endfor %}
+  </table>
+</section>
 <section class="card">
   <h2>{% translate "Aufträge" %}<span class="count">{{ open_count }}</span></h2>
   <table>

@@ -142,3 +142,22 @@ main.dashboard > .msg{grid-column:1/-1}
 blockquote.raw{margin:4px 0 14px;padding:8px 12px;border-left:3px solid var(--brass);color:var(--muted)}
 input[type=date],input[type=number]{background:var(--ink);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:9px 11px;font:inherit}
 @media (max-width:700px){header{flex-wrap:wrap;gap:8px 10px}header .chip,header .spacer{display:none}header .brand{margin-right:auto}nav{order:5;width:100%;flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}nav a{white-space:nowrap;padding:6px 10px}.todo .btns .btn{padding:9px 14px}}
+
+/* Degree of autonomy (ADR 0045) */
+.card h2 .more{margin-left:auto;font-size:11px;letter-spacing:.08em;color:var(--muted);text-decoration:none}
+.card h2 .more:hover{color:var(--brass2)}
+.auto-body{display:flex;align-items:center;gap:20px}
+.gauge{position:relative;width:120px;height:120px;flex:none}
+.gauge svg{position:absolute;inset:0}
+.gauge svg circle{transition:stroke-dasharray .8s ease-out}
+.gauge-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.gauge-center b{font-size:30px;font-weight:500;color:var(--brass2);line-height:1}.gauge-center small{font-size:15px;margin-left:1px}
+.gauge-center span{color:var(--muted);font-size:10.5px;text-transform:uppercase;letter-spacing:.12em;margin-top:4px}
+.auto-figs{display:flex;flex-direction:column;gap:8px;flex:1}
+.auto-figs b{font-size:17px;font-weight:600;margin-right:6px}.auto-figs span{color:var(--muted);font-size:11.5px}
+.auto-figs .up{color:var(--green)}.auto-figs .down{color:var(--coral)}
+.auto-reasons{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.tag.reason-approved{border-color:rgba(127,183,126,.5);color:var(--green)}
+.tag.reason-corrected,.tag.reason-waiting,.tag.reason-expired{border-color:rgba(224,178,95,.5);color:var(--amber)}
+.tag.reason-unclear,.tag.reason-rejected,.tag.reason-failed{border-color:rgba(224,122,95,.5);color:var(--coral)}
+.auto-cand{margin:10px 0 0;color:var(--green)}
