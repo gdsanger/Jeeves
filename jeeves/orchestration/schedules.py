@@ -5,6 +5,7 @@ No cron jobs on the host (ADR 0002); ``manage.py sync_schedules`` runs on deploy
 
 from __future__ import annotations
 
+from django.conf import settings
 from django_q.models import Schedule
 
 from jeeves.agents.definition import valid_agents
@@ -70,8 +71,21 @@ SYSTEM = {
 }
 
 
+def _backup() -> dict:
+    """Daily database backup (ADR 0044). Its own task timeout travels in ``q_options``; the
+    schedule exists even while the backup is not set up, the job then returns at once."""
+    return {
+        "func": "jeeves.orchestration.backup.run_backup",
+        "schedule_type": Schedule.CRON,
+        "minutes": None,
+        "cron": settings.JEEVES_BACKUP_CRON,
+        "args": None,
+        "kwargs": repr({"q_options": {"timeout": settings.JEEVES_BACKUP_TASK_TIMEOUT}}),
+    }
+
+
 def wanted() -> dict[str, dict]:
-    schedules = dict(SYSTEM)
+    schedules = {**SYSTEM, "jeeves:backup": _backup()}
     for agent in valid_agents():
         if agent.schedule:
             schedules[f"{PREFIX}agent:{agent.name}"] = {
@@ -89,7 +103,7 @@ def sync() -> tuple[int, int, int]:
     target = wanted()
     for name, fields in target.items():
         _, was_created = Schedule.objects.update_or_create(
-            name=name, defaults={**fields, "repeats": -1}
+            name=name, defaults={"kwargs": None, **fields, "repeats": -1}
         )
         created += was_created
         updated += not was_created

@@ -414,6 +414,7 @@ class OrchestrationTests(TempDefinitions):
                 "jeeves:sync-sources",
                 "jeeves:experience",
                 "jeeves:expire-proposals",
+                "jeeves:backup",
                 "jeeves:agent:mail-butler",
                 "fremd",
             },
@@ -421,7 +422,7 @@ class OrchestrationTests(TempDefinitions):
         agent = Schedule.objects.get(name="jeeves:agent:mail-butler")
         self.assertEqual((agent.cron, agent.args), ("0 7 * * 1-5", "'mail-butler'"))
         call_command("sync_schedules", stdout=open("/dev/null", "w"))
-        self.assertEqual(Schedule.objects.count(), 10)
+        self.assertEqual(Schedule.objects.count(), 11)
 
     def test_autonomy_is_a_singleton(self):
         self.assertEqual(Autonomy.current().pk, Autonomy.current().pk)

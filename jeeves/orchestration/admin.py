@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Autonomy, Event, Notice, Task
+from .models import Autonomy, BackupRun, Event, Notice, Task
 
 
 @admin.register(Task)
@@ -36,4 +36,17 @@ class NoticeAdmin(admin.ModelAdmin):
     readonly_fields = [f.name for f in Notice._meta.fields]
 
     def has_add_permission(self, request):
+        return False
+
+
+@admin.register(BackupRun)
+class BackupRunAdmin(admin.ModelAdmin):
+    list_display = ("started_at", "status", "size", "encrypted", "error_step")
+    list_filter = ("status",)
+    readonly_fields = [f.name for f in BackupRun._meta.fields]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
         return False

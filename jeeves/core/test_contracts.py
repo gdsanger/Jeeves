@@ -69,3 +69,20 @@ class ErrorReportsCarryMetadataOnlyContract(SimpleTestCase):
     def test_dsn_comes_from_the_environment_only(self):
         self.assertEqual(settings.SENTRY_DSN, "")
         self.assertEqual(settings.SENTRY_TRACES_SAMPLE_RATE, 0.0)
+
+
+class BackupTimeoutNestingContract(SimpleTestCase):
+    """Backup: 2 x step timeout + upload budget < task timeout < Q_CLUSTER['retry'] (ADR 0044)."""
+
+    def test_backup_steps_fit_into_its_task_timeout(self):
+        steps = 2 * settings.JEEVES_BACKUP_STEP_TIMEOUT + settings.JEEVES_BACKUP_UPLOAD_BUDGET
+        self.assertLess(steps, settings.JEEVES_BACKUP_TASK_TIMEOUT)
+        self.assertLess(settings.JEEVES_BACKUP_TASK_TIMEOUT, settings.Q_CLUSTER["retry"])
+        self.assertLessEqual(settings.JEEVES_BACKUP_TASK_TIMEOUT, settings.LLM_TASK_TIMEOUT_MAX)
+
+
+class BackupNeverPlaintextByAccidentContract(SimpleTestCase):
+    """A backup without an age recipient runs only when allowed on purpose (ADR 0044)."""
+
+    def test_unencrypted_is_off_by_default(self):
+        self.assertFalse(settings.JEEVES_BACKUP_ALLOW_UNENCRYPTED)

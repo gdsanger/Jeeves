@@ -54,6 +54,7 @@
     <div class="sys">
       <div><span class="dot {{ systems.ai }}"></span>{% translate "KI (Claude)" %}</div>
       {% for c in systems.connections %}<div><span class="dot {{ c.state }}"></span>{{ c.name }}</div>{% endfor %}
+      <div title="{% translate 'Letzte erfolgreiche Datenbank-Sicherung' %}"><span class="dot {{ systems.backup.state }}"></span>{% translate "Datensicherung" %} · {% if systems.backup.last_success %}{{ systems.backup.last_success|date:"d.m. H:i" }}{% elif systems.backup.state == "off" %}{% translate "nicht eingerichtet" %}{% else %}{% translate "noch keine" %}{% endif %}</div>
     </div>
     <p class="muted small">{% translate "Grün: zuletzt erfolgreich · Gelb: letzter Aufruf fehlgeschlagen · Grau: in 24 Stunden nicht benutzt" %}</p>
     <div class="costs">

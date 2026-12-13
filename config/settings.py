@@ -150,6 +150,36 @@ else:
         "staticfiles": {"BACKEND": STATICFILES_BACKEND},
     }
 
+# Database backup (ADR 0044): pg_dump in the worker, age-encrypted, to S3 under its own prefix.
+# Defaults to the uploads bucket; own credentials (put, list, get, delete on the prefix only)
+# are recommended. Without a bucket the backup is off.
+JEEVES_BACKUP_S3_BUCKET = env("JEEVES_BACKUP_S3_BUCKET", default=JEEVES_S3_BUCKET)
+JEEVES_BACKUP_S3_PREFIX = env("JEEVES_BACKUP_S3_PREFIX", default="jeeves/backups/")
+JEEVES_BACKUP_S3_ENDPOINT_URL = env(
+    "JEEVES_BACKUP_S3_ENDPOINT_URL", default=env("JEEVES_S3_ENDPOINT_URL", default="")
+)
+JEEVES_BACKUP_S3_REGION = env(
+    "JEEVES_BACKUP_S3_REGION", default=env("JEEVES_S3_REGION", default="")
+)
+# Empty: boto3's default chain (AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY, as for uploads).
+JEEVES_BACKUP_S3_ACCESS_KEY_ID = env("JEEVES_BACKUP_S3_ACCESS_KEY_ID", default="")
+JEEVES_BACKUP_S3_SECRET_ACCESS_KEY = env("JEEVES_BACKUP_S3_SECRET_ACCESS_KEY", default="")
+# age public keys (age1…). The box holds only these; the private key stays offline.
+JEEVES_BACKUP_AGE_RECIPIENTS = env.list("JEEVES_BACKUP_AGE_RECIPIENTS", default=[])
+# Without a recipient the backup refuses to run unless this is set on purpose.
+JEEVES_BACKUP_ALLOW_UNENCRYPTED = env.bool("JEEVES_BACKUP_ALLOW_UNENCRYPTED", default=False)
+JEEVES_BACKUP_CRON = env("JEEVES_BACKUP_CRON", default="30 3 * * *")  # Europe/Berlin
+JEEVES_BACKUP_KEEP_DAILY = env.int("JEEVES_BACKUP_KEEP_DAILY", default=14)
+JEEVES_BACKUP_KEEP_WEEKLY = env.int("JEEVES_BACKUP_KEEP_WEEKLY", default=8)
+# Off when an S3 lifecycle rule expires old backups and the key may not delete (ADR 0044).
+JEEVES_BACKUP_PRUNE = env.bool("JEEVES_BACKUP_PRUNE", default=True)
+# Own task timeout (schedule q_options). Rule: 2 x step + upload budget < task < retry.
+JEEVES_BACKUP_STEP_TIMEOUT = 60 * 5
+JEEVES_BACKUP_UPLOAD_BUDGET = 60 * 8
+JEEVES_BACKUP_TASK_TIMEOUT = 60 * 20
+# The systems panel shows the backup yellow when the last success is older than this.
+JEEVES_BACKUP_STALE_HOURS = 36
+
 # Background jobs: django-q2, no cron jobs (ADR 0002).
 # Rule: HTTP timeout x attempts < task timeout < Q_CLUSTER["retry"].
 # The cluster default timeout is deliberately short; LLM jobs pass their own,
