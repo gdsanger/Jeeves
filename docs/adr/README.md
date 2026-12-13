@@ -44,4 +44,5 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0038](0038-reconcilers-record-agira-merges.md) | Reconcilers: Jeeves records merges in Agira's Agent Queue | Accepted |
 | [0039](0039-error-reporting-with-sentry.md) | Error reporting with Sentry | Accepted |
 | [0040](0040-sentry-errors-to-agira-issues.md) | Sentry errors become Agira issues through an analysis skill | Accepted |
+| [0041](0041-readable-skill-results-and-discarding-sentry-errors.md) | Readable skill results, one entry per Sentry error, discarding noise | Accepted |
 | [0042](0042-todos-live-in-jeeves.md) | Todos live in Jeeves: capture, qualify, do or hand over | Accepted |

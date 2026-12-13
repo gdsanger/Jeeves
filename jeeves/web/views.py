@@ -177,6 +177,8 @@ def proposal_detail(request, pk: int):
             "open_states": list(Proposal.OPEN),
             "run": run,
             "run_result": json.dumps(run.result, ensure_ascii=False, indent=2) if run else "",
+            "sentry_issue": sentry.short_id_of(proposal),
+            "sentry_notice": sentry.notice_of(proposal),
         },
     )
 
@@ -217,6 +219,38 @@ def proposal_reject(request, pk: int):
     else:
         messages.success(request, _("Erledigt."))
     return redirect("web:inbox")
+
+
+@login_required
+@require_POST
+def proposal_discard(request, pk: int):
+    proposal = get_object_or_404(_own_proposals(request), pk=pk)
+    try:
+        sentry.discard(proposal, by_user=request.user, note=request.POST.get("note", "")[:1900])
+    except orchestration.OfferError as exc:
+        _offer_problem(request, exc)
+        return redirect("web:proposal", pk=pk)
+    except approvals.ProposalError as exc:
+        _report(request, exc)
+        return redirect("web:proposal", pk=pk)
+    messages.success(request, _("Verworfen: nichts zu tun. Der Sentry-Hinweis ist ruhiggestellt."))
+    return redirect("web:inbox")
+
+
+@login_required
+@require_POST
+def proposal_reanalyse(request, pk: int):
+    proposal = get_object_or_404(_own_proposals(request), pk=pk)
+    try:
+        sentry.reanalyse(proposal, by_user=request.user)
+    except orchestration.OfferError as exc:
+        _offer_problem(request, exc)
+        return redirect("web:proposal", pk=pk)
+    except approvals.ProposalError as exc:
+        _report(request, exc)
+        return redirect("web:proposal", pk=pk)
+    messages.success(request, _("Sehr wohl, ich analysiere den Fehler noch einmal."))
+    return redirect("web:home")
 
 
 @login_required
@@ -440,6 +474,21 @@ def notice_analyse(request, pk: int):
     else:
         messages.success(
             request, _("Sehr wohl, ich analysiere den Fehler. Der Vorschlag kommt in den Eingang.")
+        )
+    return redirect("web:home")
+
+
+@login_required
+@require_POST
+def notice_discard(request, pk: int):
+    notice = get_object_or_404(Notice, pk=pk, on_behalf_of=request.user)
+    try:
+        sentry.discard_notice(notice, by_user=request.user)
+    except orchestration.OfferError as exc:
+        _offer_problem(request, exc)
+    else:
+        messages.success(
+            request, _("Verworfen. Der Fehler meldet sich erst wieder, wenn er neu auftritt.")
         )
     return redirect("web:home")
 

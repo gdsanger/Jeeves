@@ -8,7 +8,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("jeeves_orchestration", "0004_notice_data"),
+        ("jeeves_orchestration", "0005_notice_dismissed"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

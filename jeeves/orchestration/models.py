@@ -194,6 +194,9 @@ class Notice(models.Model):
     first_seen_at = models.DateTimeField(auto_now_add=True)
     last_seen_at = models.DateTimeField()
     resolved_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    # The person said "nothing to do" (ADR 0041). Stays while the source keeps listing the case;
+    # cleared when the case comes back after it had been resolved (e.g. a Sentry regression).
+    dismissed_at = models.DateTimeField(_("Verworfen am"), null=True, blank=True)
 
     class Meta:
         verbose_name = _("Hinweis")
@@ -210,7 +213,7 @@ class Notice(models.Model):
 
     @property
     def is_open(self) -> bool:
-        return self.resolved_at is None
+        return self.resolved_at is None and self.dismissed_at is None
 
     @property
     def source_label(self) -> str:
