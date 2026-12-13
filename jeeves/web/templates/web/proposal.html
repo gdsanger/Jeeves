@@ -24,6 +24,18 @@
   {% endif %}
 </section>
 
+{% if kigis_send %}
+<section class="card">
+  <h2>{% translate "Versand aus KiGis" %}</h2>
+  <div class="field"><span class="label">{% translate "An" %}</span> <span class="value">{{ kigis_send.to|join:", " }}</span></div>
+  {% if kigis_send.bcc %}<div class="field"><span class="label">{% translate "Blindkopie" %}</span> <span class="value">{{ kigis_send.bcc|join:", " }}</span></div>{% endif %}
+  <div class="field"><span class="label">{% translate "Betreff" %}</span> <span class="value">{{ kigis_send.subject|default:"–" }}</span></div>
+  <div class="field"><span class="label">{% translate "Anschreiben" %}</span><pre class="mail-text">{{ kigis_send.text|default:"–" }}</pre></div>
+  <p class="muted small">{% translate "Platzhalter wie {nummer} setzt KiGis beim Festschreiben ein. Die Empfänger bestimmt KiGis aus den Kundendaten; ändern lassen sich hier Betreff und Anschreiben über „Korrigieren“." %}</p>
+  {% if kigis_send.notice and not kigis_send.notice.resolved_at %}<form method="post" action="{% url 'web:notice_preview' kigis_send.notice.pk %}" class="inline" target="_blank">{% csrf_token %}<button class="btn">{% translate "Rechnung ansehen (PDF)" %}</button></form>{% endif %}
+</section>
+{% endif %}
+
 {% if step_proposals %}
 <section class="card">
   <h2>{% translate "Aus den Schritten des Agenten" %}</h2>

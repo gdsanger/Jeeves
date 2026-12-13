@@ -61,3 +61,4 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0055](0055-todo-follow-up-and-reminder-drafts.md) | Follow-up dates and reminder drafts for todos | Accepted |
 | [0056](0056-search-and-act-on-context-sources.md) | Search the context and act on one source | Accepted |
 | [0057](0057-support-cases-with-read-only-code-research.md) | Support cases, worked out with context and a read-only code research | Accepted |
+| [0058](0058-send-kigis-invoice-drafts-after-approval.md) | Preview a KiGis invoice draft and send it after approval | Accepted |

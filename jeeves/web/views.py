@@ -33,7 +33,7 @@ from jeeves.context.models import SyncState
 from jeeves.memory import service as memory
 from jeeves.memory.models import Experience, Fact
 from jeeves.orchestration import autonomy as autonomy_degree
-from jeeves.orchestration import dashboard, notices, sentry, sources, support, todos
+from jeeves.orchestration import dashboard, kigis_drafts, notices, sentry, sources, support, todos
 from jeeves.orchestration import mail as mail_intake
 from jeeves.orchestration import service as orchestration
 from jeeves.orchestration import uploads as upload_hand_on
@@ -224,6 +224,7 @@ def proposal_detail(request, pk: int):
             "step_proposals": step_proposals,
             "sentry_issue": sentry.short_id_of(proposal),
             "sentry_notice": sentry.notice_of(proposal),
+            "kigis_send": kigis_drafts.send_view(proposal),
             "hand_on": upload_hand_on.alternatives(proposal),
             "support_case": SupportCase.objects.filter(
                 pk=proposal.run_urn.removeprefix("jeeves:support:"), on_behalf_of=request.user
@@ -582,6 +583,35 @@ def notice_analyse(request, pk: int):
             request, _("Sehr wohl, ich analysiere den Fehler. Der Vorschlag kommt in den Eingang.")
         )
     return redirect("web:home")
+
+
+@login_required
+@require_POST
+def notice_preview(request, pk: int):
+    """A KiGis draft's watermarked PDF: a fresh short-lived link from KiGis, never stored."""
+    notice = get_object_or_404(Notice, pk=pk, on_behalf_of=request.user)
+    try:
+        url = kigis_drafts.preview_url(notice, by_user=request.user)
+    except orchestration.OfferError as exc:
+        _offer_problem(request, exc)
+        return redirect("web:home")
+    return redirect(url)
+
+
+@login_required
+@require_POST
+def notice_send(request, pk: int):
+    notice = get_object_or_404(Notice, pk=pk, on_behalf_of=request.user)
+    try:
+        proposal = kigis_drafts.prepare_send(notice, by_user=request.user)
+    except orchestration.OfferError as exc:
+        _offer_problem(request, exc)
+        return redirect("web:home")
+    messages.success(
+        request,
+        _("Sehr wohl. Prüfe Empfänger und Anschreiben, dann „Freigeben“ sendet die Rechnung."),
+    )
+    return redirect("web:proposal", pk=proposal.pk)
 
 
 @login_required

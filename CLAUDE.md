@@ -112,8 +112,11 @@ Contract tests that guard these rules are named after the rule
     (ADR 0036). Board watches (`needs_you=False`, e.g. KiGis invoices and tasks, Agira issues and
     running queue jobs) feed a dashboard tile and never count towards "Braucht dich"; overdue is
     judged at display time (ADR 0046, ADR 0053). KiGis invoice drafts (`kigis-drafts`) are no
-    board watch: a draft waits for Christian and counts towards "Braucht dich"; Jeeves never
-    finalises or sends it (ADR 0054). Only a person's click on a Sentry notice starts its analysis skill, once per
+    board watch: a draft waits for Christian and counts towards "Braucht dich" (ADR 0054). Only a
+    click on it previews it (`beleg_vorschau`) or proposes `beleg_senden` with the notice's
+    document id, no recipient and fixed category C, in `jeeves.orchestration.kigis_drafts`; no
+    model, no rule lowers the category, the notice steps back while the proposal holds the case
+    (ADR 0058). Only a person's click on a Sentry notice starts its analysis skill, once per
     Sentry issue (ADR 0040). One Sentry error is one entry under "Braucht dich": the notice steps
     back once an analysis or its proposal exists; a dismissed notice stays dismissed until the
     source resolves the case (ADR 0041).
