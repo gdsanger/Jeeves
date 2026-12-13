@@ -50,7 +50,6 @@
 
 <section class="col">
   {% include "web/_running.html" %}
-  {% include "web/_kigis.html" with kigis=kigis only %}
   <div class="card">
     <h2>{% translate "Systeme" %}</h2>
     <div class="sys">
@@ -64,6 +63,7 @@
       <div><b>{{ systems.cost_month|floatformat:2 }} €</b><span>{% blocktranslate with budget=systems.budget %}diesen Monat · Budget {{ budget }} €{% endblocktranslate %}</span></div>
     </div>
   </div>
+  {% include "web/_kigis.html" with kigis=kigis only %}
 </section>
 
 <div class="dock">
