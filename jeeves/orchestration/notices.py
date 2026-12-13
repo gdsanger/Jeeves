@@ -1,0 +1,210 @@
+"""Notices: things in business applications that wait for the person (ADR 0036).
+
+``poll_notices`` (schedule ``jeeves:notices``) calls one *read* tool per watch through the tool
+gate, turns each entry into a ``Notice`` with a pure parser and resolves notices the source no
+longer lists. No model call, no write tool, no task: a notice only points to the place where the
+person acts (Agira, GitHub). Confirming or merging is never done by Jeeves.
+
+A watch is skipped silently while its connection is missing or disabled or its tool is not
+classified as read, so an unconfigured watch costs nothing and leaves no audit noise. A failed
+call keeps the existing notices: only a successful answer may resolve one.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from urllib.parse import urlparse
+
+from django.db import transaction
+from django.utils import timezone
+
+from jeeves.audit import service as audit
+from jeeves.connections.mcp_client import McpError, ToolResult
+from jeeves.connections.models import Connection, Tool
+from jeeves.connections.tools import ToolRefused, call_tool
+from jeeves.core.principal import principal
+
+from .models import Notice
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class NoticeData:
+    key: str
+    title: str
+    reason: str = ""
+    detail: str = ""
+    url: str = ""
+    links: list[dict] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class Watch:
+    source: str
+    label: str
+    connection: str
+    tool: str
+    parse: Callable[[dict], NoticeData | None]
+
+
+def _link(value) -> str:
+    """Only plain http(s) URLs leave a source; anything else is dropped."""
+    if not isinstance(value, str) or len(value) > 500:
+        return ""
+    parsed = urlparse(value)
+    return value if parsed.scheme in ("http", "https") and parsed.netloc else ""
+
+
+def _text(value, limit: int) -> str:
+    return " ".join(str(value).split())[:limit] if value not in (None, "") else ""
+
+
+def parse_agira_queue_case(case: dict) -> NoticeData | None:
+    """One case of Agira's ``list_agent_queue_attention`` ("Überprüfen", "Merge fehlt")."""
+    job_id, state = case.get("job_id"), case.get("state")
+    if not isinstance(job_id, int) or not isinstance(state, str) or not state:
+        return None
+    item = case.get("item") if isinstance(case.get("item"), dict) else {}
+    project = case.get("project") if isinstance(case.get("project"), dict) else {}
+    title = _text(item.get("title"), 300) or f"Agent-Queue-Job #{job_id}"
+    detail = " · ".join(
+        part
+        for part in (
+            f"Item #{item['id']}" if isinstance(item.get("id"), int) else "",
+            _text(project.get("name"), 100),
+            _text(case.get("column_label"), 40),
+        )
+        if part
+    )
+    links = []
+    pr_url, pr_number = _link(case.get("pr_url")), case.get("pr_number")
+    if pr_url:
+        label = f"PR #{pr_number}" if isinstance(pr_number, int) else "PR"
+        links.append({"label": label, "url": pr_url})
+    item_url = _link(item.get("url"))
+    if item_url and isinstance(item.get("id"), int):
+        links.append({"label": f"Item #{item['id']}", "url": item_url})
+    return NoticeData(
+        key=f"{job_id}:{state}"[:200],
+        title=title,
+        reason=_text(case.get("reason"), 120),
+        detail=detail[:300],
+        url=_link(case.get("job_url")),
+        links=links,
+    )
+
+
+WATCHES: tuple[Watch, ...] = (
+    Watch(
+        source="agira-queue",
+        label="Agira Agent Queue",
+        connection="agira",
+        tool="list_agent_queue_attention",
+        parse=parse_agira_queue_case,
+    ),
+)
+
+
+def source_label(source: str) -> str:
+    return next((w.label for w in WATCHES if w.source == source), source)
+
+
+def entries(result: ToolResult) -> list:
+    """The list a tool returned: structured ``result`` first, else JSON text blocks."""
+    structured = result.structured
+    if isinstance(structured, dict) and isinstance(structured.get("result"), list):
+        return structured["result"]
+    items: list = []
+    for text in result.texts:
+        try:
+            value = json.loads(text)
+        except ValueError:
+            continue
+        if isinstance(value, list):
+            items.extend(value)
+        elif isinstance(value, dict):
+            items.append(value)
+    return items
+
+
+def _callable_read_tool(watch: Watch) -> Connection | None:
+    connection = Connection.objects.filter(slug=watch.connection, enabled=True).first()
+    if connection is None:
+        return None
+    tool = Tool.objects.filter(connection=connection, name=watch.tool).first()
+    if tool is None or not tool.is_callable or tool.classification != Tool.Classification.READ:
+        return None
+    return connection
+
+
+def apply(watch: Watch, found: list[NoticeData], *, on_behalf_of) -> tuple[int, int]:
+    """Store what the source lists now. Returns (newly opened, resolved)."""
+    now = timezone.now()
+    opened = 0
+    with transaction.atomic():
+        keys = []
+        for data in found:
+            keys.append(data.key)
+            notice, created = Notice.objects.get_or_create(
+                source=watch.source,
+                key=data.key,
+                defaults={"on_behalf_of": on_behalf_of, "last_seen_at": now, "title": data.title},
+            )
+            reopened = notice.resolved_at is not None
+            opened += created or reopened
+            notice.title = data.title
+            notice.reason = data.reason
+            notice.detail = data.detail
+            notice.url = data.url
+            notice.links = data.links
+            notice.last_seen_at = now
+            notice.resolved_at = None
+            notice.save()
+        resolved = (
+            Notice.objects.filter(source=watch.source, resolved_at__isnull=True)
+            .exclude(key__in=keys)
+            .update(resolved_at=now)
+        )
+    return opened, resolved
+
+
+def poll_watch(watch: Watch, *, on_behalf_of) -> tuple[int, int] | None:
+    connection = _callable_read_tool(watch)
+    if connection is None:
+        return None
+    try:
+        result = call_tool(connection, watch.tool, {}, on_behalf_of=on_behalf_of)
+    except (McpError, ToolRefused) as exc:
+        logger.warning("Notice watch %s failed: %s", watch.source, type(exc).__name__)
+        return None
+    if result.is_error:
+        return None
+    raw = entries(result)
+    found = [data for data in (watch.parse(e) for e in raw if isinstance(e, dict)) if data]
+    if raw and not found:
+        # Nothing readable in a non-empty answer: a changed format, not "all done".
+        logger.warning("Notice watch %s: no readable entry in %d", watch.source, len(raw))
+        return None
+    opened, resolved = apply(watch, found, on_behalf_of=on_behalf_of)
+    if opened or resolved:
+        audit.record(
+            action="orchestration.notices_synced",
+            on_behalf_of=on_behalf_of,
+            object_urn=connection.urn,
+            details={"source": watch.source, "opened": opened, "resolved": resolved},
+        )
+    return opened, resolved
+
+
+def poll_notices() -> None:
+    user = principal()
+    for watch in WATCHES:
+        poll_watch(watch, on_behalf_of=user)
+
+
+def open_notices(user):
+    return Notice.objects.filter(on_behalf_of=user, resolved_at__isnull=True)

@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Autonomy, Event, Task
+from .models import Autonomy, Event, Notice, Task
 
 
 @admin.register(Task)
@@ -27,3 +27,13 @@ class EventAdmin(admin.ModelAdmin):
 class AutonomyAdmin(admin.ModelAdmin):
     list_display = ("paused", "changed_at", "changed_by")
     readonly_fields = ("paused", "changed_at", "changed_by")
+
+
+@admin.register(Notice)
+class NoticeAdmin(admin.ModelAdmin):
+    list_display = ("id", "source", "title", "reason", "first_seen_at", "resolved_at")
+    list_filter = ("source",)
+    readonly_fields = [f.name for f in Notice._meta.fields]
+
+    def has_add_permission(self, request):
+        return False

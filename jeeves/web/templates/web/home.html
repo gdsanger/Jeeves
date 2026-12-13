@@ -6,9 +6,10 @@
 <section class="col">
   <div class="card {% if open_count %}needs{% endif %}">
     <h2>{% translate "Braucht dich" %}<span class="count">{{ open_count }}</span></h2>
-    {% for proposal in open_proposals %}{% include "web/_proposal_item.html" with proposal=proposal only %}
-    {% empty %}<p class="muted">{% translate "Nichts offen. Alles erledigt." %}</p>{% endfor %}
-    {% if open_count > open_proposals|length %}<p class="small"><a href="{% url 'web:inbox' %}">{% blocktranslate with n=open_count %}Alle {{ n }} anzeigen{% endblocktranslate %}</a></p>{% endif %}
+    {% for proposal in open_proposals %}{% include "web/_proposal_item.html" with proposal=proposal only %}{% endfor %}
+    {% for notice in open_notices %}{% include "web/_notice_item.html" with notice=notice only %}{% endfor %}
+    {% if not open_count %}<p class="muted">{% translate "Nichts offen. Alles erledigt." %}</p>{% endif %}
+    {% if proposal_count > open_proposals|length or notice_count > open_notices|length %}<p class="small"><a href="{% url 'web:inbox' %}">{% blocktranslate with n=open_count %}Alle {{ n }} anzeigen{% endblocktranslate %}</a></p>{% endif %}
   </div>
   <div class="card agenda">
     <h2>{% translate "Heute & morgen" %}</h2>
