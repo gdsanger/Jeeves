@@ -154,6 +154,28 @@ class AnthropicAdapterTests(TestCase):
         self.assertEqual(params["fallbacks"], "default")
         self.assertNotIn("thinking", params)  # model default (adaptive)
 
+    def test_schema_keywords_the_api_rejects_are_dropped(self):
+        """Regression: ``minimum``/``maximum`` in a result schema made every call a HTTP 400."""
+        schema = {
+            "type": "object",
+            "properties": {
+                "priority": {"type": "integer", "minimum": 1, "maximum": 4},
+                "maximum": {"type": "string", "minLength": 1, "maxLength": 60},
+                "tags": {"type": "array", "items": {"type": "string"}, "minItems": 2},
+                "when": {"type": "string", "pattern": "^[0-9]{4}$"},
+            },
+            "required": ["priority"],
+            "additionalProperties": False,
+        }
+        sent = AnthropicProvider(client=mock.Mock()).build_params(self.request(json_schema=schema))[
+            "output_config"
+        ]["format"]["schema"]
+        self.assertEqual(sent["properties"]["priority"], {"type": "integer"})
+        self.assertEqual(sent["properties"]["maximum"], {"type": "string"})
+        self.assertEqual(sent["properties"]["tags"], {"type": "array", "items": {"type": "string"}})
+        self.assertEqual(sent["properties"]["when"]["pattern"], "^[0-9]{4}$")
+        self.assertEqual(schema["properties"]["priority"]["minimum"], 1)  # caller's copy intact
+
     def test_no_fallbacks_for_models_without_support(self):
         params = AnthropicProvider(client=mock.Mock()).build_params(
             self.request(model="claude-haiku-5-5")

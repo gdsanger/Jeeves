@@ -153,6 +153,8 @@ class TodoTests(TempDefinitions):
             q.drain()
         todo.refresh_from_db()
         self.assertEqual(todo.qualification, Todo.Qualification.FAILED)
+        self.assertEqual(todo.qualification_error, "unclear")
+        self.assertIn("nichts Eindeutiges", todo.qualification_problem)
         self.assertEqual(todo.title, "bei Kalle: schau dir bei Gelegenheit TCC an")
 
     def test_qualification_does_not_overwrite_a_later_edit(self):
@@ -232,6 +234,7 @@ class TodoTests(TempDefinitions):
         todos.apply_qualification(task, None)
         todo.refresh_from_db()
         self.assertEqual(todo.qualification, Todo.Qualification.FAILED)
+        self.assertEqual(todo.qualification_error, "timeout")
 
     def test_other_users_todos_are_not_listed(self):
         other = get_user_model().objects.create_user("fremd")
@@ -240,6 +243,20 @@ class TodoTests(TempDefinitions):
                 todos.capture("fremd", by_user=other)
         self.assertEqual(todos.open_todos(self.user), [])
         self.assertEqual(todos.open_count(self.user), 0)
+
+
+class QualificationProblemTests(SimpleTestCase):
+    def test_reasons_are_named_for_the_person(self):
+        todo = Todo(qualification="failed")
+        for error, text in (
+            ("http_400", "abgelehnt (http_400)"),
+            ("http_529", "Störung"),
+            ("budget_exceeded", "Budget"),
+            ("weird", "weird"),
+            ("", ""),
+        ):
+            todo.qualification_error = error
+            self.assertIn(text, todo.qualification_problem)
 
 
 class TodoLintTests(TempDefinitions):
