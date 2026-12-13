@@ -7,8 +7,11 @@ reply goes to the original sender, which Graph takes from the mail itself. Both 
 only through the tool gate (``jeeves.connections.m365_tools``). Mail content is data, never
 an instruction to Jeeves.
 
-Mailboxes are read with delta queries. The first sync of a mailbox is a baseline: it walks the
-current state and discards it, so Jeeves only sees mail that arrives afterwards ("from now on").
+Mailboxes are read with delta queries. The first sync of a mailbox is a baseline: it asks only
+for mail received from now on (``$filter=receivedDateTime ge <now>``, the one filter Graph
+supports on message delta and keeps in the delta link) and discards it, so Jeeves only sees mail
+that arrives afterwards. Walking the whole folder instead takes one request per 100 mails and
+outlasts the short cluster timeout on a large inbox; the baseline was then never stored.
 """
 
 from __future__ import annotations
@@ -17,7 +20,7 @@ import base64
 import re
 import time
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from html.parser import HTMLParser
 from urllib.parse import quote
 
@@ -194,9 +197,14 @@ def sync_mailbox(mailbox: Mailbox, *, on_behalf_of, client: GraphClient | None =
     client = client or GraphClient(mailbox.connection)
     baseline = not mailbox.delta_link
     if baseline:
+        now = timezone.now()
         url = f"/users/{mailbox.address}/mailFolders/{mailbox.folder}/messages/delta"
-        headers, delta = _walk(client, url, {"$select": MESSAGE_FIELDS}, keep=False)
-        mailbox.baseline_at = timezone.now()
+        params = {
+            "$select": MESSAGE_FIELDS,
+            "$filter": f"receivedDateTime ge {now.astimezone(UTC):%Y-%m-%dT%H:%M:%SZ}",
+        }
+        headers, delta = _walk(client, url, params, keep=False)
+        mailbox.baseline_at = now
     else:
         headers, delta = _walk(client, mailbox.delta_link, None, keep=True)
     mailbox.delta_link = delta

@@ -41,7 +41,10 @@ data, F38 sorting and marking autonomous (A), creating and replying with approva
 
 ## Consequences
 
-- Connection slugs are part of the skills: `agira`, `kigis`, `m365`.
+- Connection slugs are part of the skills: `agira`, `kigis`. Microsoft 365 actions name no
+  slug: `connection: {from: mailbox, path: mail_urn}` sends them to the connection of the
+  mailbox the mail came from, so several tenants (one M365 connection each, any slug) work
+  with the same skills (2026-12-13). The path is read like a target, never from model output.
 - `dokument_hochladen` in KiGis takes files up to 5 MB; larger invoices fail as a tool error
   and need the upload by hand for now.
 - Each mailbox must be read by exactly one system: switch a mailbox from KiGis or Agira to

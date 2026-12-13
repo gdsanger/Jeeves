@@ -54,10 +54,19 @@ class ArgumentSource:
 
 @dataclass(frozen=True)
 class ActionSpec:
+    """One declared write.
+
+    ``connection`` is a fixed connection slug. ``connection_from`` instead names the input path
+    of a mail URN: the action then goes to the connection of the mailbox that mail came from,
+    so the same skill serves every Microsoft 365 tenant (``connection: {from: mailbox, path:
+    mail_urn}``). The path is read like a target argument: never from model output.
+    """
+
     name: str
     connection: str
     tool: str
     arguments: dict[str, ArgumentSource]
+    connection_from: str = ""
 
 
 @dataclass(frozen=True)
@@ -154,9 +163,22 @@ def _lint_actions(actions, problems: list[str]) -> None:
         unknown = set(action) - {"name", "connection", "tool", "arguments"}
         if unknown:
             problems.append(f"{where} has unknown keys: {sorted(unknown)}.")
-        for key in ("name", "connection", "tool"):
+        for key in ("name", "tool"):
             if not isinstance(action.get(key), str) or not action.get(key):
                 problems.append(f"{where}.{key} is required.")
+        connection = action.get("connection")
+        if isinstance(connection, dict):
+            if (
+                set(connection) != {"from", "path"}
+                or connection.get("from") != "mailbox"
+                or not isinstance(connection.get("path"), str)
+                or not connection.get("path")
+            ):
+                problems.append(
+                    f"{where}.connection must be a slug or {{from: mailbox, path: <input path>}}."
+                )
+        elif not isinstance(connection, str) or not connection:
+            problems.append(f"{where}.connection is required.")
         if action.get("name") in names:
             problems.append(f"{where}.name {action.get('name')!r} is not unique.")
         names.add(action.get("name"))
@@ -268,7 +290,8 @@ def load(name: str) -> Skill:
     actions = tuple(
         ActionSpec(
             name=a["name"],
-            connection=a["connection"],
+            connection=a["connection"] if isinstance(a["connection"], str) else "",
+            connection_from=a["connection"]["path"] if isinstance(a["connection"], dict) else "",
             tool=a["tool"],
             arguments={
                 arg: ArgumentSource("value", value=spec["value"])

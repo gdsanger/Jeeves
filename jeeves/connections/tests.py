@@ -1,3 +1,5 @@
+from datetime import UTC
+
 import httpx
 from cryptography.fernet import Fernet
 from django.contrib.auth import get_user_model
@@ -236,6 +238,17 @@ class M365Tests(Base):
         self.assertEqual(self.mailbox.delta_link, DELTA + "/d1")
         self.assertIsNotNone(self.mailbox.baseline_at)
         self.assertIn("%24select=", str(stub.requests[1].url))
+
+    def test_baseline_asks_only_for_mail_from_now_on(self):
+        # Walking the whole inbox outlasts the cluster timeout; the baseline then never lands.
+        stub = GraphStub({DELTA: (200, {"value": [], "@odata.deltaLink": DELTA + "/d1"})})
+        m365.sync_mailbox(self.mailbox, on_behalf_of=self.user, client=self.graph(stub))
+        query = stub.requests[1].url.params
+        self.mailbox.refresh_from_db()
+        self.assertEqual(
+            query["$filter"],
+            f"receivedDateTime ge {self.mailbox.baseline_at.astimezone(UTC):%Y-%m-%dT%H:%M:%SZ}",
+        )
 
     def test_next_sync_returns_new_mail_and_removals(self):
         self.mailbox.delta_link = DELTA + "/d1"
