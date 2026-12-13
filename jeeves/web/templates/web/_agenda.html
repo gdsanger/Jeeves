@@ -16,8 +16,8 @@
   {% endwith %}{% endfor %}
   {% for row in day.todos %}{% with t=row.todo %}
   <div class="a">
-    <span class="time">{% translate "Aufgabe" %}</span>
-    <span><a href="{% url 'web:todo' t.pk %}">{{ t.title }}</a>{% if row.overdue %} <span class="tag cat-C">{% blocktranslate with d=t.due_on|date:"d.m." %}überfällig seit {{ d }}{% endblocktranslate %}</span>{% endif %}{% if t.priority == 1 %} <span class="tag prio">{{ t.get_priority_display }}</span>{% endif %}</span>
+    <span class="time">{% if row.follow_up and not row.due %}{% translate "Nachfassen" %}{% else %}{% translate "Aufgabe" %}{% endif %}</span>
+    <span><a href="{% url 'web:todo' t.pk %}">{{ t.title }}</a>{% if row.overdue %} <span class="tag cat-C">{% blocktranslate with d=t.due_on|date:"d.m." %}überfällig seit {{ d }}{% endblocktranslate %}</span>{% endif %}{% if row.follow_up %} <span class="tag cat-B">{% if row.follow_up_since %}{% blocktranslate with d=row.follow_up_since|date:"d.m." %}Wiedervorlage seit {{ d }}{% endblocktranslate %}{% else %}{% translate "Wiedervorlage" %}{% endif %}</span>{% endif %}{% if t.priority == 1 %} <span class="tag prio">{{ t.get_priority_display }}</span>{% endif %}</span>
   </div>
   {% endwith %}{% endfor %}
   {% for row in day.proposals %}{% with p=row.proposal %}

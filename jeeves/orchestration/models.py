@@ -265,6 +265,9 @@ class Todo(models.Model):
     description = models.TextField(_("Beschreibung"), blank=True)
     priority = models.PositiveSmallIntegerField(_("Priorität"), choices=PRIORITIES, default=3)
     due_on = models.DateField(_("Fällig am"), null=True, blank=True)
+    # When Christian wants to look at the todo again, e.g. to follow up on something he waits
+    # for (ADR 0055). Set only by the person, never by a qualification.
+    follow_up_on = models.DateField(_("Wiedervorlage am"), null=True, blank=True)
     product = models.CharField(_("Produkt"), max_length=100, blank=True)
     next_step = models.CharField(
         _("Empfehlung"), max_length=12, choices=Next.choices, blank=True, default=""
@@ -335,6 +338,13 @@ class Todo(models.Model):
     @property
     def overdue(self) -> bool:
         return bool(self.due_on and self.is_open and self.due_on < timezone.localdate())
+
+    @property
+    def follow_up_due(self) -> bool:
+        """The follow-up date has come (today or earlier) and the todo is still open."""
+        return bool(
+            self.follow_up_on and self.is_open and self.follow_up_on <= timezone.localdate()
+        )
 
 
 class BackupRun(models.Model):

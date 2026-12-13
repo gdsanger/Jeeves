@@ -61,9 +61,10 @@ class ActionSpec:
     """One declared write.
 
     ``connection`` is a fixed connection slug. ``connection_from`` instead names the input path
-    of a mail URN: the action then goes to the connection of the mailbox that mail came from,
-    so the same skill serves every Microsoft 365 tenant (``connection: {from: mailbox, path:
-    mail_urn}``). The path is read like a target argument: never from model output.
+    of a mail URN or a mailbox URN: the action then goes to the connection of the mailbox that
+    mail came from (or of that mailbox), so the same skill serves every Microsoft 365 tenant
+    (``connection: {from: mailbox, path: mail_urn}``). The path is read like a target argument:
+    never from model output.
     """
 
     name: str

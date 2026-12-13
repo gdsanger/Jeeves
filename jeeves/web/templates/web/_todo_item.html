@@ -3,6 +3,7 @@
   <div class="s">
     <span class="tag prio">{{ todo.get_priority_display }}</span>
     {% if todo.due_on %}<span class="tag {% if todo.overdue %}cat-C{% endif %}">{% blocktranslate with d=todo.due_on|date:"d.m." %}fällig {{ d }}{% endblocktranslate %}</span>{% endif %}
+    {% if todo.follow_up_on %}<span class="tag {% if todo.follow_up_due %}cat-B{% endif %}">{% blocktranslate with d=todo.follow_up_on|date:"d.m." %}Wiedervorlage {{ d }}{% endblocktranslate %}</span>{% endif %}
     {% if todo.product %}<span class="tag ctx">{{ todo.product }}</span>{% endif %}
     {% if todo.qualification == "running" %}<span class="tag">{% translate "wird qualifiziert …" %}</span>{% elif todo.qualification == "failed" %}<span class="tag cat-C" title="{{ todo.qualification_problem }}">{% translate "Qualifizierung fehlgeschlagen" %}</span>{% elif todo.next_step %}<span class="tag cat-A" title="{{ todo.next_reason }}">{% translate "Empfehlung:" %} {{ todo.get_next_step_display }}</span>{% endif %}
     <span class="muted small">{{ todo.created_at|date:"d.m. H:i" }}</span>

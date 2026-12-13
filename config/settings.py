@@ -246,6 +246,8 @@ JEEVES_AGENTS_DIR = env("JEEVES_AGENTS_DIR", default=str(BASE_DIR / "agents"))
 JEEVES_SUGGESTION_SKILL = env("JEEVES_SUGGESTION_SKILL", default="upload-suggestions")
 # Skill that qualifies a newly captured todo (ADR 0042); empty disables qualification.
 JEEVES_TODO_QUALIFY_SKILL = env("JEEVES_TODO_QUALIFY_SKILL", default="qualify-todo")
+# Skill that writes a reminder mail for a todo as an Outlook draft (ADR 0055).
+JEEVES_TODO_REMINDER_SKILL = env("JEEVES_TODO_REMINDER_SKILL", default="todo-reminder-mail")
 
 # Orchestration (ADR 0026): a running task or agent run whose last sign of life is older than
 # Q_CLUSTER["retry"] plus this margin counts as interrupted and is recovered.

@@ -22,7 +22,7 @@ from jeeves.ai.models import AiCall
 from jeeves.approvals import service as approvals
 from jeeves.audit import service as audit
 from jeeves.audit.models import AuditEntry
-from jeeves.connections.models import MailMessage, Tool
+from jeeves.connections.models import Mailbox, MailMessage, Tool
 from jeeves.context import service as context
 from jeeves.core.urn import URN, InvalidURN
 from jeeves.memory import service as memory
@@ -144,7 +144,8 @@ def _file_urn(inputs: dict, path: str, trusted_inputs: dict | None) -> str:
 
 
 def _mailbox_connection(path: str, inputs: dict, trusted_inputs: dict | None) -> str:
-    """Slug of the connection whose mailbox holds the mail at ``path``.
+    """Slug of the connection whose mailbox is named at ``path``: a mail URN (the mailbox it
+    arrived in) or a mailbox URN (ADR 0055, a new draft from that mailbox).
 
     Read like a target argument: from the task's own inputs when a model chose the inputs.
     """
@@ -152,13 +153,24 @@ def _mailbox_connection(path: str, inputs: dict, trusted_inputs: dict | None) ->
         value = _path(_trusted_view(trusted_inputs) if trusted_inputs is not None else inputs, path)
     except ActionResolutionError as exc:
         raise ActionResolutionError(
-            "The mail that selects the connection is not among the task's own inputs.",
+            "The mail or mailbox that selects the connection is not among the task's own inputs.",
             reason="target_from_model_output" if trusted_inputs is not None else exc.reason,
         ) from exc
     try:
         parsed = URN.parse(str(value))
     except InvalidURN:
         parsed = None
+    if parsed is not None and (parsed.system, parsed.type) == ("jeeves", "mailbox"):
+        if not parsed.id.isdigit():
+            raise ActionResolutionError("Not a mailbox URN.", reason="mailbox_invalid")
+        slug = (
+            Mailbox.objects.filter(pk=int(parsed.id))
+            .values_list("connection__slug", flat=True)
+            .first()
+        )
+        if slug is None:
+            raise ActionResolutionError("Mailbox not found.", reason="mailbox_not_found")
+        return slug
     if (
         parsed is None
         or (parsed.system, parsed.type) != ("jeeves", "mail")

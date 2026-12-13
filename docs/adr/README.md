@@ -58,3 +58,4 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0052](0052-uploaded-invoices-to-kigis.md) | Uploaded invoices go to KiGis; an upload can be handed on | Accepted |
 | [0053](0053-agira-tile.md) | Agira tile with running jobs, open issues and recently closed ones | Accepted |
 | [0054](0054-kigis-invoice-drafts-need-you.md) | KiGis invoice drafts under "Braucht dich" | Accepted |
+| [0055](0055-todo-follow-up-and-reminder-drafts.md) | Follow-up dates and reminder drafts for todos | Accepted |

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import timedelta
 from urllib.parse import urlencode
 
 from django.conf import settings
@@ -43,7 +44,7 @@ from jeeves.skills.models import SkillDraft, SkillRun
 from jeeves.storage import service as storage
 from jeeves.storage.models import Upload
 
-from .forms import TodoCaptureForm, TodoForm, ToolClassifyForm, UploadForm
+from .forms import ReminderForm, TodoCaptureForm, TodoForm, ToolClassifyForm, UploadForm
 
 SYNC_HINTS = {
     "HTTP 401": gettext_lazy("Der Server lehnt die Anmeldung ab: Token oder Header prüfen."),
@@ -921,7 +922,11 @@ TODO_PROBLEMS = {
     "too_long": gettext_lazy("Die Aufgabe ist zu lang."),
     "not_open": gettext_lazy("Die Aufgabe ist nicht mehr offen."),
     "already_open": gettext_lazy("Die Aufgabe ist schon offen."),
+    "no_reminder_skill": gettext_lazy("Für Erinnerungsmails ist kein Skill eingerichtet."),
+    "mailbox": gettext_lazy("Dieses Postfach steht nicht zur Verfügung."),
+    "recipient": gettext_lazy("Die Empfängeradresse ist ungültig."),
 }
+FOLLOW_UP_DAYS = (1, 3, 7, 14)
 
 
 @login_required
@@ -969,16 +974,64 @@ def todo_detail(request, pk: int):
             return redirect("web:todo", pk=todo.pk)
     else:
         form = TodoForm(instance=todo)
+    return _todo_page(request, todo, form=form)
+
+
+def _todo_page(request, todo, *, form=None, reminder_form=None, status=200):
+    mailboxes = todos.reminder_mailboxes()
+    if reminder_form is None:
+        reminder_form = ReminderForm(
+            mailboxes=mailboxes,
+            initial={"follow_up_on": timezone.localdate() + timedelta(days=7)},
+        )
     return render(
         request,
         "web/todo.html",
         {
             "nav": "todos",
             "todo": todo,
-            "form": form,
+            "form": form or TodoForm(instance=todo),
             "suggestions": todos.offers(todo),
+            "reminder_form": reminder_form,
+            "reminder_ready": bool(mailboxes) and bool(settings.JEEVES_TODO_REMINDER_SKILL),
+            "known_addresses": todos.known_addresses() if mailboxes else [],
+            "follow_up_days": FOLLOW_UP_DAYS,
         },
+        status=status,
     )
+
+
+@login_required
+@require_POST
+def todo_reminder(request, pk: int):
+    """Queue a reminder mail for a todo (ADR 0055). It reaches Outlook only as a draft, and only
+    after the proposal is approved in the inbox."""
+    todo = get_object_or_404(Todo, pk=pk, on_behalf_of=request.user)
+    form = ReminderForm(request.POST, mailboxes=todos.reminder_mailboxes())
+    if not form.is_valid():
+        return _todo_page(request, todo, reminder_form=form, status=400)
+    data = form.cleaned_data
+    try:
+        todos.draft_reminder(
+            todo,
+            mailbox=data["mailbox"],
+            to=data["to"],
+            to_name=data["to_name"],
+            hint=data["hint"],
+            follow_up_on=data["follow_up_on"],
+            by_user=request.user,
+        )
+    except todos.TodoError as exc:
+        messages.error(request, TODO_PROBLEMS.get(exc.reason, str(exc)))
+    else:
+        messages.success(
+            request,
+            _(
+                "Sehr wohl. Der Entwurf liegt gleich im Eingang zur Freigabe; erst danach lege "
+                "ich ihn in Outlook unter Entwürfe ab. Senden musst du ihn selbst."
+            ),
+        )
+    return redirect("web:todo", pk=todo.pk)
 
 
 @login_required
@@ -995,6 +1048,20 @@ def todo_action(request, pk: int, action: str):
         elif action == "qualifizieren":
             todos.qualify(todo, by_user=request.user)
             messages.success(request, _("Sehr wohl, ich qualifiziere die Aufgabe neu."))
+        elif action == "wiedervorlage":
+            days = request.POST.get("days", "")
+            if days == "":
+                todos.set_follow_up(todo, None, by_user=request.user)
+                messages.success(request, _("Wiedervorlage entfernt."))
+            elif days.isdigit() and int(days) in FOLLOW_UP_DAYS:
+                day = timezone.localdate() + timedelta(days=int(days))
+                todos.set_follow_up(todo, day, by_user=request.user)
+                messages.success(
+                    request,
+                    _("Wiedervorlage am %(day)s.") % {"day": day.strftime("%d.%m.%Y")},
+                )
+            else:
+                raise Http404
         else:
             raise Http404
     except todos.TodoError as exc:

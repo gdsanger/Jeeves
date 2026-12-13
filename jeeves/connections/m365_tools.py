@@ -1,10 +1,15 @@
-"""Microsoft 365 as built-in tools behind the tool gate (ADR 0035, ADR 0043, ADR 0049).
+"""Microsoft 365 as built-in tools behind the tool gate (ADR 0035, ADR 0043, ADR 0049, ADR 0055).
 
 Jeeves' own writes to Microsoft 365 are offered like MCP tools, so they pass the same gate as
 any other write (ADR 0018): they are in the catalogue, blocked until a person classifies them,
 count against the connection's daily write limit and are never retried. The target of every
 tool is the mail (``mail_urn``); it is preset as target argument, so it can only come from a
 task's own inputs, a rule or a fixed value, never from model output.
+
+``draft_mail`` (ADR 0055) has no mail to answer: it saves a new mail as a draft in one of the
+connection's mailboxes. Its targets are the mailbox (``mailbox_urn``) and the one recipient
+(``to``), both preset as target arguments, so they come from the task's own inputs (what the
+person typed), never from a model. It never sends; the draft waits in Outlook.
 
 ``list_calendar_events`` is the one reading tool (ADR 0049): the occurrences of a few days in
 one calendar of the tenant. It is meant to be classified as *read*; the calendars it may read
@@ -18,6 +23,8 @@ from datetime import date, datetime, time, timedelta
 
 import httpx
 from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
 from django.utils import timezone
 
 from jeeves.core.urn import URN, InvalidURN
@@ -31,6 +38,7 @@ TARGET_ARGS = {
     "mark_mail": ["mail_urn"],
     "reply_to_mail": ["mail_urn"],
     "trash_mail": ["mail_urn"],
+    "draft_mail": ["mailbox_urn", "to"],
     "list_calendar_events": [],
 }
 CALENDAR_DAYS_MAX = 14
@@ -45,6 +53,8 @@ LABELS = {
 }
 
 MAIL_URN = {"type": "string", "pattern": "^jeeves:mail:[0-9]+$"}
+MAILBOX_URN = {"type": "string", "pattern": "^jeeves:mailbox:[0-9]+$"}
+SUBJECT_MAX = 255
 TOOLS = [
     ToolSpec(
         name="mark_mail",
@@ -87,6 +97,26 @@ TOOLS = [
             "additionalProperties": False,
         },
         annotations={"readOnlyHint": False, "destructiveHint": True},
+    ),
+    ToolSpec(
+        name="draft_mail",
+        description=(
+            "Save a new mail to one recipient as a draft in one of this tenant's mailboxes, "
+            "with the mailbox's signature. Never sends: the draft waits in Outlook's Drafts "
+            "folder until Christian sends it himself."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "mailbox_urn": MAILBOX_URN,
+                "to": {"type": "string", "format": "email"},
+                "subject": {"type": "string", "minLength": 1, "maxLength": SUBJECT_MAX},
+                "text": {"type": "string", "minLength": 1},
+            },
+            "required": ["mailbox_urn", "to", "subject", "text"],
+            "additionalProperties": False,
+        },
+        annotations={"readOnlyHint": False, "destructiveHint": False},
     ),
     ToolSpec(
         name="list_calendar_events",
@@ -145,6 +175,38 @@ class M365Tools:
             .first()
         )
 
+    def _mailbox(self, urn) -> Mailbox | None:
+        try:
+            parsed = URN.parse(str(urn))
+        except InvalidURN:
+            return None
+        if (parsed.system, parsed.type) != ("jeeves", "mailbox") or not parsed.id.isdigit():
+            return None
+        return Mailbox.objects.filter(
+            pk=int(parsed.id), connection=self.connection, enabled=True
+        ).first()
+
+    def _draft(self, arguments: dict) -> ToolResult:
+        mailbox = self._mailbox(arguments.get("mailbox_urn"))
+        if mailbox is None:
+            return _error("Mailbox not found in this connection.")
+        to = arguments.get("to")
+        try:
+            validate_email(to)
+        except ValidationError:
+            return _error("Invalid recipient.")
+        subject, text = arguments.get("subject"), arguments.get("text")
+        if not isinstance(subject, str) or not subject.strip() or len(subject) > SUBJECT_MAX:
+            return _error("Invalid subject.")
+        if not isinstance(text, str) or not text.strip():
+            return _error("Empty text.")
+        graph = self.graph or m365.GraphClient(self.connection)
+        try:
+            draft = m365.create_draft(mailbox, to, subject, text, client=graph)
+        except m365.GraphError as exc:
+            return _error(f"Graph error {exc.status or exc.code}.")
+        return _ok({"mailbox": mailbox.address, "to": to, "draft": True, **draft})
+
     def _calendar(self, arguments: dict) -> ToolResult:
         calendar = arguments.get("calendar")
         if not isinstance(calendar, str) or calendar.lower() not in calendar_addresses(
@@ -197,6 +259,8 @@ class M365Tools:
     def call_tool(self, name: str, arguments: dict) -> ToolResult:
         if name == "list_calendar_events":
             return self._calendar(arguments)
+        if name == "draft_mail":
+            return self._draft(arguments)
         mail = self._mail(arguments.get("mail_urn"))
         if mail is None:
             return _error("Mail not found in this connection.")
