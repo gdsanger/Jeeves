@@ -8,6 +8,8 @@
   <div class="item">
     <div class="t">{{ fact.text }}{% for c in fact.contexts %} <span class="tag">{{ c }}</span>{% endfor %}</div>
     <div class="s muted small">{{ fact.created_at|date:"d.m. H:i" }} · {{ fact.run_urn }}</div>
+    {% if fact.supersedes %}<div class="s small">{% translate "Ersetzt nach Bestätigung:" %} „{{ fact.supersedes.text }}“</div>{% endif %}
+    {% for other in fact.similar %}<div class="s small muted">{% translate "Ähnlich wie:" %} „{{ other.text }}“</div>{% endfor %}
     <div class="btns">
       <form method="post" action="{% url 'web:fact_decide' fact.pk 'confirm' %}">{% csrf_token %}<button class="btn primary">{% translate "Bestätigen" %}</button></form>
       <form method="post" action="{% url 'web:fact_decide' fact.pk 'reject' %}">{% csrf_token %}<button class="btn">{% translate "Verwerfen" %}</button></form>
@@ -22,8 +24,9 @@
     <input type="text" name="contexts" placeholder="{% translate 'Kontexte, mit Komma' %}" style="flex:1">
     <button class="btn primary">{% translate "Merken" %}</button>
   </form>
+  {% if confirmed %}<p class="muted small">{% translate "Steht unter einem Fakt „Ähnlich wie“, ist er vermutlich doppelt. Markiere den schwächeren als „Nicht mehr gültig“." %}</p>{% endif %}
   <table><tr><th>{% translate "Fakt" %}</th><th>{% translate "Kontexte" %}</th><th>{% translate "Seit" %}</th><th></th></tr>
-  {% for fact in confirmed %}<tr><td>{{ fact.text }}</td><td>{% for c in fact.contexts %}<span class="tag">{{ c }}</span> {% empty %}<span class="muted small">{% translate "alle" %}</span>{% endfor %}</td><td class="small">{{ fact.decided_at|date:"d.m.Y" }}</td>
+  {% for fact in confirmed %}<tr><td>{{ fact.text }}{% for other in fact.similar %}<div class="small muted">{% translate "Ähnlich wie:" %} „{{ other.text }}“</div>{% endfor %}</td><td>{% for c in fact.contexts %}<span class="tag">{{ c }}</span> {% empty %}<span class="muted small">{% translate "alle" %}</span>{% endfor %}</td><td class="small">{{ fact.decided_at|date:"d.m.Y" }}</td>
   <td><form method="post" action="{% url 'web:fact_decide' fact.pk 'retire' %}">{% csrf_token %}<button class="btn small">{% translate "Nicht mehr gültig" %}</button></form></td></tr>
   {% empty %}<tr><td colspan="4" class="muted">{% translate "Noch keine Fakten." %}</td></tr>{% endfor %}</table>
 </section>

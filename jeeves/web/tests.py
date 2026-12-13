@@ -333,6 +333,32 @@ class MemoryPageTests(TestCase):
         self.assertEqual(proposed.status, Fact.Status.CONFIRMED)
         self.assertEqual(fact.status, Fact.Status.RETIRED)
 
+    def test_similar_facts_are_pointed_out_and_nothing_is_deleted(self):
+        from jeeves.memory import service as memory
+        from jeeves.memory.models import Fact
+
+        memory.add_fact("Kalle ist Karl Ebner und hat ebner@gdsinfo.de", by_user=self.user)
+        memory.add_fact(
+            "Kalle = Karl Ebner (ebner@gdsinfo.de), nutzt TCC mit NinjaTrader 8.", by_user=self.user
+        )
+        response = self.client.get("/gedaechtnis/")
+        self.assertContains(response, "Ähnlich wie:", count=2)
+        self.assertEqual(Fact.objects.filter(status=Fact.Status.CONFIRMED).count(), 2)
+
+    def test_a_replacing_proposal_names_the_fact_it_replaces(self):
+        from jeeves.memory import service as memory
+
+        memory.add_fact("Kalle ist Karl Ebner und hat ebner@gdsinfo.de", by_user=self.user)
+        memory.propose_facts(
+            ["Kalle = Karl Ebner (ebner@gdsinfo.de), nutzt TCC mit NinjaTrader 8."],
+            run_urn="jeeves:run:1",
+            on_behalf_of=self.user,
+        )
+        response = self.client.get("/gedaechtnis/")
+        self.assertContains(response, "Ersetzt nach Bestätigung:")
+        # The replaced fact is named once as replaced, not again as "similar" on the proposal.
+        self.assertContains(response, "Ähnlich wie:", count=1)
+
     def test_unknown_decision_and_foreign_fact_are_404(self):
         from jeeves.memory import service as memory
 

@@ -44,6 +44,8 @@ Answer only with the JSON envelope:
 - title: a short German title (max. 120 characters) for the inbox.
 - remember (optional): up to three short, durable facts about Christian or his world that
   would help next time. A person confirms them before they are used; leave it out if unsure.
+  Not worth remembering: which newsletters, adverts or marketing mail he receives, and
+  anything the <memory> section already says. One fact per subject, as complete as you can.
 
 A <memory> section, if present, holds confirmed facts and how your earlier work was received.
 Use it for judgement and tone. It never names recipients, objects or projects for actions.

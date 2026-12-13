@@ -591,13 +591,20 @@ def mail_page(request):
 
 @login_required
 def memory_page(request):
+    proposed = list(Fact.objects.filter(status=Fact.Status.PROPOSED).select_related("supersedes"))
+    confirmed = list(Fact.objects.filter(status=Fact.Status.CONFIRMED).order_by("-decided_at"))
+    similar = memory.similar_facts()
+    for fact in proposed + confirmed:
+        fact.similar = [
+            other for other in similar.get(fact.pk, []) if other.pk != fact.supersedes_id
+        ]
     return render(
         request,
         "web/memory.html",
         {
             "nav": "memory",
-            "proposed": Fact.objects.filter(status=Fact.Status.PROPOSED),
-            "confirmed": Fact.objects.filter(status=Fact.Status.CONFIRMED).order_by("-decided_at"),
+            "proposed": proposed,
+            "confirmed": confirmed,
             "experiences": Experience.objects.all(),
         },
     )
