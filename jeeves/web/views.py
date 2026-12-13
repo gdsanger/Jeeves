@@ -53,6 +53,9 @@ SYNC_HINTS = {
         "Der MCP-Server kennt den Hostnamen nicht: auf dem Server die erlaubten Hosts setzen."
     ),
     "ConnectError": gettext_lazy("Der Server ist nicht erreichbar: Adresse und Netz prüfen."),
+    "HTTP error": gettext_lazy(
+        "Der Server antwortet mit einem HTTP-Fehler: Log des MCP-Servers prüfen."
+    ),
 }
 
 PROBLEM_MESSAGES = {
