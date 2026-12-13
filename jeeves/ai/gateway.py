@@ -199,7 +199,7 @@ def _settle(
 
 
 def _check_attachments(messages: list[Message]) -> None:
-    """Only images and PDFs of known types reach a model (ADR 0046). Checked before anything is
+    """Only images and PDFs of known types reach a model (ADR 0047). Checked before anything is
     booked: a wrong type is a programming error, not a model call."""
     for message in messages:
         for attachment in message.attachments:

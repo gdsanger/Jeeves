@@ -1,4 +1,4 @@
-# ADR 0046: Reading images and scans with vision
+# ADR 0047: Reading images and scans with vision
 
 - Status: Accepted
 - Date: 2026-12-13

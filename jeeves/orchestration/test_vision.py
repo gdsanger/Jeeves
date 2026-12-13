@@ -1,4 +1,4 @@
-"""Reading images and scans with vision (ADR 0046)."""
+"""Reading images and scans with vision (ADR 0047)."""
 
 import base64
 import io

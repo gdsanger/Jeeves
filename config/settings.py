@@ -218,7 +218,7 @@ JEEVES_EMBEDDINGS_HTTP_TIMEOUT = 45
 JEEVES_CONTEXT_TEXT_MAX_CHARS = 60_000
 JEEVES_OUTLINE_FULL_SYNC_HOURS = 24
 # Images and scans without a text layer are read by this skill through the AI gateway
-# (ADR 0046). Empty switches vision off; model and effort are chosen in the skill.
+# (ADR 0047). Empty switches vision off; model and effort are chosen in the skill.
 JEEVES_VISION_SKILL = env("JEEVES_VISION_SKILL", default="read-image")
 # Long edge in pixels an image is scaled down to before it goes to a model.
 JEEVES_VISION_MAX_EDGE = 1568

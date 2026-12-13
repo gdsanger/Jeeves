@@ -1,4 +1,4 @@
-"""Reading images and scans with vision (ADR 0046).
+"""Reading images and scans with vision (ADR 0047).
 
 - An upload that is an image, or a PDF without a text layer, has no text after indexing.
   ``read_upload`` then queues the reading skill (``JEEVES_VISION_SKILL``, category A, AI-first)

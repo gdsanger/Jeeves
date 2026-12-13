@@ -1,4 +1,4 @@
-"""Files a model has to look at instead of read: photos, screenshots, scans (ADR 0046).
+"""Files a model has to look at instead of read: photos, screenshots, scans (ADR 0047).
 
 ``kind`` tells from type and name whether a file is an image or a PDF. ``prepare`` turns it
 into an attachment for the AI gateway: an image is turned upright (EXIF), scaled down so its

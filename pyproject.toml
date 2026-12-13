@@ -18,7 +18,7 @@ dependencies = [
     "jsonschema>=4.23",
     "croniter>=2",
     "pypdf>=5",
-    # Photos and screenshots for vision: orientation, downscaling, JPEG (ADR 0046).
+    # Photos and screenshots for vision: orientation, downscaling, JPEG (ADR 0047).
     "pillow>=11",
     "whitenoise>=6.8",
     "django-oauth-toolkit>=3.4,<4",

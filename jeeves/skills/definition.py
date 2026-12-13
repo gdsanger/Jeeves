@@ -91,7 +91,7 @@ class Skill:
     suggest_for: tuple[str, ...] = field(default_factory=tuple)
     quick_action: bool = False
     context_sources: tuple[str, ...] = field(default_factory=tuple)
-    # Always attach the uploaded image or PDF, not only when it has no text yet (ADR 0046).
+    # Always attach the uploaded image or PDF, not only when it has no text yet (ADR 0047).
     vision: bool = False
     version: str = ""  # hash over both files
 

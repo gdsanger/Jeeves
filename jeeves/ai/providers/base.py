@@ -29,7 +29,7 @@ class Embeddings:
     model: str
 
 
-# Media types a model may receive as an attachment (ADR 0046). Images are prepared by
+# Media types a model may receive as an attachment (ADR 0047). Images are prepared by
 # ``jeeves.context.visual`` (oriented, scaled down, JPEG); PDFs go as they are.
 IMAGE_TYPES = frozenset({"image/jpeg", "image/png", "image/gif", "image/webp"})
 ATTACHMENT_TYPES = IMAGE_TYPES | {"application/pdf"}

@@ -429,7 +429,7 @@ def offer(
 
 def rerank_offers(source_urn: str, *, by_user) -> Task | None:
     """Rank the still offered suggestions for a source again, e.g. once vision has read an
-    image (ADR 0046). Only skills that are offered and still declare themselves take part."""
+    image (ADR 0047). Only skills that are offered and still declare themselves take part."""
     ranking_skill = settings.JEEVES_SUGGESTION_SKILL
     offered = Suggestion.objects.filter(
         source_urn=source_urn, on_behalf_of=by_user, status=Suggestion.Status.OFFERED

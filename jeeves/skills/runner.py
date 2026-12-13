@@ -394,7 +394,7 @@ def _upload_urn(inputs: dict) -> str:
 
 
 def _attachments(skill: Skill, inputs: dict) -> tuple:
-    """The uploaded image or PDF for the model (ADR 0046): always for a skill that declares
+    """The uploaded image or PDF for the model (ADR 0047): always for a skill that declares
     ``vision: true``, otherwise only while the file has no text in the index yet (a photo
     whose reading has not finished). Prepared by ``jeeves.context``, sent by the gateway."""
     urn = _upload_urn(inputs)
