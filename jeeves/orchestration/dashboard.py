@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import date, timedelta
+from decimal import Decimal
 
 from django.conf import settings
 from django.utils import timezone
@@ -14,7 +15,7 @@ from jeeves.connections.health import overview
 
 from . import backup
 from .models import Autonomy, Task
-from .notices import open_notices
+from .notices import WATCHES, board_notices, open_notices, watch_ready
 
 
 def _today_start():
@@ -78,4 +79,52 @@ def systems() -> dict:
         "cost_month": gateway.month_to_date_eur(),
         "budget": settings.JEEVES_AI_MONTHLY_BUDGET_EUR,
         "backup": backup.status(),
+    }
+
+
+def _due(notice) -> date | None:
+    value = (notice.data or {}).get("due")
+    try:
+        return date.fromisoformat(value) if isinstance(value, str) and value else None
+    except ValueError:
+        return None
+
+
+def _rows(notices, today: date) -> list[dict]:
+    """Overdue first, then by due date (none last). Overdue is decided here, against today in
+    Europe/Berlin, so a stored snapshot does not keep yesterday's view of "due"."""
+    rows = []
+    for notice in notices:
+        due = _due(notice)
+        rows.append({"notice": notice, "due": due, "overdue": bool(due and due < today)})
+    rows.sort(key=lambda r: (not r["overdue"], r["due"] or date.max, r["notice"].title))
+    return rows
+
+
+def kigis(user, limit: int = 6) -> dict:
+    """The KiGis tile (ADR 0046): open outgoing invoices and the person's open KiGis tasks,
+    as last read by the board watches. Read only; nothing here calls KiGis."""
+    today = timezone.localdate()
+    watches = {w.source: w for w in WATCHES if w.connection == "kigis"}
+    invoices = _rows(board_notices(user, "kigis-invoices"), today)
+    tasks = _rows(board_notices(user, "kigis-tasks"), today)
+    open_sum = sum(
+        (Decimal(r["notice"].data.get("open_amount") or 0) for r in invoices), Decimal("0")
+    )
+    overdue_sum = sum(
+        (Decimal(r["notice"].data.get("open_amount") or 0) for r in invoices if r["overdue"]),
+        Decimal("0"),
+    )
+    seen = [r["notice"].last_seen_at for r in (*invoices, *tasks)]
+    return {
+        "configured": any(watch_ready(w) for w in watches.values()),
+        "invoices": invoices[:limit],
+        "invoice_count": len(invoices),
+        "invoice_overdue": sum(r["overdue"] for r in invoices),
+        "invoice_sum": open_sum,
+        "invoice_overdue_sum": overdue_sum,
+        "tasks": tasks[:limit],
+        "task_count": len(tasks),
+        "task_overdue": sum(r["overdue"] for r in tasks),
+        "as_of": max(seen) if seen else None,
     }

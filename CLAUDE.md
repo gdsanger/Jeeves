@@ -80,7 +80,8 @@ Contract tests that guard these rules are named after the rule
     `jeeves.orchestration.notices` (plus `raise_internal` for Jeeves' own state, e.g. a failed
     backup): code calls a tool classified as *read*, a parser builds the
     notice, no model. A notice never becomes an action by itself; a failed poll resolves nothing
-    (ADR 0036). Only a person's click on a Sentry notice starts its analysis skill, once per
+    (ADR 0036). Board watches (`needs_you=False`, e.g. KiGis invoices and tasks) feed a dashboard
+    tile and never count towards "Braucht dich"; overdue is judged at display time (ADR 0046). Only a person's click on a Sentry notice starts its analysis skill, once per
     Sentry issue (ADR 0040). One Sentry error is one entry under "Braucht dich": the notice steps
     back once an analysis or its proposal exists; a dismissed notice stays dismissed until the
     source resolves the case (ADR 0041).
