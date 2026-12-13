@@ -8,7 +8,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("jeeves_orchestration", "0008_alter_task_followup"),
+        ("jeeves_orchestration", "0009_todo_qualification_error"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
