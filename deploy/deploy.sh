@@ -17,6 +17,13 @@ else
   git checkout --force --detach "$REF"
 fi
 
+# Bash keeps executing the script it started with, even after the checkout replaced the file.
+# Continue with the checked-out version so that a change to this script takes effect in the
+# same deployment (otherwise the new compose file meets the old steps).
+if [[ "${JEEVES_DEPLOY_REEXEC:-}" != "$REF" ]]; then
+  JEEVES_DEPLOY_REEXEC="$REF" exec "$APP_DIR/deploy/deploy.sh" "$REF"
+fi
+
 export JEEVES_REVISION
 JEEVES_REVISION="$(git rev-parse --short=12 HEAD)"
 compose=(docker compose -f deploy/compose.yaml --env-file "$ENV_FILE")
@@ -27,8 +34,16 @@ echo "Building image for $REF ($JEEVES_REVISION) ..."
 
 # The proxy network is external (shared with a reverse proxy container); create it once.
 proxy_network="$(sed -n 's/^JEEVES_PROXY_NETWORK=//p' "$ENV_FILE" | tail -n 1)"
-proxy_network="${proxy_network:-jeeves-proxy}"
-docker network inspect "$proxy_network" >/dev/null 2>&1 || docker network create "$proxy_network" >/dev/null
+if [[ -z "$proxy_network" || "$proxy_network" == "jeeves-proxy" ]]; then
+  # Default network of our own: create it once.
+  proxy_network="jeeves-proxy"
+  docker network inspect "$proxy_network" >/dev/null 2>&1 || docker network create "$proxy_network" >/dev/null
+elif ! docker network inspect "$proxy_network" >/dev/null 2>&1; then
+  # A configured network belongs to the proxy; creating it here would hide a typo.
+  echo "ERROR: Docker network '$proxy_network' (JEEVES_PROXY_NETWORK) does not exist." >&2
+  echo "List networks: docker network ls; see docs/deployment.md, section Reverse proxy." >&2
+  exit 1
+fi
 
 "${compose[@]}" up -d db ollama
 model="$(sed -n 's/^JEEVES_EMBEDDINGS_MODEL=//p' "$ENV_FILE" | tail -n 1)"
