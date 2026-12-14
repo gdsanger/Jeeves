@@ -37,7 +37,7 @@ from django.utils import timezone
 
 from jeeves.core.urn import URN, InvalidURN
 
-from . import m365
+from . import m365, mail_html
 from .catalogue import ToolSpec
 from .mcp_client import ToolResult
 from .models import Connection, Mailbox, MailMessage
@@ -64,6 +64,21 @@ LABELS = {
 }
 
 MAIL_URN = {"type": "string", "pattern": "^jeeves:mail:[0-9]+$"}
+# The body as a person edited it in the app's HTML editor (ADR 0073). Sanitized by code before
+# it is sent; never written by a model.
+HTML_BODY = {
+    "type": "string",
+    "maxLength": mail_html.HTML_MAX_CHARS,
+    "description": "Optional. The body as HTML, edited by a person; replaces the plain text.",
+}
+# Tool -> the argument that holds the plain body; these tools also take ``html``.
+MAIL_BODY_ARGS = {
+    "reply_to_mail": "text",
+    "draft_reply": "text",
+    "forward_mail": "comment",
+    "draft_mail": "text",
+    "draft_mail_with_file": "text",
+}
 MAILBOX_URN = {"type": "string", "pattern": "^jeeves:mailbox:[0-9]+$"}
 SUBJECT_MAX = 255
 TOOLS = [
@@ -89,7 +104,11 @@ TOOLS = [
         ),
         input_schema={
             "type": "object",
-            "properties": {"mail_urn": MAIL_URN, "text": {"type": "string", "minLength": 1}},
+            "properties": {
+                "mail_urn": MAIL_URN,
+                "text": {"type": "string", "minLength": 1},
+                "html": HTML_BODY,
+            },
             "required": ["mail_urn", "text"],
             "additionalProperties": False,
         },
@@ -123,6 +142,7 @@ TOOLS = [
                 "to": {"type": "string", "format": "email"},
                 "subject": {"type": "string", "minLength": 1, "maxLength": SUBJECT_MAX},
                 "text": {"type": "string", "minLength": 1},
+                "html": HTML_BODY,
             },
             "required": ["mailbox_urn", "to", "subject", "text"],
             "additionalProperties": False,
@@ -143,6 +163,7 @@ TOOLS = [
                 "to": {"type": "string", "format": "email"},
                 "subject": {"type": "string", "minLength": 1, "maxLength": SUBJECT_MAX},
                 "text": {"type": "string", "minLength": 1},
+                "html": HTML_BODY,
                 "filename": {"type": "string", "minLength": 1, "maxLength": 255},
                 "file": {"type": "string", "description": "The file's bytes, base64."},
             },
@@ -164,6 +185,7 @@ TOOLS = [
                 "mail_urn": MAIL_URN,
                 "to": {"type": "string", "format": "email"},
                 "comment": {"type": "string"},
+                "html": HTML_BODY,
             },
             "required": ["mail_urn", "to", "comment"],
             "additionalProperties": False,
@@ -179,7 +201,11 @@ TOOLS = [
         ),
         input_schema={
             "type": "object",
-            "properties": {"mail_urn": MAIL_URN, "text": {"type": "string", "minLength": 1}},
+            "properties": {
+                "mail_urn": MAIL_URN,
+                "text": {"type": "string", "minLength": 1},
+                "html": HTML_BODY,
+            },
             "required": ["mail_urn", "text"],
             "additionalProperties": False,
         },
@@ -275,7 +301,13 @@ class M365Tools:
         graph = self.graph or m365.GraphClient(self.connection)
         try:
             draft = m365.create_draft(
-                mailbox, to, subject, text, attachment=attachment, client=graph
+                mailbox,
+                to,
+                subject,
+                text,
+                html=_edited_html(arguments),
+                attachment=attachment,
+                client=graph,
             )
         except m365.GraphError as exc:
             return _error(f"Graph error {exc.status or exc.code}.")
@@ -355,13 +387,15 @@ class M365Tools:
                 text = arguments.get("text")
                 if not isinstance(text, str) or not text.strip():
                     return _error("Empty reply.")
-                m365.reply(mail.mailbox, mail.graph_id, text, client=graph)
+                body = mail_html.body(arguments, "text")
+                m365.reply(mail.mailbox, mail.graph_id, body, client=graph)
                 return _ok({"mail_urn": str(mail.urn), "replied": True})
             if name == "draft_reply":
                 text = arguments.get("text")
                 if not isinstance(text, str) or not text.strip():
                     return _error("Empty reply.")
-                draft = m365.create_reply_draft(mail.mailbox, mail.graph_id, text, client=graph)
+                body = mail_html.body(arguments, "text")
+                draft = m365.create_reply_draft(mail.mailbox, mail.graph_id, body, client=graph)
                 return _ok({"mail_urn": str(mail.urn), "draft": True, **draft})
             if name == "forward_mail":
                 to, comment = arguments.get("to"), arguments.get("comment")
@@ -371,7 +405,8 @@ class M365Tools:
                     return _error("Invalid recipient.")
                 if not isinstance(comment, str):
                     return _error("Invalid comment.")
-                draft = m365.create_forward(mail.mailbox, mail.graph_id, to, comment, client=graph)
+                body = mail_html.body(arguments, "comment")
+                draft = m365.create_forward(mail.mailbox, mail.graph_id, to, body, client=graph)
                 return _ok({"mail_urn": str(mail.urn), "to": to, "draft": True, **draft})
             if name == "trash_mail":
                 new_id = m365.move_to_trash(mail.mailbox, mail.graph_id, client=graph)
@@ -383,6 +418,11 @@ class M365Tools:
         except m365.GraphError as exc:
             return _error(f"Graph error {exc.status or exc.code}.")
         return _error("Unknown tool.")
+
+
+def _edited_html(arguments: dict) -> str:
+    edited = arguments.get("html")
+    return mail_html.sanitize(edited) if isinstance(edited, str) and edited.strip() else ""
 
 
 def _attachment(arguments: dict) -> m365.Attachment | ToolResult:

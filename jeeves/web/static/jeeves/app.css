@@ -227,3 +227,11 @@ label.pick{display:flex;gap:8px;align-items:flex-start;margin:0;padding:7px 0;bo
 label.pick:first-of-type{border-top:0}
 label.pick .s{display:block;margin-top:2px}
 @media (max-width:600px){.timeline::before{left:62px}.tl-item{grid-template-columns:54px minmax(0,1fr)}.tl-item::before{left:58px}}
+/* HTML editor for mail bodies (ADR 0073) */
+.mail-editor{border:1px solid var(--line);border-radius:10px;background:var(--ink);margin:6px 0}
+.mail-toolbar{display:flex;flex-wrap:wrap;gap:4px;padding:6px;border-bottom:1px solid var(--line)}
+.mail-toolbar .btn{padding:3px 9px;font-size:12px}
+.mail-body{min-height:180px;padding:12px 14px;line-height:1.5;outline:none;overflow-wrap:anywhere}
+.mail-body.readonly{min-height:0;border:1px solid var(--line);border-radius:10px;background:var(--ink);margin:6px 0}
+.mail-body p{margin:0 0 .8em}.mail-body blockquote{margin:0 0 .8em;padding-left:12px;border-left:3px solid var(--line);color:var(--muted)}
+.mail-body ul,.mail-body ol{margin:0 0 .8em;padding-left:22px}

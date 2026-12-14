@@ -79,7 +79,37 @@
   <div class="item">
     <div class="t">{{ action.name }} <span class="muted small">{{ action.connection }}/{{ action.tool }}</span></div>
     {% if action.target_args %}<div class="s">{% translate "Ziel" %}: {% for t in action.target_args %}<span class="tag ctx">{{ t }}</span>{% endfor %}</div>{% endif %}
-    <pre>{{ action.arguments_json }}</pre>
+    {% if action.mail_body and proposal.status == "pending" %}
+    <form method="post" action="{% url 'web:proposal_mail_body' proposal.pk %}" class="mail-editor-form">{% csrf_token %}
+      <input type="hidden" name="action_index" value="{{ forloop.counter0 }}">
+      <input type="hidden" name="fingerprint" value="{{ proposal.fingerprint }}">
+      <input type="hidden" name="html" value="">
+      <span class="label">{% translate "Mailtext" %}</span>
+      <div class="mail-editor">
+        <div class="mail-toolbar" role="toolbar" aria-label="{% translate 'Formatierung' %}">
+          <button type="button" class="btn" data-cmd="bold" title="{% translate 'Fett' %}"><b>F</b></button>
+          <button type="button" class="btn" data-cmd="italic" title="{% translate 'Kursiv' %}"><i>K</i></button>
+          <button type="button" class="btn" data-cmd="underline" title="{% translate 'Unterstrichen' %}"><u>U</u></button>
+          <button type="button" class="btn" data-cmd="insertUnorderedList" title="{% translate 'Aufzählung' %}">• {% translate "Liste" %}</button>
+          <button type="button" class="btn" data-cmd="insertOrderedList" title="{% translate 'Nummerierung' %}">1. {% translate "Liste" %}</button>
+          <button type="button" class="btn" data-cmd="formatBlock" data-value="blockquote" title="{% translate 'Zitat' %}">„“</button>
+          <button type="button" class="btn" data-cmd="createLink" title="{% translate 'Link' %}" data-prompt="{% translate 'Adresse des Links (https://… oder mailto:…)' %}">{% translate "Link" %}</button>
+          <button type="button" class="btn" data-cmd="removeFormat" title="{% translate 'Formatierung entfernen' %}">{% translate "Ohne Format" %}</button>
+        </div>
+        <div class="mail-body" contenteditable="true" role="textbox" aria-multiline="true" data-mail-editor>{{ action.mail_body|mail_html }}</div>
+      </div>
+      <p class="muted small">{% translate "Genau dieser Text geht raus, darunter hängt Jeeves die Signatur des Postfachs an. Erlaubt sind einfache Formatierungen; alles andere entfernt Jeeves beim Speichern." %}</p>
+      <p class="btns">
+        <input type="text" name="note" placeholder="{% translate 'Notiz (optional)' %}" style="max-width:280px">
+        {% if not kigis_send %}<button class="btn ok" name="approve" value="1">{% translate "Speichern und freigeben" %}</button>{% endif %}
+        <button class="btn" name="save" value="1">{% translate "Nur Mailtext speichern" %}</button>
+      </p>
+    </form>
+    {% elif action.mail_body %}
+    <span class="label">{% translate "Mailtext" %}</span>
+    <div class="mail-body readonly">{{ action.mail_body|mail_html }}</div>
+    {% endif %}
+    {% if action.mail_body %}<details><summary class="muted small">{% translate "Technische Daten der Aktion" %}</summary><pre>{{ action.arguments_json }}</pre></details>{% else %}<pre>{{ action.arguments_json }}</pre>{% endif %}
     {% if action.execution %}<span class="tag status-{{ action.execution.status }}">{{ action.execution.get_status_display }}</span> <span class="muted small">{{ action.execution.error_type }}</span>{% endif %}
     {% if proposal.status == "pending" %}
     <details><summary class="muted small">{% translate "Korrigieren" %}</summary>
@@ -121,12 +151,26 @@
 </section>
 {% endif %}
 
+{% if can_repropose and not retried_by %}
+<section class="card needs">
+  <h2>{% translate "Erneut versuchen" %}</h2>
+  <p>{% translate "Die Aktion wurde abgewiesen, bevor sie Jeeves verlassen hat; es wurde nichts gesendet oder angelegt." %}{% for action in actions %}{% if action.execution.error_type == "daily_write_limit" %} {% translate "Grund: das Tageslimit für schreibende Aktionen dieser Verbindung war erreicht (im Admin unter Verbindungen → „Schreibaktionen pro Tag“ anheben, oder ab Mitternacht erneut)." %}{% endif %}{% endfor %}</p>
+  <form method="post" action="{% url 'web:proposal_repropose' proposal.pk %}" class="btns">{% csrf_token %}
+    <button class="btn ok">{% translate "Erneut zur Freigabe vorschlagen" %}</button>
+    <span class="muted small">{% translate "Legt einen neuen Vorschlag mit denselben Aktionen an; du gibst ihn danach wie gewohnt frei." %}</span>
+  </form>
+</section>
+{% elif retried_by %}
+<section class="card"><p class="small">{% translate "Erneut vorgeschlagen:" %} <a href="{% url 'web:proposal' retried_by.pk %}">{{ retried_by.title }}</a> <span class="tag status-{{ retried_by.status }}">{{ retried_by.get_status_display }}</span></p></section>
+{% endif %}
+{% if proposal.retry_of_id %}<p class="small muted">{% translate "Erneuter Vorschlag zu" %} <a href="{% url 'web:proposal' proposal.retry_of_id %}">{% translate "dem abgewiesenen Vorschlag" %}</a>.</p>{% endif %}
+
 {% if proposal.status in open_states %}
 <section class="card">
   <form method="post" class="btns">{% csrf_token %}
     <input type="hidden" name="fingerprint" value="{{ proposal.fingerprint }}">
     <input type="text" name="note" placeholder="{% translate 'Notiz (optional)' %}" style="max-width:360px">
-    {% if proposal.status == "pending" and not kigis_send %}<button class="btn ok" formaction="{% url 'web:proposal_approve' proposal.pk %}">{% translate "Freigeben" %}</button>{% endif %}
+    {% if proposal.status == "pending" and not kigis_send and not has_mail_editor %}<button class="btn ok" formaction="{% url 'web:proposal_approve' proposal.pk %}">{% translate "Freigeben" %}</button>{% endif %}
     {% if sentry_notice and not sentry_notice.resolved_at and proposal.status == "unclear" %}<button class="btn" formaction="{% url 'web:proposal_reanalyse' proposal.pk %}">{% translate "Neu analysieren" %}</button>{% endif %}
     {% if proposal.status == "unclear" %}
     <button class="btn ok" formaction="{% url 'web:proposal_reject' proposal.pk %}" title="{% translate 'Schließt den Vorschlag: du hast dich selbst darum gekümmert' %}">{% translate "Erledigt" %}</button>

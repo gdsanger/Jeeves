@@ -114,6 +114,14 @@ PROBLEM_MESSAGES = {
     "not_pending": gettext_lazy("Der Vorschlag ist nicht mehr offen."),
     "not_open": gettext_lazy("Der Vorschlag ist nicht mehr offen."),
     "not_unclear": gettext_lazy("Nur ein unklarer Vorschlag lässt sich verwerfen."),
+    "not_mail": gettext_lazy("Diese Aktion hat keinen Mailtext."),
+    "mail_empty": gettext_lazy("Der Mailtext ist leer."),
+    "mail_too_long": gettext_lazy("Der Mailtext ist zu lang."),
+    "not_reproposable": gettext_lazy(
+        "Dieser Vorschlag lässt sich nicht erneut vorschlagen: eine Aktion könnte schon "
+        "geschrieben haben."
+    ),
+    "already_reproposed": gettext_lazy("Dieser Vorschlag wurde schon erneut vorgeschlagen."),
 }
 
 
@@ -247,6 +255,7 @@ def proposal_detail(request, pk: int):
             **action,
             "arguments_json": json.dumps(action.get("arguments", {}), ensure_ascii=False, indent=2),
             "execution": executions.get(index),
+            "mail_body": approvals.mail_body_html(action),
         }
         for index, action in enumerate(proposal.actions)
     ]
@@ -269,6 +278,10 @@ def proposal_detail(request, pk: int):
             "run": run,
             "run_result": json.dumps(run.result, ensure_ascii=False, indent=2) if run else "",
             "step_proposals": step_proposals,
+            "has_mail_editor": proposal.status == Proposal.Status.PENDING
+            and any(a["mail_body"] for a in actions),
+            "can_repropose": approvals.can_repropose(proposal),
+            "retried_by": Proposal.objects.filter(retry_of=proposal).first(),
             "sentry_issue": sentry.short_id_of(proposal),
             "sentry_notice": sentry.notice_of(proposal),
             "kigis_send": kigis_drafts.send_view(proposal),
@@ -452,6 +465,56 @@ def proposal_correct(request, pk: int):
     else:
         messages.success(request, _("Korrektur gespeichert. Bitte jetzt freigeben."))
     return redirect("web:proposal", pk=pk)
+
+
+@login_required
+@require_POST
+def proposal_mail_body(request, pk: int):
+    """The HTML editor of a mail action (ADR 0073): save the body, or save and approve."""
+    proposal = get_object_or_404(_own_proposals(request), pk=pk)
+    try:
+        index = int(request.POST.get("action_index", ""))
+    except ValueError:
+        index = -1
+    try:
+        proposal = approvals.correct_mail_body(
+            proposal,
+            by_user=request.user,
+            action_index=index,
+            html=request.POST.get("html", ""),
+            expected_fingerprint=request.POST.get("fingerprint", ""),
+        )
+        if "approve" in request.POST:
+            proposal = approvals.approve(
+                proposal,
+                by_user=request.user,
+                expected_fingerprint=proposal.fingerprint,
+                note=request.POST.get("note", "")[:2000],
+            )
+    except approvals.ProposalError as exc:
+        _report(request, exc)
+        return redirect("web:proposal", pk=pk)
+    if "approve" not in request.POST:
+        messages.success(request, _("Mailtext gespeichert. Bitte jetzt freigeben."))
+    elif proposal.status == Proposal.Status.EXECUTED:
+        messages.success(request, _("Freigegeben und ausgeführt."))
+    else:
+        messages.error(request, _("Freigegeben, aber eine Aktion ist fehlgeschlagen."))
+    return redirect("web:proposal", pk=pk)
+
+
+@login_required
+@require_POST
+def proposal_repropose(request, pk: int):
+    """A refused proposal (e.g. daily write limit) comes back as a new one to approve."""
+    proposal = get_object_or_404(_own_proposals(request), pk=pk)
+    try:
+        fresh = approvals.repropose(proposal, by_user=request.user)
+    except approvals.ProposalError as exc:
+        _report(request, exc)
+        return redirect("web:proposal", pk=pk)
+    messages.success(request, _("Erneut vorgeschlagen. Bitte prüfen und freigeben."))
+    return redirect("web:proposal", pk=fresh.pk)
 
 
 @login_required

@@ -4,6 +4,9 @@
 fenced code, inline code, bold) as HTML. Everything is escaped first, so model output can never
 inject markup; links stay plain text (a model-written URL is shown, not made clickable).
 No third-party Markdown package: the subset is small and escaping first keeps it safe.
+
+``mail_html`` shows the HTML body of a mail action (ADR 0073), sanitized by
+``jeeves.connections.mail_html`` right here, whatever was stored.
 """
 
 from __future__ import annotations
@@ -15,7 +18,15 @@ from django import template
 from django.utils.html import escape
 from django.utils.safestring import mark_safe
 
+from jeeves.connections import mail_html
+
 register = template.Library()
+
+
+@register.filter(name="mail_html")
+def mail_html_filter(value) -> str:
+    return mark_safe(mail_html.sanitize(value))  # sanitized by the allow-list above
+
 
 _HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
 _BULLET = re.compile(r"^\s*[-*]\s+(.*)$")
