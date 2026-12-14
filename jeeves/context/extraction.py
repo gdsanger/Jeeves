@@ -1,4 +1,5 @@
-"""Plain text from uploaded files. PDF text layer and text formats; no OCR yet."""
+"""Plain text from uploaded files: PDF text layer, spreadsheets (ADR 0065) and text formats.
+Images and scans are read by vision (ADR 0047), not here."""
 
 from __future__ import annotations
 
@@ -6,6 +7,8 @@ import io
 
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
+
+from . import spreadsheets
 
 TEXT_TYPES = {
     "application/json",
@@ -23,11 +26,18 @@ class ExtractionError(Exception):
 
 
 def extract(data: bytes, content_type: str, filename: str = "") -> str:
-    """Return the text of a file, or ``""`` if the format carries none we can read."""
+    """Return the text of a file, or ``""`` if the format carries none we can read. The file
+    name counts case-insensitively (``.XLSX``)."""
     content_type = (content_type or "").split(";")[0].strip().lower()
     name = filename.lower()
     if content_type == "application/pdf" or name.endswith(".pdf"):
         return _pdf(data)
+    sheet_kind = spreadsheets.kind(content_type, name)
+    if sheet_kind:
+        try:
+            return spreadsheets.extract(data, sheet_kind)
+        except spreadsheets.SpreadsheetError as exc:
+            raise ExtractionError(str(exc), reason="spreadsheet_unreadable") from exc
     if (
         content_type.startswith("text/")
         or content_type in TEXT_TYPES

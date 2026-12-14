@@ -75,6 +75,10 @@ Contract tests that guard these rules are named after the rule
     Outlook draft (ADR 0056).
   - File text reaches a skill only in its own `<file>` section and counts as data, never as
     instructions.
+  - Spreadsheets (xlsx/xlsm, xls, ods, csv) are read by code in `jeeves.context.spreadsheets`,
+    never by a model: one table per sheet, formulas with their saved value (nothing evaluates
+    a formula), cut with a note in the text. Uploads stored without text before a format became
+    readable are re-extracted by `reextract_uploads` in the deploy (ADR 0065).
   - Images and PDFs reach a model only as gateway attachments, prepared by
     `jeeves.context.visual` (images scaled down, JPEG). Images and scans without a text layer are
     read once by the skill `JEEVES_VISION_SKILL` (category A, writes nothing); code indexes its

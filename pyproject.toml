@@ -18,6 +18,11 @@ dependencies = [
     "jsonschema>=4.23",
     "croniter>=2",
     "pypdf>=5",
+    # Spreadsheets in the context index (ADR 0065): xlsx/xlsm, legacy xls; defusedxml makes
+    # openpyxl refuse entity expansion and parses ODS.
+    "openpyxl>=3.1",
+    "xlrd>=2.0",
+    "defusedxml>=0.7",
     # Photos and screenshots for vision: orientation, downscaling, JPEG (ADR 0047).
     "pillow>=11",
     "whitenoise>=6.8",

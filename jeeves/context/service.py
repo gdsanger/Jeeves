@@ -34,7 +34,7 @@ from jeeves.ai import gateway
 from jeeves.core.urn import URN
 from jeeves.storage.models import Upload
 
-from . import visual
+from . import spreadsheets, visual
 from .chunking import chunk_text
 from .extraction import ExtractionError, extract
 from .models import Chunk, Source
@@ -179,9 +179,10 @@ def _read_upload_text(upload: Upload) -> str:
     return extract(data, upload.content_type, upload.original_name)
 
 
-def index_upload(upload: Upload) -> Source:
+def index_upload(upload: Upload, *, embed: bool = True) -> Source:
     """Extract and index an upload. A file without readable text becomes ``empty``; whether it
-    is then read by vision is the orchestrator's decision (``needs_reading``)."""
+    is then read by vision is the orchestrator's decision (``needs_reading``). ``embed=False``
+    leaves the embeddings to the reindex job (bulk re-extraction)."""
     existing = Source.objects.filter(urn=str(upload.urn)).first()
     if existing is not None and existing.status == Source.Status.REMOVED:
         return existing
@@ -205,11 +206,24 @@ def index_upload(upload: Upload) -> Source:
         text=text,
         contexts=existing.contexts if archive else (),
         metadata=metadata,
+        embed=embed,
     )
     if error:
         source.status, source.error_type = Source.Status.FAILED, error
         source.save(update_fields=["status", "error_type", "updated_at"])
     return source
+
+
+def reextract_candidates():
+    """Uploads that are indexed without text although their format is now readable
+    (spreadsheets, ADR 0065). Removed sources and vision readings are left alone."""
+    unread = Source.objects.filter(
+        kind="upload", status__in=(Source.Status.EMPTY, Source.Status.FAILED)
+    ).values_list("urn", flat=True)
+    ids = [int(u.rsplit(":", 1)[1]) for u in unread if u.rsplit(":", 1)[1].isdigit()]
+    for upload in Upload.objects.filter(pk__in=ids).order_by("pk"):
+        if spreadsheets.kind(upload.content_type, upload.original_name):
+            yield upload
 
 
 def needs_reading(upload: Upload) -> bool:
