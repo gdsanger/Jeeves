@@ -30,6 +30,8 @@
   {% endif %}
 </section>
 
+{% if source.status != 'removed' %}{% include "web/_matter_panel.html" with panel=matter_panel next=request.get_full_path only %}{% endif %}
+
 {% if offered %}
 <section class="card" id="empfehlung">
   <h2>{% translate "Was tun?" %}</h2>

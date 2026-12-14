@@ -1,0 +1,29 @@
+category: C
+model: {provider: anthropic, model: claude-sonnet-5-5, effort: medium}
+max_tokens: 2500
+cost_limit_eur: 0.25
+label: Antwort mit Kontext entwerfen
+suggest_for: [matter]
+input_schema:
+  type: object
+  properties:
+    matter_urn: {type: string, pattern: "^jeeves:matter:[0-9]+$"}
+    mail_urn: {type: string, pattern: "^jeeves:mail:[0-9]+$"}
+    title: {type: string, maxLength: 300}
+    hint: {type: string, maxLength: 1000}
+  required: [matter_urn, mail_urn]
+  additionalProperties: false
+result_schema:
+  type: object
+  properties:
+    text: {type: string, minLength: 1}
+    purpose: {type: string}
+  required: [text, purpose]
+  additionalProperties: false
+actions:
+  - name: save_reply_draft
+    connection: {from: mailbox, path: mail_urn}
+    tool: draft_reply
+    arguments:
+      mail_urn: {from: input, path: mail_urn}
+      text: {from: result, path: text}

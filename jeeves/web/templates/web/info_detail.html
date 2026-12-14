@@ -32,6 +32,8 @@
   </form>
 </section>
 
+{% include "web/_matter_panel.html" with panel=matter_panel next=request.get_full_path only %}
+
 {% if item.options %}
 <section class="card">
   <h2>{% translate "Anders einordnen" %}</h2>

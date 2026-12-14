@@ -275,6 +275,11 @@ JEEVES_CODE_RESEARCH_MAX_TURNS = env.int("JEEVES_CODE_RESEARCH_MAX_TURNS", defau
 # Clone timeout + session timeout must stay below LLM_TASK_TIMEOUT_MAX (contract test).
 JEEVES_CODE_RESEARCH_CLONE_TIMEOUT = 120
 JEEVES_CODE_RESEARCH_TIMEOUT = 20 * 60
+# Matters ("Vorgänge", ADR 0065): how much of the items' text a skill on a matter gets (per item
+# and in total), and how many earlier mails from the same sender are suggested at most.
+JEEVES_MATTER_ITEM_MAX_CHARS = env.int("JEEVES_MATTER_ITEM_MAX_CHARS", default=6_000)
+JEEVES_MATTER_PROMPT_MAX_CHARS = env.int("JEEVES_MATTER_PROMPT_MAX_CHARS", default=40_000)
+JEEVES_MATTER_SENDER_SUGGESTIONS = env.int("JEEVES_MATTER_SENDER_SUGGESTIONS", default=20)
 
 # Orchestration (ADR 0026): a running task or agent run whose last sign of life is older than
 # Q_CLUSTER["retry"] plus this margin counts as interrupted and is recovered.

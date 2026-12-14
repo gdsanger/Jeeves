@@ -6,7 +6,7 @@ pump chamber), so the dashboard lists them:
 
 - **Built from the triage, read only.** An item is the latest successful triage run of a mail
   from the last ``JEEVES_INFO_DAYS`` days whose kind is ``info`` or ``support`` (a request:
-  the butler no longer hands it to KiGis as a task, ADR 0066; its suggested step is the
+  the butler no longer hands it to KiGis as a task, ADR 0069; its suggested step is the
   hint). Nothing is copied: summary, suggested step and the possible need for action
   (``action_hint``) come from the run's result.
   A mail a person already handled another way ("Falsch eingeordnet?", ADR 0060) drops out.
@@ -43,7 +43,7 @@ from .models import InfoAcknowledgement, Task
 from .service import OfferError
 
 INFO_KIND = "info"
-# Requests are listed too: Christian decides here whether one becomes a todo (ADR 0066).
+# Requests are listed too: Christian decides here whether one becomes a todo (ADR 0069).
 REQUEST_KIND = "support"
 LISTED_KINDS = (INFO_KIND, REQUEST_KIND)
 HINT_MAX = 300

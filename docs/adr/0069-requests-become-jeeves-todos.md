@@ -1,9 +1,9 @@
-# ADR 0066: Requests become Jeeves todos, not KiGis tasks; the triage keeps newsletters to advertising
+# ADR 0069: Requests become Jeeves todos, not KiGis tasks; the triage keeps newsletters to advertising
 
 - Status: Accepted
 - Date: 2026-12-14
 - Refines: ADR 0034, ADR 0042, ADR 0062
-- Number: 0065 is taken by the open matters PR (#59).
+- Number: 0066 to 0068 are taken by open PRs.
 
 ## Context
 
@@ -33,7 +33,8 @@ Reading the runs gave three causes:
 - **The mail butler proposes no routing step for `support`.** It still drafts a reply if a
   person waits. The request is listed under "Info" (`jeeves.orchestration.info`) with a tag
   "Anfrage"; its suggested step is the hint, so "Aufgabe anlegen?" is one click away. Christian
-  decides there whether it becomes a todo, another skill ("Anders einordnen", which still offers
+  decides there whether it becomes a todo, belongs to a matter ("Zu Vorgang …": the detail
+  page shows the same matter panel as the source page, ADR 0065), another skill ("Anders einordnen", which still offers
   `mail-to-kigis-task`) or nothing. Info stays outside "Braucht dich".
 - **`forward-mail` writes a short neutral note when Christian gives no hint** instead of ending
   unclear; he sees the Outlook draft before anything leaves.
@@ -48,5 +49,7 @@ Reading the runs gave three causes:
   person (ADR 0042, ADR 0062); the Info list already offers that click.
 - Not "Braucht dich" for requests, because the reply draft already waits there when a person
   waits for an answer; a second entry would count the same mail twice.
-- Not assigning requests to a matter now, because matters are still open (PR #59); once merged,
-  the Info list can offer "zu Vorgang" as a further follow-up.
+- Not assigning a request to a matter by code, because which topic a request belongs to is the
+  person's call; the thread rule of ADR 0065 still attaches later mails of the same thread.
+- Not ticking off the Info entry when the mail is attached to a matter, because attaching says
+  where it belongs, not that it is done; the person still ticks it off or makes a todo.

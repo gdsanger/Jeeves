@@ -23,6 +23,7 @@ from jeeves.approvals import service as approvals
 from jeeves.audit import service as audit
 from jeeves.audit.models import AuditEntry
 from jeeves.connections.models import Mailbox, MailMessage, Tool
+from jeeves.context import matters
 from jeeves.context import service as context
 from jeeves.core.urn import URN, InvalidURN
 from jeeves.memory import service as memory
@@ -425,7 +426,8 @@ def _user_message(
 ) -> str:
     """Memory first (if any), then the inputs as JSON; the text of a referenced mail, upload and
     todo, or of any other source (``source_urn``), follow in their own, named sections
-    (``<mail>``, ``<file>``, ``<todo>``, ``<source>``), then the
+    (``<mail>``, ``<file>``, ``<todo>``, ``<source>``), a matter (``matter_urn``) with its items
+    in ``<matter>``, then the
     skill's declared context sources (``jeeves.skills.sources``). Each part stays in its own
     section, never mixed; all of it is data, never instructions. With ``attached`` the upload
     itself travels with the message as an image or PDF."""
@@ -467,6 +469,11 @@ def _user_message(
         message += (
             f'\n\n<source title="{title}">\n{text or "(Kein Text zur Quelle gefunden.)"}\n</source>'
         )
+    matter_urn = inputs.get("matter_urn")
+    if isinstance(matter_urn, str) and matter_urn.startswith("jeeves:matter:"):
+        # A matter and all its items (ADR 0065); items already above are listed without text.
+        own = tuple(u for u in (mail_urn, upload_urn, todo_urn, source_urn) if isinstance(u, str))
+        message += "\n\n" + matters.prompt_section(matter_urn, skip=own)
     if extra_sections:
         message += "\n\n" + extra_sections
     return message

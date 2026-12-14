@@ -110,7 +110,7 @@ class InfoListTests(InfoTestCase):
         self.assertEqual(info.open_items(self.user), [])
 
     def test_a_request_is_listed_with_its_suggested_step_as_hint(self):
-        # ADR 0066: the butler hands requests to no KiGis task; they wait here for a todo.
+        # ADR 0069: the butler hands requests to no KiGis task; they wait here for a todo.
         request = self.make_mail("Verrechnungen", "fibu@example.org", minutes_ago=1)
         self.make_triage(
             request,
@@ -136,6 +136,14 @@ class InfoListTests(InfoTestCase):
         page = self.client.get(reverse("web:info"))
         self.assertContains(page, "Anfrage")
         self.assertContains(page, reverse("web:info_action", args=[request.pk, "aufgabe"]))
+        self.assertContains(page, "Zu Vorgang")
+
+    def test_the_detail_page_offers_a_matter(self):
+        self.client.force_login(self.user)
+        page = self.client.get(reverse("web:info_detail", args=[self.mail.pk]))
+        self.assertContains(page, 'id="vorgang"')
+        self.assertContains(page, reverse("web:matter_attach_source"))
+        self.assertContains(page, str(self.mail.urn))
 
     def test_runs_without_a_hint_still_count_and_come_after_hints(self):
         plain = self.make_mail("Versandbestätigung", "shop@example.org", minutes_ago=1)

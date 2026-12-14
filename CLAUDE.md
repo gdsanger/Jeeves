@@ -104,7 +104,7 @@ Contract tests that guard these rules are named after the rule
     person's acknowledgement; follow-ups (todo through `todos.capture`, another skill through
     `reclassify`) start only by a click. The triage's `action_hint` is shown as a hint and never
     becomes a todo by itself (ADR 0062). Requests (`support`) are listed there too, with their
-    suggested step as the hint; the mail butler hands no request to KiGis as a task (ADR 0066).
+    suggested step as the hint; the mail butler hands no request to KiGis as a task (ADR 0069).
   - Outline is read-only: `OutlineClient` sends only allow-listed reading endpoints (its API is
     POST-only, so the verb proves nothing). Sync is incremental with a daily full pass (ADR 0029).
   - Memory is written only through `jeeves.memory`; durable facts only after confirmation.
@@ -150,6 +150,11 @@ Contract tests that guard these rules are named after the rule
     Hand-overs to business applications are suggestions (`suggest_for: [todo]`) and go through
     approval like every write (ADR 0042). A follow-up date is set only by the person; a todo
     whose follow-up day has passed stays under "Heute & morgen" until the person acts (ADR 0055).
+  - Matters ("Vorgänge") are a relation in the context: items by URN, never copied, read through
+    `jeeves.context.matters`, written only through `jeeves.orchestration.matters`. A mail of the
+    same thread is attached by code, a mail from the same sender only suggested; a dismissed or
+    removed item never comes back by a rule. Skills on a matter come from `suggest_for: [matter]`,
+    inputs built by code, the matter in its own `<matter>` section (ADR 0065).
   - Support cases live only in `jeeves.orchestration.support`: a click on a source starts the
     skill `support-case`, which writes nothing; code applies its result and never over the
     person's edit. Issue and answer leave Jeeves only as category C proposals built from the
