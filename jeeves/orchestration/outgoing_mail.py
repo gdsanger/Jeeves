@@ -1,4 +1,5 @@
-"""Mails Christian asks for in a chat, sent through Jeeves from the right mailbox (ADR 0074).
+"""Mails Christian asks for in a chat, or writes in the app, sent through Jeeves from the right
+mailbox (ADR 0074, ADR 0075).
 
 Claude (chat) can connect to only one Microsoft 365 app registration, but Christian writes from
 several mailboxes in several tenants (private, Perculasoft, GDS). The Jeeves MCP server
@@ -22,6 +23,9 @@ approves that proposal in the app; then Jeeves sends it, once.
   applies as for every write: classified tools only, the connection's daily write limit, never
   retried.
 - The same open proposal is not created twice: a second identical call returns the first one.
+- **From the app** (``origin="app"``, "Neue Mail" on the dashboard): the same proposal, the
+  mailbox picked by the person from ``senders()`` and passed as a named sender, the recipient
+  typed by the person (ADR 0075).
 """
 
 from __future__ import annotations
@@ -48,6 +52,7 @@ TOOLS = {"new": "send_mail", "reply": "reply_to_mail", "forward": "send_forward"
 BODY_ARG = {"new": "text", "reply": "text", "forward": "comment"}
 TEXT_MAX = 20_000
 LABEL_MAX = 50
+ORIGINS = {"chat": "Aus dem Chat", "app": "In der App geschrieben"}
 
 
 class OutgoingError(Exception):
@@ -197,10 +202,13 @@ def propose(
     context: str = "",
     mail_urn: str = "",
     matter_id: int | None = None,
+    origin: str = "chat",
 ) -> Proposal:
     """One category C proposal that sends the mail once Christian approves it in the app."""
     if kind not in KINDS:
         raise OutgoingError("Unknown kind.", reason="kind")
+    if origin not in ORIGINS:
+        raise OutgoingError("Unknown origin.", reason="origin")
     text = (text or "").strip()
     if not text:
         raise OutgoingError("Empty text.", reason="empty")
@@ -285,7 +293,7 @@ def propose(
             title=title,
             actions=[action],
             on_behalf_of=by_user,
-            summary=f"Aus dem Chat, von {mailbox.address}: „{shown_subject}“.",
+            summary=f"{ORIGINS[origin]}, von {mailbox.address}: „{shown_subject}“.",
             contexts=resolved.labels,
         )
         audit.record(
@@ -295,7 +303,12 @@ def propose(
             object_urn=proposal.urn,
             skill=SKILL,
             contexts=resolved.labels,
-            details={"kind": kind, "mailbox": str(mailbox.urn), "chosen_by": resolved.why},
+            details={
+                "kind": kind,
+                "mailbox": str(mailbox.urn),
+                "chosen_by": resolved.why,
+                "origin": origin,
+            },
         )
     return proposal
 

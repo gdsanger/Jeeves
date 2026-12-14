@@ -85,6 +85,7 @@ from .forms import (
     MatterForm,
     MatterReferenceForm,
     MatterSkillForm,
+    NewMailForm,
     ReminderForm,
     SkillChatForm,
     SourceMailForm,
@@ -1197,6 +1198,53 @@ def mail_page(request):
             "mailboxes": Mailbox.objects.select_related("connection"),
             "rows": mail_intake.overview(),
         },
+    )
+
+
+NEW_MAIL_PROBLEMS = {
+    "unknown_sender": gettext_lazy("Dieses Postfach gibt es nicht (mehr). Bitte neu wählen."),
+    "no_sender": gettext_lazy("Bitte ein Postfach wählen."),
+    "recipient": gettext_lazy("Bitte genau eine gültige E-Mail-Adresse angeben."),
+    "subject": gettext_lazy("Eine neue Mail braucht einen Betreff."),
+    "empty": gettext_lazy("Der Text ist leer."),
+    "too_long": gettext_lazy("Der Text ist zu lang."),
+    "unknown_tool": gettext_lazy(
+        "Für dieses Postfach ist das Senden noch nicht eingerichtet: unter Verbindungen die "
+        "Werkzeuge abrufen und „send_mail“ als schreibend einstufen."
+    ),
+}
+
+
+@login_required
+def mail_new(request):
+    """Write a new mail in the app ("Neue Mail", ADR 0075). It becomes the same category C
+    proposal as a mail from the chat; Jeeves sends it only after approval."""
+    mailboxes = outgoing_mail.senders()
+    form = NewMailForm(request.POST or None, mailboxes=mailboxes)
+    if request.method == "POST" and form.is_valid():
+        data = form.cleaned_data
+        try:
+            proposal = outgoing_mail.propose(
+                by_user=request.user,
+                kind="new",
+                sender=data["sender"],
+                to=data["to"],
+                subject=data["subject"],
+                text=data["text"],
+                origin="app",
+            )
+        except outgoing_mail.OutgoingError as exc:
+            form.add_error(None, NEW_MAIL_PROBLEMS.get(exc.reason, exc.message))
+        else:
+            messages.success(
+                request, _("Noch nicht gesendet: bitte prüfen und freigeben, dann sende ich sie.")
+            )
+            return redirect("web:proposal", pk=proposal.pk)
+    return render(
+        request,
+        "web/mail_new.html",
+        {"nav": "mail", "form": form, "mailboxes": mailboxes},
+        status=400 if form.errors else 200,
     )
 
 

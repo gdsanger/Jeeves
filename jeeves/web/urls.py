@@ -75,6 +75,7 @@ urlpatterns = [
     path("kontext/quelle/<str:urn>/original/", views.source_original, name="source_original"),
     path("kontext/quelle/<str:urn>/<str:action>/", views.source_action, name="source_action"),
     path("post/", views.mail_page, name="mail"),
+    path("post/neu/", views.mail_new, name="mail_new"),
     path("gedaechtnis/", views.memory_page, name="memory"),
     path("verbindungen/", views.connections_page, name="connections"),
     path("studio/entwuerfe/<int:pk>/<str:decision>/", views.draft_decide, name="draft_decide"),
