@@ -1,6 +1,6 @@
 # ADR 0074: Mail from the chat is sent through Jeeves, from the right mailbox, after approval
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-14
 - Refines: ADR 0018, ADR 0033, ADR 0035, ADR 0055, ADR 0056, ADR 0073
 
