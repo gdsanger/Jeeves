@@ -76,6 +76,7 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0070](0070-second-instance-pulls-the-proven-revision.md) | A second instance pulls the revision the primary instance runs | Accepted |
 | [0080](0080-morning-briefing-built-by-code-mailed-to-christian.md) | The morning briefing is built by code and mailed to Christian without approval | Proposed |
 | [0081](0081-jeeves-reports-its-own-health.md) | Jeeves reports its own health | Proposed |
+| [0082](0082-push-notifications-to-the-persons-devices.md) | Push notifications to the person's devices, only for what matters | Proposed |
 | [0079](0079-follow-up-on-sent-mail-without-an-answer.md) | Sent mail without an answer is followed up, by code, with one approved reminder | Proposed |
 | [0078](0078-working-in-the-support-area.md) | Working in the support area: cases without a source, follow-ups, answer as mail | Proposed |
 | [0076](0076-new-mails-suggested-to-matters-by-topic.md) | New mails are suggested to matters by topic; the dashboard shows what is new on matters | Proposed |

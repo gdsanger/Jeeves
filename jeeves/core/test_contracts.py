@@ -111,3 +111,12 @@ class SuggestionRankingOnlyJudgesDeclaredCandidatesContract(SimpleTestCase):
         self.assertEqual(set(entry["properties"]), {"skill", "fit", "reason"})
         self.assertIs(entry["additionalProperties"], False)
         self.assertEqual(entry["properties"]["fit"]["enum"], ["good", "possible", "unlikely"])
+
+
+class PushTimeoutNestingContract(SimpleTestCase):
+    """A push run calls each device once per kind and never retries; all calls stay inside the
+    short cluster timeout (ADR 0082)."""
+
+    def test_devices_times_kinds_times_http_timeout_below_cluster_timeout(self):
+        calls = settings.JEEVES_PUSH_MAX_DEVICES * 3
+        self.assertLess(calls * settings.JEEVES_PUSH_HTTP_TIMEOUT, settings.Q_CLUSTER["timeout"])

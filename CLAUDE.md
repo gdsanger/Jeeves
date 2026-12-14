@@ -228,6 +228,14 @@ Contract tests that guard these rules are named after the rule
     mailbox and recipient from settings only, the recipient must be one of Jeeves' own mailboxes,
     plain text through the tool gate (`send_mail`), at most once a day, never retried, never
     while paused; the intake does not triage it (ADR 0080).
+  - Push notifications to the person's devices come only from `jeeves.orchestration.push`
+    (schedule `jeeves:push`) and reach a push service only through `jeeves.connections.webpush`
+    (https endpoints on `JEEVES_PUSH_HOSTS` only, VAPID key from the environment). Code decides,
+    no model: new under "Braucht dich", health notices, todos and follow-ups due today; each case
+    once (`PushItem`), the first run is a baseline, nothing while paused, switched off or without
+    a device and nothing caught up later; quiet hours hold and gather. The text is fixed phrases,
+    never a title, subject, sender or amount (the person's todo title only if they switch it on);
+    a failed push is never retried (ADR 0082).
 - `api`, `mcp_server` and `web` contain no business logic; they call services.
 - The Jeeves MCP server (`/mcp`) needs an OAuth token of Jeeves' own authorization server; the
   token's user is the principal. It offers no tool to approve, accept skill drafts, change

@@ -766,3 +766,94 @@ class Briefing(models.Model):
     @property
     def urn(self) -> URN:
         return URN("jeeves", "briefing", str(self.pk))
+
+
+class PushSettings(models.Model):
+    """What the person wants pushed to their devices, and when not (ADR 0082).
+
+    Changed only by the person in the app. ``baseline_at`` is set by the first push run:
+    whatever already waited then is recorded without a push, like the first mailbox sync.
+    """
+
+    on_behalf_of = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    needs = models.BooleanField(_("Neu unter „Braucht dich“"), default=True)
+    health = models.BooleanField(_("Störungen von Jeeves selbst"), default=True)
+    due = models.BooleanField(_("Fällige Wiedervorlagen und Nachfassen"), default=True)
+    # The person's own todo text on the lock screen; off by default.
+    show_titles = models.BooleanField(_("Titel von Aufgaben zeigen"), default=False)
+    # Quiet hours in Europe/Berlin; both empty means none. May span midnight (22:00–07:00).
+    quiet_from = models.TimeField(_("Ruhezeit von"), null=True, blank=True)
+    quiet_until = models.TimeField(_("Ruhezeit bis"), null=True, blank=True)
+    baseline_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = _("Push-Einstellungen")
+        verbose_name_plural = _("Push-Einstellungen")
+
+    def __str__(self) -> str:
+        return str(self.on_behalf_of)
+
+
+class PushSubscription(models.Model):
+    """One device (browser) that receives pushes (ADR 0082).
+
+    Endpoint and keys come from the browser; ``label`` is built by code from the user agent.
+    A subscription the push service reports as gone (404/410) is deleted.
+    """
+
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    endpoint = models.CharField(max_length=1000, unique=True)
+    p256dh = models.CharField(max_length=120)
+    auth = models.CharField(max_length=40)
+    label = models.CharField(_("Gerät"), max_length=80, blank=True)
+    created_at = models.DateTimeField(_("Eingerichtet"), auto_now_add=True)
+    last_sent_at = models.DateTimeField(_("Zuletzt gesendet"), null=True, blank=True)
+    failures = models.PositiveIntegerField(default=0)
+    # A short code (HTTP status), never content.
+    last_error = models.CharField(max_length=40, blank=True)
+
+    class Meta:
+        verbose_name = _("Push-Gerät")
+        verbose_name_plural = _("Push-Geräte")
+        ordering = ["created_at", "pk"]
+
+    def __str__(self) -> str:
+        return self.label or str(self.pk)
+
+
+class PushItem(models.Model):
+    """One thing Jeeves has decided about pushing, at most once per key (ADR 0082).
+
+    The key names the case and its moment (a proposal, a notice since it was raised, a todo
+    for one due date), so the same case is never pushed twice and a case that comes back is.
+    """
+
+    class State(models.TextChoices):
+        SENT = "sent", _("Gesendet")
+        BASELINE = "baseline", _("Schon vorhanden")
+        SKIPPED = "skipped", _("Nicht gesendet")
+
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    kind = models.CharField(max_length=10)
+    key = models.CharField(max_length=120)
+    state = models.CharField(max_length=8, choices=State.choices)
+    # Why it was not sent (paused, off, no_device), a short code.
+    reason = models.CharField(max_length=20, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        verbose_name = _("Push-Eintrag")
+        verbose_name_plural = _("Push-Einträge")
+        ordering = ["-created_at", "-pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["on_behalf_of", "key"], name="push_item_once")
+        ]
+
+    def __str__(self) -> str:
+        return self.key

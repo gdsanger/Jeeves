@@ -29,6 +29,8 @@ dependencies = [
     "pillow>=11",
     # Sanitizes HTML mail bodies a person edited before approval (ADR 0073).
     "nh3>=0.2",
+    # Web push to the PWA: payload encryption (RFC 8291) and VAPID signing (ADR 0082).
+    "pywebpush>=2.0,<3",
     "whitenoise>=6.8",
     "django-oauth-toolkit>=3.4,<4",
     # 3.x: data collection is configured per category (config/sentry.py, ADR 0039).

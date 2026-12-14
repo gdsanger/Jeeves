@@ -241,3 +241,6 @@ label.pick .s{display:block;margin-top:2px}
 .mail-body.readonly{min-height:0;border:1px solid var(--line);border-radius:10px;background:var(--ink);margin:6px 0}
 .mail-body p{margin:0 0 .8em}.mail-body blockquote{margin:0 0 .8em;padding-left:12px;border-left:3px solid var(--line);color:var(--muted)}
 .mail-body ul,.mail-body ol{margin:0 0 .8em;padding-left:22px}
+
+/* Web push buttons (ADR 0082) and anything else toggled with the hidden attribute. */
+[hidden] { display: none !important; }

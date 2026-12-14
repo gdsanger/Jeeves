@@ -24,7 +24,7 @@ from jeeves.agents.definition import lint as lint_agent
 from jeeves.agents.models import AgentRun
 from jeeves.approvals import service as approvals
 from jeeves.approvals.models import Proposal
-from jeeves.connections import catalogue, oauth
+from jeeves.connections import catalogue, oauth, webpush
 from jeeves.connections.mcp_client import McpError
 from jeeves.connections.models import Connection, Mailbox, Tool
 from jeeves.connections.tools import sync_connection_tools
@@ -53,6 +53,7 @@ from jeeves.orchestration import briefing as morning
 from jeeves.orchestration import info as info_mails
 from jeeves.orchestration import mail as mail_intake
 from jeeves.orchestration import matters as matter_service
+from jeeves.orchestration import push as push_service
 from jeeves.orchestration import service as orchestration
 from jeeves.orchestration import unclear as unclear_proposals
 from jeeves.orchestration import uploads as upload_hand_on
@@ -60,6 +61,7 @@ from jeeves.orchestration.models import (
     Autonomy,
     Briefing,
     Notice,
+    PushSubscription,
     SkillChat,
     Suggestion,
     SupportCase,
@@ -90,6 +92,7 @@ from .forms import (
     MatterReferenceForm,
     MatterSkillForm,
     NewMailForm,
+    PushSettingsForm,
     ReminderForm,
     SkillChatForm,
     SourceMailForm,
@@ -1923,6 +1926,122 @@ def manifest(request):
     }
     response = JsonResponse(data, json_dumps_params={"ensure_ascii": False})
     response["Content-Type"] = "application/manifest+json"
+    return response
+
+
+# Push notifications (ADR 0082)
+
+PUSH_PROBLEMS = {
+    "not_configured": gettext_lazy("Push ist auf diesem Server noch nicht eingerichtet."),
+    "invalid": gettext_lazy("Dieses Gerät meldet einen unbekannten Push-Dienst."),
+    "too_many": gettext_lazy("Es sind schon zu viele Geräte eingerichtet."),
+    "no_device": gettext_lazy("Noch kein Gerät eingerichtet."),
+}
+
+
+@login_required
+def push_page(request):
+    prefs = push_service.settings_for(request.user)
+    if request.method == "POST":
+        form = PushSettingsForm(request.POST)
+        if form.is_valid():
+            push_service.update_settings(request.user, by_user=request.user, **form.cleaned_data)
+            messages.success(request, _("Einstellungen gespeichert."))
+            return redirect("web:push")
+    else:
+        form = PushSettingsForm(
+            initial={
+                name: getattr(prefs, name)
+                for name in ("needs", "health", "due", "show_titles", "quiet_from", "quiet_until")
+            }
+        )
+    return render(
+        request,
+        "web/push.html",
+        {
+            "nav": "control",
+            "form": form,
+            "prefs": prefs,
+            "configured": webpush.configured(),
+            "public_key": webpush.public_key(),
+            "devices": PushSubscription.objects.filter(on_behalf_of=request.user),
+            "paused": Autonomy.current().paused,
+        },
+    )
+
+
+def _json_body(request) -> dict:
+    try:
+        data = json.loads(request.body or b"{}")
+    except (ValueError, UnicodeDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+@login_required
+@require_POST
+def push_subscribe(request):
+    data = _json_body(request)
+    keys = data.get("keys") if isinstance(data.get("keys"), dict) else {}
+    try:
+        sub = push_service.subscribe(
+            request.user,
+            endpoint=str(data.get("endpoint") or ""),
+            p256dh=str(keys.get("p256dh") or ""),
+            auth=str(keys.get("auth") or ""),
+            user_agent=request.headers.get("User-Agent", ""),
+        )
+    except push_service.PushError as exc:
+        return JsonResponse(
+            {"ok": False, "error": str(PUSH_PROBLEMS.get(exc.reason, exc.reason))}, status=400
+        )
+    return JsonResponse({"ok": True, "device": sub.pk, "label": sub.label})
+
+
+@login_required
+@require_POST
+def push_unsubscribe(request):
+    """Remove a device: by its row (button in the list) or by endpoint (this browser)."""
+    pk = request.POST.get("device")
+    if pk is not None:
+        if not pk.isdigit():
+            raise Http404
+        push_service.unsubscribe(request.user, pk=int(pk))
+        messages.success(request, _("Gerät entfernt."))
+        return redirect("web:push")
+    endpoint = str(_json_body(request).get("endpoint") or "")
+    removed = bool(endpoint) and push_service.unsubscribe(request.user, endpoint=endpoint)
+    return JsonResponse({"ok": True, "removed": removed})
+
+
+@login_required
+@require_POST
+def push_test(request):
+    try:
+        counts = push_service.send_test(request.user)
+    except push_service.PushError as exc:
+        messages.error(request, PUSH_PROBLEMS.get(exc.reason, exc.reason))
+    else:
+        if counts["ok"]:
+            messages.success(
+                request, _("Testnachricht an %(n)d Gerät(e) gesendet.") % {"n": counts["ok"]}
+            )
+        else:
+            messages.error(request, _("Kein Gerät hat die Testnachricht angenommen."))
+    return redirect("web:push")
+
+
+def service_worker(request):
+    """The service worker, served from the root so its scope is the whole app. Public: it
+    holds no data, only shows pushes and opens their link."""
+    response = render(
+        request,
+        "web/sw.js",
+        {"icon": static("jeeves/icon-192.png")},
+        content_type="application/javascript",
+    )
+    response["Cache-Control"] = "no-cache"
+    response["Service-Worker-Allowed"] = "/"
     return response
 
 

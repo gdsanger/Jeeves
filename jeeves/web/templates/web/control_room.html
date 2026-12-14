@@ -14,6 +14,11 @@
   </div>
   {% if autonomy.changed_at %}<p class="muted small">{% blocktranslate with when=autonomy.changed_at|date:"d.m.Y H:i" %}Zuletzt geändert am {{ when }}.{% endblocktranslate %}</p>{% endif %}
 </section>
+<section class="card">
+  <h2>{% translate "Benachrichtigungen" %}</h2>
+  <p class="muted small">{% translate "Push-Nachrichten auf Handy und Desktop: nur Neues unter „Braucht dich“, Störungen und Fälliges, mit Ruhezeit." %}</p>
+  <div class="btns"><a class="btn" href="{% url 'web:push' %}">{% translate "Einstellen" %}</a></div>
+</section>
 <section class="card {% if health.state == 'error' %}needs{% endif %}" id="gesundheit">
   <h2>{% translate "Gesundheit" %}<span class="muted small" style="margin-left:auto;letter-spacing:0;text-transform:none">{% if health.checked_at %}{% blocktranslate with when=health.checked_at|date:"d.m. H:i" %}geprüft {{ when }}{% endblocktranslate %}{% else %}{% translate "noch nicht geprüft" %}{% endif %}</span></h2>
   {% if health.stale %}<p class="status-error">{% translate "Die Prüfungen sind seit über 30 Minuten nicht gelaufen. Vermutlich läuft der Worker nicht; dann bleiben auch Mail-Abruf, Index und Zeitpläne stehen. Auf dem Server: jc ps, jc logs worker." %}</p>{% endif %}

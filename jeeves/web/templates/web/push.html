@@ -1,0 +1,52 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{% translate "Benachrichtigungen" %} · Jeeves{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>{% translate "Benachrichtigungen" %}</h2>
+  <p class="muted small">{% translate "Jeeves meldet sich auf deinen Geräten nur, wenn es wirklich etwas gibt: neu unter „Braucht dich“, eine Störung von Jeeves selbst, eine fällige Wiedervorlage oder Nachfassen. Jeder Fall kommt einmal; mehrere auf einmal kommen als eine Nachricht. Die Nachricht nennt keine Inhalte (keine Betreffe, Absender, Beträge), ein Klick öffnet den Fall in Jeeves." %}</p>
+  {% if paused %}<p class="status-error small">{% translate "Not-Aus aktiv: es werden keine Benachrichtigungen gesendet." %}</p>{% endif %}
+  {% if not configured %}
+    <p class="status-error small">{% translate "Push ist auf diesem Server noch nicht eingerichtet: JEEVES_VAPID_PUBLIC_KEY, JEEVES_VAPID_PRIVATE_KEY und JEEVES_VAPID_SUBJECT fehlen in jeeves.env (Schlüssel erzeugen mit „manage.py vapid_keys“)." %}</p>
+  {% else %}
+  <div data-push data-key="{{ public_key }}" data-subscribe-url="{% url 'web:push_subscribe' %}" data-unsubscribe-url="{% url 'web:push_unsubscribe' %}"
+       data-text-on="{% translate 'Dieses Gerät erhält Benachrichtigungen.' %}"
+       data-text-off="{% translate 'Dieses Gerät erhält noch keine Benachrichtigungen.' %}"
+       data-text-denied="{% translate 'Der Browser hat Benachrichtigungen für Jeeves blockiert. Erlaube sie in den Website-Einstellungen und lade die Seite neu.' %}"
+       data-text-unsupported="{% translate 'Dieser Browser kann keine Push-Nachrichten empfangen. Auf dem iPhone oder iPad: Jeeves über Teilen → „Zum Home-Bildschirm“ hinzufügen und von dort öffnen.' %}">
+    <p><span data-push-state>…</span></p>
+    <div class="btns">
+      <button class="btn primary" data-push-on hidden>{% translate "Auf diesem Gerät einschalten" %}</button>
+      <button class="btn no" data-push-off hidden>{% translate "Auf diesem Gerät ausschalten" %}</button>
+    </div>
+    <p class="status-error small" data-push-error></p>
+  </div>
+  <p class="muted small">{% translate "iPhone und iPad: nur aus der App auf dem Home-Bildschirm (ab iOS 16.4). Mac: in Safari oder Chrome; die Mitteilungen des Browsers müssen in den Systemeinstellungen erlaubt sein." %}</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>{% translate "Geräte" %}{% if devices %}<span class="count">{{ devices|length }}</span>{% endif %}</h2>
+  {% for d in devices %}
+  <div class="item">
+    <div class="t">{{ d.label|default:_("Gerät") }}{% if d.failures %} <span class="tag cat-C">{% blocktranslate count n=d.failures %}{{ n }} Fehlschlag{% plural %}{{ n }} Fehlschläge{% endblocktranslate %}</span>{% endif %}</div>
+    <div class="s muted small">{% blocktranslate with when=d.created_at|date:"d.m.Y H:i" %}eingerichtet {{ when }}{% endblocktranslate %}{% if d.last_sent_at %} · {% blocktranslate with when=d.last_sent_at|date:"d.m. H:i" %}zuletzt {{ when }}{% endblocktranslate %}{% endif %}</div>
+    <form method="post" action="{% url 'web:push_unsubscribe' %}" class="inline">{% csrf_token %}<input type="hidden" name="device" value="{{ d.pk }}"><button class="btn no small">{% translate "Entfernen" %}</button></form>
+  </div>
+  {% empty %}<p class="muted">{% translate "Noch kein Gerät eingerichtet." %}</p>{% endfor %}
+  {% if devices and configured %}<form method="post" action="{% url 'web:push_test' %}" class="inline">{% csrf_token %}<button class="btn">{% translate "Testnachricht senden" %}</button></form>{% endif %}
+</section>
+
+<section class="card">
+  <h2>{% translate "Was und wann" %}</h2>
+  <form method="post">{% csrf_token %}
+    {{ form.non_field_errors }}
+    <p><label><input type="checkbox" name="needs"{% if form.needs.value %} checked{% endif %}> {{ form.needs.label }}</label></p>
+    <p><label><input type="checkbox" name="health"{% if form.health.value %} checked{% endif %}> {{ form.health.label }}</label></p>
+    <p><label><input type="checkbox" name="due"{% if form.due.value %} checked{% endif %}> {{ form.due.label }}</label></p>
+    <p><label><input type="checkbox" name="show_titles"{% if form.show_titles.value %} checked{% endif %}> {{ form.show_titles.label }}</label><br><span class="muted small">{% translate "Sonst steht dort nur „Eine Aufgabe ist fällig.“ – der Titel wäre auf dem Sperrbildschirm zu lesen." %}</span></p>
+    <p>{{ form.quiet_from.label }} <input type="time" name="quiet_from" value="{{ form.quiet_from.value|time:'H:i'|default:form.quiet_from.value|default:'' }}"> {{ form.quiet_until.label }} <input type="time" name="quiet_until" value="{{ form.quiet_until.value|time:'H:i'|default:form.quiet_until.value|default:'' }}"><br><span class="muted small">{% translate "In der Ruhezeit kommt nichts. Was danach noch offen ist, kommt gesammelt. Beide Felder leer: keine Ruhezeit." %}</span></p>
+    {{ form.quiet_from.errors }}{{ form.quiet_until.errors }}
+    <div class="btns"><button class="btn primary">{% translate "Speichern" %}</button></div>
+  </form>
+</section>
+{% endblock %}
