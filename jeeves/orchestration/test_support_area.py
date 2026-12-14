@@ -302,3 +302,51 @@ class SupportAreaTests(SupportBase):
             self.client.post(reverse("web:support_ask", args=[case.pk]), {"text": "x"}).status_code,
             404,
         )
+
+
+class ResearchResultTests(SupportBase):
+    """The deeper research result (hypotheses, steps, workaround) reaches page and issue."""
+
+    RESULT = {
+        "answer": "Die Migration mischt Daten- und Schemaänderung.",
+        "cause": "RunPython und AlterField in einer atomaren Migration.",
+        "hypotheses": [
+            {
+                "hypothesis": "Aufgeschobene FK-Trigger",
+                "evidence": "crm/migrations/0008_lead_quelle_fk.py:12-40",
+                "likelihood": "hoch",
+            }
+        ],
+        "locations": [{"path": "crm/migrations/0008.py", "lines": "12-40", "note": "RunPython"}],
+        "fix_idea": "Migration aufteilen.",
+        "fix_steps": ["Datenmigration in 0008a auslagern", "atomic = False prüfen"],
+        "workaround": "Migration einzeln mit --fake nach manueller Prüfung.",
+        "verification": "migrate auf Kopie der Datenbank.",
+        "confidence": "hoch",
+        "open_questions": [],
+        "turns": 23,
+    }
+
+    def test_markdown_for_the_issue_carries_all_parts(self):
+        text = support.research_markdown(self.RESULT)
+        self.assertIn("**Hypothesen:**\n- Aufgeschobene FK-Trigger (hoch): crm/migrations", text)
+        self.assertIn("1. Datenmigration in 0008a auslagern\n2. atomic = False prüfen", text)
+        self.assertIn("**Workaround für die betroffene Installation:**", text)
+        self.assertIn("**Prüfen:** migrate auf Kopie", text)
+
+    def test_page_shows_hypotheses_steps_and_turns(self):
+        case = SupportCase.objects.create(
+            on_behalf_of=self.user,
+            origin=SupportCase.Origin.APP,
+            status=SupportCase.Status.READY,
+            request_text="Migration scheitert",
+            source_title="Migration scheitert",
+            research=SupportCase.Research.DONE,
+            research_result=self.RESULT,
+        )
+        self.client.force_login(self.user)
+        page = self.client.get(reverse("web:support_case", args=[case.pk]))
+        self.assertContains(page, "Aufgeschobene FK-Trigger")
+        self.assertContains(page, "atomic = False prüfen")
+        self.assertContains(page, "Workaround für die Installation")
+        self.assertContains(page, "23 Schritte")

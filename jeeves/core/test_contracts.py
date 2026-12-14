@@ -92,7 +92,11 @@ class CodeResearchTimeoutNestingContract(SimpleTestCase):
     """Code research: clone + session timeout < LLM_TASK_TIMEOUT_MAX < Q retry (ADR 0057)."""
 
     def test_research_fits_into_the_task_timeout(self):
-        steps = settings.JEEVES_CODE_RESEARCH_CLONE_TIMEOUT + settings.JEEVES_CODE_RESEARCH_TIMEOUT
+        steps = (
+            settings.JEEVES_CODE_RESEARCH_CLONE_TIMEOUT
+            + settings.JEEVES_CODE_RESEARCH_HISTORY_TIMEOUT
+            + settings.JEEVES_CODE_RESEARCH_TIMEOUT
+        )
         self.assertLess(steps, settings.LLM_TASK_TIMEOUT_MAX)
         self.assertLess(settings.LLM_TASK_TIMEOUT_MAX, settings.Q_CLUSTER["retry"])
 

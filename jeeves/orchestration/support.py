@@ -639,6 +639,13 @@ def research_markdown(result: dict) -> str:
         lines += [result["answer"], ""]
     if result.get("cause"):
         lines += ["**Ursache (Hypothese):** " + result["cause"], ""]
+    hypotheses = result.get("hypotheses") or []
+    if hypotheses:
+        lines.append("**Hypothesen:**")
+        for h in hypotheses:
+            likelihood = f" ({h['likelihood']})" if h.get("likelihood") else ""
+            lines.append(f"- {h['hypothesis']}{likelihood}: {h.get('evidence', '')}".rstrip(": "))
+        lines.append("")
     locations = result.get("locations") or []
     if locations:
         lines.append("**Stellen im Code:**")
@@ -646,6 +653,14 @@ def research_markdown(result: dict) -> str:
         lines.append("")
     if result.get("fix_idea"):
         lines += ["**Lösungsvorschlag:** " + result["fix_idea"], ""]
+    steps = result.get("fix_steps") or []
+    if steps:
+        lines += [f"{n}. {step}" for n, step in enumerate(steps, 1)]
+        lines.append("")
+    if result.get("workaround"):
+        lines += ["**Workaround für die betroffene Installation:** " + result["workaround"], ""]
+    if result.get("verification"):
+        lines += ["**Prüfen:** " + result["verification"], ""]
     if result.get("confidence"):
         lines.append(f"Konfidenz: {result['confidence']}")
     return "\n".join(lines).strip()

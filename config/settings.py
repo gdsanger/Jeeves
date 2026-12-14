@@ -287,13 +287,17 @@ JEEVES_SUPPORT_SKILL = env("JEEVES_SUPPORT_SKILL", default="support-case")
 JEEVES_SKILL_AUTHOR_SKILL = env("JEEVES_SKILL_AUTHOR_SKILL", default="author-skill")
 JEEVES_GITHUB_CONNECTION = env("JEEVES_GITHUB_CONNECTION", default="github")
 JEEVES_CODE_RESEARCH_MODEL = env("JEEVES_CODE_RESEARCH_MODEL", default="claude-opus-5-5")
-JEEVES_CODE_RESEARCH_EFFORT = env("JEEVES_CODE_RESEARCH_EFFORT", default="medium")
+# High effort: a research is started by a click and should dig, not stop at the first file.
+JEEVES_CODE_RESEARCH_EFFORT = env("JEEVES_CODE_RESEARCH_EFFORT", default="high")
 # Hard cap per session (also bounded by the monthly budget left); a timed-out session is booked
 # at this cap because its real usage is unknown.
 JEEVES_CODE_RESEARCH_COST_LIMIT_EUR = env.str("JEEVES_CODE_RESEARCH_COST_LIMIT_EUR", default="2")
-JEEVES_CODE_RESEARCH_MAX_TURNS = env.int("JEEVES_CODE_RESEARCH_MAX_TURNS", default=40)
-# Clone timeout + session timeout must stay below LLM_TASK_TIMEOUT_MAX (contract test).
+JEEVES_CODE_RESEARCH_MAX_TURNS = env.int("JEEVES_CODE_RESEARCH_MAX_TURNS", default=80)
+# Commits of history in the clone, listed for the agent ("since the last update" questions).
+JEEVES_CODE_RESEARCH_HISTORY_DEPTH = env.int("JEEVES_CODE_RESEARCH_HISTORY_DEPTH", default=30)
+# Clone, history and session timeouts together must stay below LLM_TASK_TIMEOUT_MAX (contract test).
 JEEVES_CODE_RESEARCH_CLONE_TIMEOUT = 120
+JEEVES_CODE_RESEARCH_HISTORY_TIMEOUT = 30
 JEEVES_CODE_RESEARCH_TIMEOUT = 20 * 60
 # Matters ("Vorgänge", ADR 0065): how much of the items' text a skill on a matter gets (per item
 # and in total), and how many earlier mails from the same sender are suggested at most.

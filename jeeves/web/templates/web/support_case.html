@@ -53,10 +53,14 @@
   <div class="result">
     {% if r.answer %}<div class="field"><span class="label">{% translate "Antwort" %}</span><div class="md">{{ r.answer|markdown }}</div></div>{% endif %}
     {% if r.cause %}<div class="field"><span class="label">{% translate "Ursache (Hypothese)" %}</span><div class="md">{{ r.cause|markdown }}</div></div>{% endif %}
+    {% if r.hypotheses %}<div class="field"><span class="label">{% translate "Hypothesen" %}</span><ul class="small">{% for h in r.hypotheses %}<li><strong>{{ h.hypothesis }}</strong>{% if h.likelihood %} <span class="tag">{{ h.likelihood }}</span>{% endif %}<div class="md">{{ h.evidence|markdown }}</div></li>{% endfor %}</ul></div>{% endif %}
     {% if r.locations %}<div class="field"><span class="label">{% translate "Stellen im Code" %}</span><ul class="small">{% for loc in r.locations %}<li><code>{{ loc.path }}</code> {{ loc.lines }}: {{ loc.note }}</li>{% endfor %}</ul></div>{% endif %}
     {% if r.fix_idea %}<div class="field"><span class="label">{% translate "Lösungsvorschlag" %}</span><div class="md">{{ r.fix_idea|markdown }}</div></div>{% endif %}
+    {% if r.fix_steps %}<div class="field"><span class="label">{% translate "Schritte" %}</span><ol class="small">{% for step in r.fix_steps %}<li>{{ step }}</li>{% endfor %}</ol></div>{% endif %}
+    {% if r.workaround %}<div class="field"><span class="label">{% translate "Workaround für die Installation" %}</span><div class="md">{{ r.workaround|markdown }}</div></div>{% endif %}
+    {% if r.verification %}<div class="field"><span class="label">{% translate "Prüfen" %}</span><div class="md">{{ r.verification|markdown }}</div></div>{% endif %}
     {% if r.open_questions %}<div class="field"><span class="label">{% translate "Offen" %}</span><ul class="small">{% for q in r.open_questions %}<li>{{ q }}</li>{% endfor %}</ul></div>{% endif %}
-    <p class="muted small">{% translate "Konfidenz:" %} {{ r.confidence }}{% if r.dropped_locations %} · {% blocktranslate count n=r.dropped_locations %}{{ n }} genannte Stelle gab es im Repository nicht und wurde verworfen.{% plural %}{{ n }} genannte Stellen gab es im Repository nicht und wurden verworfen.{% endblocktranslate %}{% endif %}</p>
+    <p class="muted small">{% translate "Konfidenz:" %} {{ r.confidence }}{% if r.turns %} · {% blocktranslate with n=r.turns %}{{ n }} Schritte{% endblocktranslate %}{% endif %}{% if r.dropped_locations %} · {% blocktranslate count n=r.dropped_locations %}{{ n }} genannte Stelle gab es im Repository nicht und wurde verworfen.{% plural %}{{ n }} genannte Stellen gab es im Repository nicht und wurden verworfen.{% endblocktranslate %}{% endif %}</p>
   </div>
   {% endif %}{% endwith %}
   {% if case.is_open and case.status == "ready" %}<div class="btns">
