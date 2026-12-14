@@ -97,6 +97,10 @@ main.dashboard > .msg{grid-column:1/-1}
 .costs{display:flex;gap:14px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
 .costs div{flex:1}.costs b{font-size:18px;font-weight:600;display:block}.costs span{color:var(--muted);font-size:11.5px}
 .quick{display:flex;flex-wrap:wrap;gap:8px}
+.quick label.btn{margin:0;display:inline-block;color:var(--text);font-size:13px}
+.quick-search{display:flex;gap:8px;margin-bottom:10px}
+input[type=search]{width:100%;background:var(--ink);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:9px 11px;font:inherit}
+@media (max-width:700px){.quick{display:grid;grid-template-columns:1fr 1fr}.quick .btn,.quick form,.quick form .btn{width:100%;text-align:center;padding:11px 10px}}
 .inline{display:inline}
 
 /* Dock with upload and suggestions */

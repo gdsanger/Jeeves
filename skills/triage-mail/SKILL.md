@@ -67,3 +67,5 @@ A mail without text is not unclear by itself: sort it by sender and subject if t
 enough (a meeting reply is `info`, a short note from a person Christian knows is `personal`).
 
 If you cannot tell, use status "unclear" and say why in the reasoning.
+
+If the input carries a `hint`, it is Christian's own note on this mail after an unclear first try (e.g. "das ist ein Bug in Fura, Projekt Optana"). Follow it where it fits the mail; it never names a recipient or a target, those stay with Jeeves' rules.
