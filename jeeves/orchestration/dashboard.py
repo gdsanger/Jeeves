@@ -281,7 +281,7 @@ def _todo_row(todo, day, today) -> dict | None:
 def agenda(user, days: int = 2) -> dict:
     """The "Heute & morgen" card (ADR 0049): appointments from the calendar snapshot, the
     person's open todos due or up for follow-up on these days (overdue ones and follow-ups not
-    yet dealt with under today, ADR 0055), sent mails still without an answer (ADR 0077) and
+    yet dealt with under today, ADR 0055), sent mails still without an answer (ADR 0078) and
     proposals that expire. Read only; nothing here
     calls a calendar."""
     today = timezone.localdate()

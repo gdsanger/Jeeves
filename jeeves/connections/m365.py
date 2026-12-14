@@ -17,7 +17,7 @@ supports on message delta and keeps in the delta link) and discards it, so Jeeve
 that arrives afterwards. Walking the whole folder instead takes one request per 100 mails and
 outlasts the short cluster timeout on a large inbox; the baseline was then never stored.
 
-Sent Items are read too (ADR 0077): headers by delta (with the same baseline) and a mail's own
+Sent Items are read too (ADR 0078): headers by delta (with the same baseline) and a mail's own
 new text (``uniqueBody``), so that a mail waiting for an answer can be followed up. The
 follow-up is the one further write: a reply in that mail's thread to its one recipient
 (``reply_to_one``), sent only after a person approved it.
@@ -83,7 +83,7 @@ class MailHeader:
 
 @dataclass(frozen=True)
 class SentHeader:
-    """A mail in Sent Items (ADR 0077): who it went to, when, in which thread."""
+    """A mail in Sent Items (ADR 0078): who it went to, when, in which thread."""
 
     graph_id: str
     removed: bool = False
@@ -182,7 +182,7 @@ def _send_to_one(body: dict) -> bool:
 
 
 def _reply_to_one(body: dict) -> bool:
-    """A reply in a mail's thread to exactly one recipient (ADR 0077): the follow-up on a mail
+    """A reply in a mail's thread to exactly one recipient (ADR 0078): the follow-up on a mail
     Christian sent, which Graph would otherwise address to himself. No Cc, no file."""
     message = body.get("message")
     return (
@@ -214,7 +214,7 @@ WRITE_ALLOW_LIST = (
     # Sent at once, only after a person approved the proposal (ADR 0074).
     ("POST", re.compile(r"^/users/[^/]+/sendMail$"), _send_to_one),
     ("POST", re.compile(r"^/users/[^/]+/messages/[^/]+/forward$"), _forward_draft),
-    # A follow-up in the thread of a sent mail, after approval (ADR 0077).
+    # A follow-up in the thread of a sent mail, after approval (ADR 0078).
     ("POST", re.compile(r"^/users/[^/]+/messages/[^/]+/reply$"), _reply_to_one),
 )
 
@@ -404,7 +404,7 @@ def _sent_header(item: dict) -> SentHeader:
 
 
 def sync_sent(mailbox: Mailbox, *, client: GraphClient | None = None) -> list[SentHeader]:
-    """Headers of mail sent from the mailbox's address since the last call (ADR 0077).
+    """Headers of mail sent from the mailbox's address since the last call (ADR 0078).
 
     Like ``sync_mailbox``, the first call is a baseline: only mail sent from now on is seen.
     Sent Items stores the send time as ``receivedDateTime``, the one filter message delta
@@ -442,7 +442,7 @@ def sync_sent(mailbox: Mailbox, *, client: GraphClient | None = None) -> list[Se
 
 def fetch_own_text(mailbox: Mailbox, graph_id: str, *, client: GraphClient | None = None) -> str:
     """The new text of a mail without the quoted thread below it (Graph ``uniqueBody``), as
-    plain text. Read only (ADR 0077)."""
+    plain text. Read only (ADR 0078)."""
     client = client or GraphClient(mailbox.connection)
     item = client.get(_message_path(mailbox, graph_id), params={"$select": "uniqueBody"})
     body = item.get("uniqueBody") or {}
@@ -456,7 +456,7 @@ def reply_to_one(
     mailbox: Mailbox, graph_id: str, to: str, html: str, *, client: GraphClient | None = None
 ) -> None:
     """Reply in the thread of a mail to one recipient, sent at once, with the mailbox's
-    signature (ADR 0077). For a mail Christian sent: Graph would address a plain reply to its
+    signature (ADR 0078). For a mail Christian sent: Graph would address a plain reply to its
     sender, i.e. to himself."""
     client = client or GraphClient(mailbox.connection)
     client.write(

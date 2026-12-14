@@ -1,4 +1,4 @@
-"""Following up on sent mail that got no answer (ADR 0077)."""
+"""Following up on sent mail that got no answer (ADR 0078)."""
 
 from __future__ import annotations
 

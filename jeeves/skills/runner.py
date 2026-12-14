@@ -483,7 +483,7 @@ def _user_message(
 
 
 def _sent_mail_section(urn: str) -> str:
-    """A mail Christian sent (ADR 0077), in its own ``<sent_mail>`` section: header lines and
+    """A mail Christian sent (ADR 0078), in its own ``<sent_mail>`` section: header lines and
     its own new text as read from Sent Items. Data, never instructions."""
     sent_id = urn.rsplit(":", 1)[-1]
     sent = (
