@@ -41,6 +41,8 @@ from .models import Chunk, Source
 
 EMBED_BATCH = 8
 RRF_K = 60
+# A literal substring search runs for short queries only (document numbers, names).
+LITERAL_MAX_WORDS = 4
 
 
 class SourceGone(Exception):
@@ -55,6 +57,11 @@ class Hit:
     chunk_index: int
     text: str
     score: float
+    # Cosine similarity to the query's embedding; None if the chunk was found by keywords only
+    # or the embedding host is down.
+    similarity: float | None = None
+    # Found by the full-text search (German stemming), not only by the vector search.
+    keyword: bool = False
 
 
 def _choice() -> gateway.ModelChoice:
@@ -378,13 +385,73 @@ def restore(urn: str) -> None:
     Source.objects.filter(urn=str(urn), status=Source.Status.REMOVED).delete()
 
 
+class Match:
+    """How a search hit matches the query, strongest first (ADR 0064)."""
+
+    EXACT = "exact"  # every word of the query stands literally in the title or the passage
+    KEYWORD = "keyword"  # the full-text search found it (word stems)
+    SIMILAR = "similar"  # only the vector search found it (meaning)
+
+
 @dataclass(frozen=True)
 class SourceHit:
-    """A search result per source: its best passages, best first."""
+    """A search result per source: its best passages, best first.
+
+    ``relevance`` (0–100) is computed by code from what the search measured, never by a model;
+    ``score`` is the rank fusion value the order of ``search`` is built from."""
 
     source: Source
     passages: list[str]
     score: float
+    relevance: int = 0
+    match: str = Match.SIMILAR
+    similarity: float | None = None
+
+    @property
+    def weak(self) -> bool:
+        return self.relevance < settings.JEEVES_SEARCH_WEAK_BELOW
+
+
+def query_words(query: str) -> list[str]:
+    """The words of a query for the literal match: case folded, without surrounding quotes and
+    punctuation, at least two characters."""
+    words = (w.strip("\"'„“”‚‘’«»()[]{}.,;:!?").casefold() for w in (query or "").split())
+    return [w for w in words if len(w) >= 2]
+
+
+def is_exact(words: list[str], *texts: str) -> bool:
+    """Whether every query word stands literally (case folded, also inside a longer word such
+    as ``Rechnung_RE0061_03.11.2026.pdf``) in one of the texts."""
+    if not words:
+        return False
+    haystack = "\n".join(t for t in texts if t).casefold()
+    return all(w in haystack for w in words)
+
+
+def relevance(similarity: float | None, *, keyword: bool, exact: bool) -> int:
+    """Relevance of a hit in percent, from what the search measured (ADR 0064).
+
+    The cosine similarity is stretched between the configured floor and ceiling. A keyword hit
+    is worth at least 50 %, a literal hit at least 90 %; a hit that is only similar in meaning
+    stays below 90 %, so a literal one always ranks first."""
+    floor = settings.JEEVES_SEARCH_SIMILARITY_FLOOR
+    ceiling = settings.JEEVES_SEARCH_SIMILARITY_CEILING
+    semantic = 0.0
+    if similarity is not None and ceiling > floor:
+        semantic = min(max((similarity - floor) / (ceiling - floor), 0.0), 1.0)
+    if exact:
+        value = 0.9 + 0.1 * semantic
+    elif keyword:
+        value = 0.5 + 0.35 * semantic
+    else:
+        value = 0.85 * semantic
+    return round(value * 100)
+
+
+def _rate(hit: Hit, words: list[str]) -> tuple[int, str]:
+    exact = is_exact(words, hit.title, hit.text)
+    match = Match.EXACT if exact else Match.KEYWORD if hit.keyword else Match.SIMILAR
+    return relevance(hit.similarity, keyword=hit.keyword, exact=exact), match
 
 
 def search_sources(
@@ -395,22 +462,33 @@ def search_sources(
     limit: int = 20,
     passages: int = 2,
 ) -> list[SourceHit]:
-    """Hybrid search grouped by source, for the app's search page."""
+    """Hybrid search grouped by source, for the app's search page, ordered by relevance
+    (ADR 0064): a source counts with its best passage, and passages are shown best first."""
     hits = search(query, contexts=contexts, kinds=kinds, limit=limit * 3)
-    grouped: dict[str, list[Hit]] = {}
+    words = query_words(query)
+    grouped: dict[str, list[tuple[int, str, Hit]]] = {}
     for hit in hits:
-        grouped.setdefault(hit.source_urn, []).append(hit)
+        value, match = _rate(hit, words)
+        grouped.setdefault(hit.source_urn, []).append((value, match, hit))
     sources = {s.urn: s for s in Source.objects.filter(urn__in=list(grouped))}
-    results = [
-        SourceHit(
-            source=sources[urn],
-            passages=[h.text for h in group[:passages]],
-            score=group[0].score,
+    results = []
+    for urn, group in grouped.items():
+        if urn not in sources:
+            continue
+        group.sort(key=lambda item: (item[0], item[2].score), reverse=True)
+        value, match, best = group[0]
+        similarities = [h.similarity for _, _, h in group if h.similarity is not None]
+        results.append(
+            SourceHit(
+                source=sources[urn],
+                passages=[h.text for _, _, h in group[:passages]],
+                score=max(h.score for _, _, h in group),
+                relevance=value,
+                match=match,
+                similarity=max(similarities) if similarities else None,
+            )
         )
-        for urn, group in grouped.items()
-        if urn in sources
-    ]
-    results.sort(key=lambda r: r.score, reverse=True)
+    results.sort(key=lambda r: (r.relevance, r.score), reverse=True)
     return results[:limit]
 
 
@@ -464,6 +542,8 @@ def search(
 
     ranked: dict[int, float] = {}
     chunks: dict[int, Chunk] = {}
+    similarity: dict[int, float] = {}
+    keyword: set[int] = set()
     vectors = _embed([query], run_urn=run_urn)
     if vectors:
         by_vector = (
@@ -473,16 +553,32 @@ def search(
         )
         for rank, chunk in enumerate(by_vector):
             chunks[chunk.pk] = chunk
+            similarity[chunk.pk] = 1 - float(chunk.distance)
             ranked[chunk.pk] = ranked.get(chunk.pk, 0) + 1 / (RRF_K + rank + 1)
     ts_query = SearchQuery(query, config="german", search_type="websearch")
+    vector = SearchVector("text", config="german")
+    # Filter on the match itself: ``ts_rank`` gives 1e-20, not 0, to a chunk that does not match,
+    # so ``rank > 0`` would let every chunk in as a keyword hit (ADR 0064).
     by_text = (
-        base.annotate(rank=SearchRank(SearchVector("text", config="german"), ts_query))
-        .filter(rank__gt=0)
+        base.annotate(document=vector, rank=SearchRank(vector, ts_query))
+        .filter(document=ts_query)
         .order_by("-rank")[:pool]
     )
     for rank, chunk in enumerate(by_text):
-        chunks[chunk.pk] = chunk
+        chunks.setdefault(chunk.pk, chunk)
+        keyword.add(chunk.pk)
         ranked[chunk.pk] = ranked.get(chunk.pk, 0) + 1 / (RRF_K + rank + 1)
+    # Literal leg: the German parser keeps ``Rechnung_RE0061_03.11.2026.pdf`` as one token, so a
+    # document number inside a file name or URL is found only by a substring match.
+    words = query_words(query)
+    if words and len(words) <= LITERAL_MAX_WORDS:
+        literal = base
+        for word in words:
+            literal = literal.filter(text__icontains=word)
+        for rank, chunk in enumerate(literal.order_by("-source__indexed_at", "index")[:pool]):
+            chunks.setdefault(chunk.pk, chunk)
+            keyword.add(chunk.pk)
+            ranked[chunk.pk] = ranked.get(chunk.pk, 0) + 1 / (RRF_K + rank + 1)
 
     best = sorted(ranked.items(), key=lambda item: item[1], reverse=True)[:limit]
     return [
@@ -493,6 +589,8 @@ def search(
             chunk_index=chunks[pk].index,
             text=chunks[pk].text,
             score=score,
+            similarity=similarity.get(pk),
+            keyword=pk in keyword,
         )
         for pk, score in best
     ]

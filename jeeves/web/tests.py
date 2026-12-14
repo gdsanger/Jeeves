@@ -363,6 +363,28 @@ class ContextPageTests(TestCase):
         response = self.client.get("/kontext/", {"q": "Kaution"})
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Mietvertrag")
+        # Relevance per hit (ADR 0064): keywords only, the word stands literally in the text.
+        self.assertContains(response, "90 %")
+        self.assertContains(response, "wörtlich")
+
+    def test_weak_hits_are_folded_away(self):
+        from jeeves.context import service as context
+
+        weak = context.SourceHit(
+            source=context.Source(urn="outline:document:2", kind="outline", title="Datenmodell"),
+            passages=["## Kernobjekte"],
+            score=0.01,
+            relevance=12,
+            match=context.Match.SIMILAR,
+            similarity=0.4,
+        )
+        self.client.force_login(self.user)
+        with mock.patch.object(context, "search_sources", return_value=[weak]):
+            response = self.client.get("/kontext/", {"q": "RE0061"})
+        self.assertContains(response, "Kein deutlicher Treffer.")
+        self.assertContains(response, "1 schwacher Treffer (unter 40 %)")
+        self.assertContains(response, "12 %")
+        self.assertContains(response, "ähnlich")
 
 
 class MemoryPageTests(TestCase):

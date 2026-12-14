@@ -17,17 +17,13 @@
 </section>
 {% if query and not page %}
 <section class="card">
-  <h2>{% translate "Treffer" %}<span class="count">{{ hits|length }}</span></h2>
-  {% for hit in hits %}
-  <div class="item">
-    <div class="t"><a href="{% url 'web:source' hit.source.urn %}">{{ hit.source.title|default:hit.source.urn }}</a>
-      <span class="tag">{{ hit.source.kind|kind_label }}</span>
-      {% for c in hit.source.contexts %}<span class="tag ctx">{{ c }}</span> {% endfor %}
-      <span class="muted small">{% if hit.source.metadata.sender %}{{ hit.source.metadata.sender }} · {% endif %}{{ hit.source.indexed_at|date:"d.m.Y" }}</span>
-    </div>
-    {% for passage in hit.passages %}<div class="s">{{ passage|truncatechars:400 }}</div>{% endfor %}
-  </div>
-  {% empty %}<p class="muted">{% translate "Nichts gefunden." %}</p>{% endfor %}
+  <h2>{% translate "Treffer" %}<span class="count">{{ strong_hits|length }}</span></h2>
+  {% if hits %}<p class="muted small">{% translate "Sortiert nach Relevanz: wörtliche Treffer zuerst, dann Stichwort-Treffer, dann inhaltlich ähnliche." %}</p>{% endif %}
+  {% for hit in strong_hits %}{% include "web/_search_hit.html" with hit=hit only %}
+  {% empty %}{% if not weak_hits %}<p class="muted">{% translate "Nichts gefunden." %}</p>{% else %}<p class="muted">{% translate "Kein deutlicher Treffer." %}</p>{% endif %}{% endfor %}
+  {% if weak_hits %}<details{% if not strong_hits %} open{% endif %}><summary class="muted small">{% blocktranslate count n=weak_hits|length %}{{ n }} schwacher Treffer (unter {{ weak_below }} %){% plural %}{{ n }} schwache Treffer (unter {{ weak_below }} %){% endblocktranslate %}</summary>
+  {% for hit in weak_hits %}{% include "web/_search_hit.html" with hit=hit only %}{% endfor %}
+  </details>{% endif %}
 </section>
 {% endif %}
 {% if page %}
