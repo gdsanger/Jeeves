@@ -79,3 +79,114 @@ class StaticFilesTests(SimpleTestCase):
         middleware = settings.MIDDLEWARE
         index = middleware.index("django.middleware.security.SecurityMiddleware")
         self.assertEqual(middleware[index + 1], "whitenoise.middleware.WhiteNoiseMiddleware")
+
+
+class PullDeploymentTests(SimpleTestCase):
+    """deploy-pull.sh follows the branch "stable" and deploys each revision once (ADR 0070)."""
+
+    def setUp(self):
+        import tempfile
+
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(self.tmp)])
+        self.origin = self.tmp / "origin"
+        self.app = self.tmp / "app"
+        self.state = self.tmp / "state"
+        self.env_file = self.tmp / "jeeves.env"
+        self.env_file.write_text("JEEVES_PULL_REF=stable\n")
+        self.calls = self.tmp / "calls"
+        self.stub = self.tmp / "deploy.sh"
+        # Records the ref it was called with; exits with the code in STUB_EXIT.
+        self.stub.write_text(f'#!/bin/sh\necho "$1" >> {self.calls}\nexit "${{STUB_EXIT:-0}}"\n')
+        self.stub.chmod(0o755)
+        self.git("init", "-q", "-b", "main", str(self.origin))
+        self.first = self.commit("first")
+        self.git("-C", str(self.origin), "branch", "stable")
+        self.git("clone", "-q", str(self.origin), str(self.app))
+
+    def git(self, *args):
+        env = {
+            **os.environ,
+            "GIT_AUTHOR_NAME": "t",
+            "GIT_AUTHOR_EMAIL": "t@example.invalid",
+            "GIT_COMMITTER_NAME": "t",
+            "GIT_COMMITTER_EMAIL": "t@example.invalid",
+        }
+        return subprocess.run(
+            ["git", *args], env=env, check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    def commit(self, message):
+        self.git("-C", str(self.origin), "commit", "-q", "--allow-empty", "-m", message)
+        return self.git("-C", str(self.origin), "rev-parse", "HEAD")
+
+    def move_stable(self, sha):
+        self.git("-C", str(self.origin), "branch", "-f", "stable", sha)
+
+    def pull(self, stub_exit=0):
+        env = {
+            **os.environ,
+            "JEEVES_APP_DIR": str(self.app),
+            "JEEVES_ENV_FILE": str(self.env_file),
+            "JEEVES_PULL_STATE_DIR": str(self.state),
+            "JEEVES_DEPLOY_SCRIPT": str(self.stub),
+            "STUB_EXIT": str(stub_exit),
+        }
+        return subprocess.run(
+            ["bash", str(DEPLOY_DIR / "deploy-pull.sh")],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+
+    def deployed_refs(self):
+        return self.calls.read_text().split() if self.calls.exists() else []
+
+    def test_deploys_stable_once(self):
+        self.assertEqual(self.pull().returncode, 0)
+        self.assertEqual(self.pull().returncode, 0)
+        self.assertEqual(self.deployed_refs(), [self.first])
+
+    def test_follows_stable_not_main(self):
+        self.pull()
+        self.commit("untested on main")
+        self.pull()
+        self.assertEqual(self.deployed_refs(), [self.first])
+        second = self.git("-C", str(self.origin), "rev-parse", "main")
+        self.move_stable(second)
+        self.pull()
+        self.assertEqual(self.deployed_refs(), [self.first, second])
+
+    def test_failed_revision_is_not_retried_but_a_newer_one_is(self):
+        result = self.pull(stub_exit=3)
+        self.assertEqual(result.returncode, 3)
+        self.assertEqual(self.pull().returncode, 0)
+        self.assertEqual(self.deployed_refs(), [self.first])
+        newer = self.commit("fix")
+        self.move_stable(newer)
+        self.pull()
+        self.assertEqual(self.deployed_refs(), [self.first, newer])
+
+    def test_soak_time_delays_a_new_revision(self):
+        self.env_file.write_text("JEEVES_PULL_REF=stable\nJEEVES_PULL_SOAK_MINUTES=60\n")
+        self.pull()
+        self.pull()
+        self.assertEqual(self.deployed_refs(), [])
+        # Seen more than an hour ago: deployed now.
+        (self.state / "pending").write_text(f"{self.first} 0\n")
+        self.pull()
+        self.assertEqual(self.deployed_refs(), [self.first])
+
+    def test_paused_pulls_nothing(self):
+        self.state.mkdir()
+        (self.state / "paused").touch()
+        self.assertEqual(self.pull().returncode, 0)
+        self.assertEqual(self.deployed_refs(), [])
+
+    def test_rejects_an_invalid_ref_or_soak_time(self):
+        for content in ("JEEVES_PULL_REF=--upload-pack=id\n", "JEEVES_PULL_SOAK_MINUTES=1h\n"):
+            with self.subTest(content=content):
+                self.env_file.write_text(content)
+                self.assertEqual(self.pull().returncode, 2)
+                self.assertEqual(self.deployed_refs(), [])

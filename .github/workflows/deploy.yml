@@ -20,8 +20,9 @@ concurrency:
   group: deploy-production
   cancel-in-progress: false
 
+# contents: write only to move the branch "stable" (ADR 0070); nothing else is pushed.
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   deploy:
@@ -105,6 +106,30 @@ jobs:
           done
           echo "::error::$URL does not answer correctly."
           exit 1
+
+      - name: Mark as proven for pull instances
+        # Instances that GitHub does not reach (ADR 0070) deploy the branch "stable". It moves
+        # only to a commit of main that now runs here; a manual deployment of another branch
+        # leaves it where it is. A rollback to an older commit of main moves it back.
+        if: steps.target.outputs.ref != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ steps.target.outputs.ref }}
+        run: |
+          SHA=$(gh api "repos/$GITHUB_REPOSITORY/commits/$REF" --jq .sha)
+          STATUS=$(gh api "repos/$GITHUB_REPOSITORY/compare/$SHA...main" --jq .status)
+          if [ "$STATUS" != "identical" ] && [ "$STATUS" != "ahead" ]; then
+            echo "$SHA is not on main: stable unchanged."
+            exit 0
+          fi
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/stable" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/stable" \
+              -f sha="$SHA" -F force=true >/dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f ref=refs/heads/stable -f sha="$SHA" >/dev/null
+          fi
+          echo "stable is now $SHA"
 
       - name: Clean up
         if: always()
