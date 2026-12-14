@@ -226,6 +226,11 @@ JEEVES_VISION_MAX_EDGE = 1568
 JEEVES_VISION_MAX_PDF_PAGES = env.int("JEEVES_VISION_MAX_PDF_PAGES", default=20)
 # Scheduled jobs run with the short cluster timeout; reindexing stops well before it.
 JEEVES_REINDEX_BUDGET_SECONDS = 60
+# Relevance shown per search hit (ADR 0064): the cosine similarity of the query's embedding is
+# stretched between floor (0 %) and ceiling (100 %); hits below the weak line are folded away.
+JEEVES_SEARCH_SIMILARITY_FLOOR = env.float("JEEVES_SEARCH_SIMILARITY_FLOOR", default=0.35)
+JEEVES_SEARCH_SIMILARITY_CEILING = env.float("JEEVES_SEARCH_SIMILARITY_CEILING", default=0.75)
+JEEVES_SEARCH_WEAK_BELOW = env.int("JEEVES_SEARCH_WEAK_BELOW", default=40)
 JEEVES_EXPERIENCE_WINDOW_DAYS = 90
 JEEVES_MEMORY_MAX_FACTS_IN_PROMPT = 30
 # Two facts count as the same (ADR 0050): cosine similarity of their embeddings, or, where one
