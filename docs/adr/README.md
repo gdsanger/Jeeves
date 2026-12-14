@@ -69,6 +69,7 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0063](0063-skills-switched-off-per-instance.md) | Skills can be switched off per instance | Accepted |
 | [0064](0064-search-relevance-per-hit.md) | The search page shows a relevance per hit | Accepted |
 | [0065](0065-matters-hold-what-belongs-to-one-topic.md) | Matters hold what belongs to one topic | Accepted |
+| [0066](0066-spreadsheets-in-the-context.md) | Spreadsheets are read into the context by code | Accepted |
 | [0067](0067-skills-offered-to-fit-the-element.md) | Jeeves offers the skills that fit an element, words are optional | Accepted |
 | [0069](0069-requests-become-jeeves-todos.md) | Requests become Jeeves todos, not KiGis tasks; the triage keeps newsletters to advertising | Accepted |
 | [0070](0070-second-instance-pulls-the-proven-revision.md) | A second instance pulls the revision the primary instance runs | Accepted |
