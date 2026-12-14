@@ -19,6 +19,7 @@ from jeeves.storage.models import Upload
 
 from . import (
     archive,
+    briefing,
     calendar,
     mail,
     noise,
@@ -236,6 +237,10 @@ def poll_notices() -> None:
 
 def sync_calendars() -> None:
     calendar.sync_calendars()
+
+
+def run_briefing() -> None:
+    briefing.run_briefing()
 
 
 def reconcile_agira_merges() -> None:

@@ -637,3 +637,52 @@ class SkillChat(models.Model):
     @property
     def is_open(self) -> bool:
         return self.status in self.OPEN
+
+
+class Briefing(models.Model):
+    """The morning briefing of one day (ADR 0080).
+
+    Built by code (``jeeves.orchestration.briefing``) from what the dashboard already shows, no
+    model call. ``content`` is a snapshot of that morning: titles, counts and app paths, never
+    mail bodies. The mail to Christian himself goes out at most once per day; a failed mail is
+    never retried.
+    """
+
+    class Mail(models.TextChoices):
+        NONE = "", _("–")
+        SENDING = "sending", _("Wird gesendet")
+        SENT = "sent", _("Gesendet")
+        FAILED = "failed", _("Fehlgeschlagen")
+        PAUSED = "paused", _("Angehalten (Not-Aus)")
+        OFF = "off", _("Nicht eingerichtet")
+
+    day = models.DateField(_("Tag"))
+    content = models.JSONField(_("Inhalt"), default=dict)
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    created_at = models.DateTimeField(_("Erstellt"))
+    read_at = models.DateTimeField(_("Gelesen"), null=True, blank=True)
+    mail_status = models.CharField(
+        _("Mail"), max_length=8, choices=Mail.choices, blank=True, default=""
+    )
+    # A short code (exception type, Graph status, tool gate reason), never mail content.
+    mail_error = models.CharField(max_length=100, blank=True)
+    mail_subject = models.CharField(max_length=255, blank=True)
+    mail_from = models.EmailField(blank=True)
+    mailed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = _("Morgen-Briefing")
+        verbose_name_plural = _("Morgen-Briefings")
+        ordering = ["-day", "-pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["on_behalf_of", "day"], name="briefing_once_a_day")
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.day:%Y-%m-%d}"
+
+    @property
+    def urn(self) -> URN:
+        return URN("jeeves", "briefing", str(self.pk))

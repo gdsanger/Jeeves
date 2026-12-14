@@ -320,6 +320,17 @@ JEEVES_CALENDAR_BUDGET_SECONDS = 50
 # Days read from today on (today and tomorrow). Older entries are removed by the sync.
 JEEVES_CALENDAR_DAYS = 2
 
+# Morning briefing (ADR 0080), schedule ``jeeves:briefing``: built by code, no model call.
+# Weekdays at 8 in Europe/Berlin by default.
+JEEVES_BRIEFING_CRON = env("JEEVES_BRIEFING_CRON", default="0 8 * * 1-5")
+# Mail the briefing to Christian himself, without approval: from this Jeeves mailbox (its
+# address) to this one address, which must itself be one of Jeeves' mailboxes. Empty: no mail,
+# the briefing is only in the app. The recipient defaults to the sending mailbox.
+JEEVES_BRIEFING_MAILBOX = env("JEEVES_BRIEFING_MAILBOX", default="")
+JEEVES_BRIEFING_MAIL_TO = env("JEEVES_BRIEFING_MAIL_TO", default="")
+# Share of the monthly AI budget from which the briefing warns.
+JEEVES_BRIEFING_BUDGET_WARN = 0.8
+
 # Error reporting (ADR 0039). Off without a DSN; the DSN lives only in /etc/jeeves/jeeves.env.
 # Tracing is off by default: spans carry outgoing URLs (mailbox addresses, delta tokens).
 SENTRY_DSN = env("SENTRY_DSN", default="")

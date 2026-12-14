@@ -1,0 +1,20 @@
+{% load i18n %}{% with c=briefing.content %}
+<p class="big serif">{{ c.headline }}</p>
+{% if c.paused %}<p><span class="tag cat-C">{% translate "Not-Aus ist an" %}</span> <span class="muted small">{% translate "Autonome Aufträge sind angehalten." %}</span></p>{% endif %}
+{% if c.events %}<h3 class="sub">{% translate "Termine" %}</h3>
+{% for e in c.events %}<div class="a{% if e.free %} free{% endif %}"><span class="time">{{ e.time }}</span><span>{% if e.url %}<a href="{{ e.url }}" target="_blank" rel="noopener noreferrer">{{ e.title }}</a>{% else %}{{ e.title }}{% endif %}{% if e.join_url %} <a class="tag ctx" href="{{ e.join_url }}" target="_blank" rel="noopener noreferrer">{% translate "Online beitreten" %}</a>{% endif %} <span class="muted small">{% if e.location %}{{ e.location }} · {% endif %}{{ e.source }}</span></span></div>{% endfor %}
+{% elif not c.calendars %}<p class="muted small">{% translate "Kein Kalender eingerichtet." %}</p>{% endif %}
+{% if c.todos %}<h3 class="sub">{% translate "Aufgaben" %}</h3>
+{% for t in c.todos %}<div class="a"><span class="time">{% translate "Aufgabe" %}</span><span><a href="{{ t.path }}">{{ t.title }}</a> {% if t.overdue %}<span class="tag cat-C">{{ t.note }}</span>{% else %}<span class="muted small">{{ t.note }}</span>{% endif %}{% if t.high %} <span class="tag prio">{% translate "Hoch" %}</span>{% endif %}</span></div>{% endfor %}{% endif %}
+{% with n=c.needs %}{% if n.proposals or n.notices %}<h3 class="sub">{% translate "Braucht dich" %} <span class="count">{{ n.proposals|add:n.notices }}</span></h3>
+{% for item in n.items %}<div class="a"><span class="time">·</span><span><a href="{{ item.path }}">{{ item.title }}</a></span></div>{% endfor %}{% endif %}{% endwith %}
+{% if c.expiring %}<h3 class="sub">{% translate "Freigabe endet heute" %}</h3>
+{% for p in c.expiring %}<div class="a"><span class="time">{{ p.time }}</span><span><a href="{{ p.path }}">{{ p.title }}</a></span></div>{% endfor %}{% endif %}
+{% if c.info.count or c.kigis.invoices or c.agira.running or c.agira.queued or c.agira.attention %}<h3 class="sub">{% translate "Außerdem" %}</h3>
+{% if c.info.count %}<div class="a"><span class="time">{% translate "Info" %}</span><span><a href="{% url 'web:info' %}">{% blocktranslate count n=c.info.count %}{{ n }} Info-Mail ungelesen{% plural %}{{ n }} Info-Mails ungelesen{% endblocktranslate %}</a>{% if c.info.hints %} <span class="muted small">{% blocktranslate with h=c.info.hints %}{{ h }} mit möglichem Handlungsbedarf{% endblocktranslate %}</span>{% endif %}</span></div>{% endif %}
+{% if c.kigis.invoices %}<div class="a"><span class="time">KiGis</span><span>{% blocktranslate with n=c.kigis.invoices s=c.kigis.invoice_sum %}{{ n }} offene Rechnungen, {{ s }} €{% endblocktranslate %}{% if c.kigis.invoices_overdue %} <span class="tag cat-C">{% blocktranslate with n=c.kigis.invoices_overdue s=c.kigis.invoice_overdue_sum %}{{ n }} überfällig, {{ s }} €{% endblocktranslate %}</span>{% endif %}</span></div>{% endif %}
+{% if c.agira.running or c.agira.queued or c.agira.attention %}<div class="a"><span class="time">Agira</span><span>{% blocktranslate with r=c.agira.running q=c.agira.queued a=c.agira.attention %}{{ r }} Jobs laufen, {{ q }} warten, {{ a }} brauchen dich{% endblocktranslate %}</span></div>{% endif %}
+{% endif %}
+{% if c.health %}<h3 class="sub">{% translate "Jeeves selbst" %}</h3>
+{% for line in c.health %}<div class="a"><span class="time"><span class="dot warn"></span></span><span>{{ line }}</span></div>{% endfor %}{% endif %}
+{% endwith %}
