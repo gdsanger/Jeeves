@@ -63,6 +63,9 @@ Contract tests that guard these rules are named after the rule
   - Chunks are queried only through `jeeves.context`. If the embedding host is down, text is
     stored for keyword search and embedded later by `jeeves:reindex`; a model change means a
     re-index of the stock (ADR 0028).
+    The relevance shown per search hit is computed by code from the measured similarity and
+    whether the words stand literally or as keywords in the text, never by a model; a literal hit
+    always ranks above one that is only similar (ADR 0064).
     A person can remove a source from the index (`jeeves.orchestration.sources`): its chunks go,
     the row stays as a tombstone that no sync or upload refills until the person restores it; the
     original (mail, Outline document, stored file) is never touched (ADR 0056).

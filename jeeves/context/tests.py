@@ -78,6 +78,52 @@ class ExtractionTests(SimpleTestCase):
             extract(b"%PDF-1.4 kaputt", "application/pdf")
 
 
+class LiteralHitRanksAboveSimilarContract(SimpleTestCase):
+    """CLAUDE.md / ADR 0064: relevance is computed by code, and a literal hit always ranks above
+    one that is only similar, whatever floor and ceiling are configured."""
+
+    def test_for_any_calibration(self):
+        for floor, ceiling in ((0.35, 0.75), (0.0, 1.0), (0.6, 0.65)):
+            with self.settings(
+                JEEVES_SEARCH_SIMILARITY_FLOOR=floor, JEEVES_SEARCH_SIMILARITY_CEILING=ceiling
+            ):
+                best_similar = service.relevance(1.0, keyword=True, exact=False)
+                worst_literal = service.relevance(None, keyword=False, exact=True)
+                self.assertLess(best_similar, worst_literal)
+
+
+class RelevanceTests(SimpleTestCase):
+    """ADR 0064: relevance is computed by code from what the search measured."""
+
+    def test_query_words_drop_quotes_punctuation_and_single_letters(self):
+        self.assertEqual(service.query_words(" „RE0061“, a Rechnung! "), ["re0061", "rechnung"])
+
+    def test_exact_needs_every_word_also_inside_longer_words(self):
+        words = service.query_words("RE0061 rechnung")
+        self.assertTrue(service.is_exact(words, "Ausgang", "* [Rechnung_RE0061_03.11.2026.pdf]"))
+        self.assertFalse(service.is_exact(words, "Ausgang", "Rechnung RE0062"))
+        self.assertFalse(service.is_exact([], "egal"))
+
+    @override_settings(JEEVES_SEARCH_SIMILARITY_FLOOR=0.35, JEEVES_SEARCH_SIMILARITY_CEILING=0.75)
+    def test_scale_orders_literal_before_keyword_before_similar(self):
+        rel = service.relevance
+        self.assertEqual(rel(0.75, keyword=False, exact=False), 85)
+        self.assertEqual(rel(0.30, keyword=False, exact=False), 0)
+        self.assertEqual(rel(0.51, keyword=False, exact=False), 34)
+        self.assertEqual(rel(None, keyword=True, exact=False), 50)
+        self.assertEqual(rel(0.95, keyword=True, exact=False), 85)
+        self.assertEqual(rel(None, keyword=False, exact=True), 90)
+        self.assertEqual(rel(0.75, keyword=True, exact=True), 100)
+        # Even the best "only similar" hit stays below the weakest literal one.
+        self.assertLess(rel(1.0, keyword=False, exact=False), rel(0.0, keyword=False, exact=True))
+
+    @override_settings(JEEVES_SEARCH_WEAK_BELOW=40)
+    def test_weak_below_the_configured_line(self):
+        hit = service.SourceHit(source=None, passages=[], score=0, relevance=39)
+        self.assertTrue(hit.weak)
+        self.assertFalse(service.SourceHit(source=None, passages=[], score=0, relevance=40).weak)
+
+
 class IndexTests(TestCase):
     def setUp(self):
         ModelPrice.objects.create(
@@ -110,6 +156,41 @@ class IndexTests(TestCase):
         self.assertEqual([h.source_urn for h in hits], ["jeeves:note:2"])
         self.assertEqual(none, [])
         self.assertTrue(AiCall.objects.filter(kind="embed", status="ok").exists())
+
+    def test_search_sources_rates_and_orders_by_relevance(self):
+        self.index("jeeves:note:1", "Rechnungen", "Liste: Rechnung_RE0061_03.11.2026.pdf, Hetzner.")
+        self.index("jeeves:note:2", "Hetzner", "Rechnung von Hetzner über 41,20 Euro.")
+        self.index("jeeves:note:3", "Urlaub", "Urlaub im Allgäu, Auto mitnehmen.")
+        with override_provider("embeddings", VectorProvider()):
+            hits = service.search("RE0061 Hetzner")
+            sources = service.search_sources("RE0061 Hetzner")
+        by_urn = {h.source_urn: h for h in hits}
+        # The literal leg finds RE0061 inside the file name, which the German parser keeps
+        # as one token; the full-text query needs both words, so note 2 is only similar.
+        self.assertTrue(by_urn["jeeves:note:1"].keyword)
+        self.assertFalse(by_urn["jeeves:note:2"].keyword)
+        self.assertIsNotNone(by_urn["jeeves:note:2"].similarity)
+        # ts_rank gives 1e-20 to a chunk that does not match: it must not count as a keyword hit.
+        self.assertFalse(by_urn["jeeves:note:3"].keyword)
+        self.assertEqual(sources[0].source.urn, "jeeves:note:1")
+        self.assertEqual(sources[0].match, service.Match.EXACT)
+        self.assertGreaterEqual(sources[0].relevance, 90)
+        rated = {s.source.urn: s for s in sources}
+        self.assertEqual(rated["jeeves:note:2"].match, service.Match.SIMILAR)
+        self.assertLess(rated["jeeves:note:2"].relevance, 90)
+        self.assertEqual(rated["jeeves:note:3"].match, service.Match.SIMILAR)
+        self.assertTrue(rated["jeeves:note:3"].weak)
+        relevances = [s.relevance for s in sources]
+        self.assertEqual(relevances, sorted(relevances, reverse=True))
+
+    def test_search_sources_without_embeddings_still_rates_keywords(self):
+        down = VectorProvider(error=ProviderError("down", error_type="connection"))
+        self.index("jeeves:note:1", "Hetzner", "Rechnung von Hetzner.", down)
+        with override_provider("embeddings", down):
+            sources = service.search_sources("Hetzner")
+        self.assertEqual([s.source.urn for s in sources], ["jeeves:note:1"])
+        self.assertEqual((sources[0].match, sources[0].relevance), (service.Match.EXACT, 90))
+        self.assertIsNone(sources[0].similarity)
 
     def test_unchanged_text_is_not_embedded_again(self):
         provider = VectorProvider()

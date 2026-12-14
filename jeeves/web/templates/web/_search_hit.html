@@ -1,0 +1,10 @@
+{% load i18n jeeves_text %}<div class="item{% if hit.weak %} weak{% endif %}">
+    <div class="t"><span class="relevance" title="{% if hit.match == 'exact' %}{% translate 'Alle Suchwörter stehen wörtlich im Text.' %}{% elif hit.match == 'keyword' %}{% translate 'Gefunden über die Stichwortsuche (Wortstämme).' %}{% else %}{% translate 'Nur inhaltlich ähnlich, die Suchwörter stehen nicht im Text.' %}{% endif %}{% if hit.similarity is not None %} {% blocktranslate with s=hit.similarity|floatformat:2 %}Ähnlichkeit {{ s }}{% endblocktranslate %}{% endif %}"><span class="bar"><span style="width:{{ hit.relevance }}%"></span></span>{{ hit.relevance }} %</span>
+      <a href="{% url 'web:source' hit.source.urn %}">{{ hit.source.title|default:hit.source.urn }}</a>
+      {% if hit.match == 'exact' %}<span class="tag match">{% translate "wörtlich" %}</span>{% elif hit.match == 'keyword' %}<span class="tag">{% translate "Stichwort" %}</span>{% else %}<span class="tag">{% translate "ähnlich" %}</span>{% endif %}
+      <span class="tag">{{ hit.source.kind|kind_label }}</span>
+      {% for c in hit.source.contexts %}<span class="tag ctx">{{ c }}</span> {% endfor %}
+      <span class="muted small">{% if hit.source.metadata.sender %}{{ hit.source.metadata.sender }} · {% endif %}{{ hit.source.indexed_at|date:"d.m.Y" }}</span>
+    </div>
+    {% for passage in hit.passages %}<div class="s">{{ passage|truncatechars:400 }}</div>{% endfor %}
+  </div>
