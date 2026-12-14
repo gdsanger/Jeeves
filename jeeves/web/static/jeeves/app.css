@@ -193,3 +193,10 @@ input[type=date],input[type=number]{background:var(--ink);color:var(--text);bord
 .relevance .bar span{display:block;height:100%;background:var(--brass)}
 .item.weak .relevance .bar span{background:var(--muted)}.item.weak .t a{color:var(--muted)}
 .tag.match{border-color:rgba(127,183,126,.55);color:#bfe0be}
+
+/* Fit of a suggested skill (ADR 0067) */
+.offer-skills { margin: 10px 0 6px; }
+.offer-skills input[type="text"] { flex: 1; min-width: 12rem; }
+.sug-item .t { display: flex; align-items: center; gap: 8px; }
+.tag.fit-good { border-color: rgba(127,183,126,.5); color: var(--green); }
+.tag.fit-unlikely { opacity: .6; }

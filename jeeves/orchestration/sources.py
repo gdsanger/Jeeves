@@ -68,7 +68,10 @@ OPTIONS = {
     "answer_mail": ("Antwort per Mail", "Auf das Schreiben per Mail-Entwurf antworten."),
     "letter": ("Brief ausarbeiten", "Antwort als Brief (privat oder Perculasoft) entwerfen."),
     "todo": ("Aufgabe anlegen", "Eine Aufgabe in Jeeves dazu anlegen und qualifizieren lassen."),
-    "offers": ("Skills anbieten", "Passende Skills für die Datei (z. B. Beleg nach KiGis)."),
+    "offers": (
+        "Passende Skills vorschlagen",
+        "Jeeves sieht sich den Inhalt an und schlägt passende Skills vor (z. B. Beleg nach KiGis).",
+    ),
     "reanalyse": (
         "Neu analysieren",
         "Den Mail-Butler mit dem heutigen Kontext erneut laufen lassen.",
@@ -77,7 +80,7 @@ OPTIONS = {
     "nothing": ("Nichts tun", "Nur aufbewahren, z. B. als Nachweis."),
 }
 KIND_OPTIONS = {
-    "mail": ["reply", "forward", "letter", "todo", "reanalyse", "remove", "nothing"],
+    "mail": ["reply", "forward", "letter", "offers", "todo", "reanalyse", "remove", "nothing"],
     "upload": ["share", "answer_mail", "letter", "offers", "todo", "remove", "nothing"],
     "outline": ["share", "todo", "nothing"],
 }
@@ -150,7 +153,7 @@ def options(source: Source) -> list[str]:
         return []
     keys = list(KIND_OPTIONS.get(source.kind, []))
     if source.kind == "mail" and mail_of(source) is None:
-        keys = [k for k in keys if k not in ("reply", "forward", "reanalyse")]
+        keys = [k for k in keys if k not in ("reply", "forward", "offers", "reanalyse")]
     if source.kind == "upload" and upload_of(source) is None:
         keys = [k for k in keys if k not in ("share", "offers")]
     return keys
@@ -436,9 +439,14 @@ def to_todo(source: Source, *, by_user) -> Todo:
     return todo
 
 
-def offer_skills(source: Source, *, by_user) -> list:
+def offer_skills(source: Source, *, instruction: str = "", by_user) -> list:
+    """Offer the skills declared for this kind of source, ranked by the suggestion skill
+    (ADR 0067). ``instruction`` is the person's optional hint; nothing runs before a click."""
     _require(source, "offers")
-    return service.offer_for_upload(upload_of(source), by_user=by_user)
+    instruction = (instruction or "").strip()[:HINT_MAX]
+    if source.kind == "mail":
+        return service.offer_for_mail(source.urn, instruction=instruction, by_user=by_user)
+    return service.offer_for_upload(upload_of(source), instruction=instruction, by_user=by_user)
 
 
 def reanalyse(source: Source, *, by_user) -> Task:

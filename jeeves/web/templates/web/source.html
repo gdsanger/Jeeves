@@ -41,7 +41,16 @@
     <p class="muted small">{% translate "Ich schlage dir bis zu drei Möglichkeiten vor, mit dem Kontext, den ich heute habe. Es läuft nichts, bevor du klickst." %}</p>
   {% endif %}
   <form method="post" action="{% url 'web:source_action' source.urn 'empfehlung' %}" class="inline">{% csrf_token %}<button class="btn">{% if advice %}{% translate "Neu empfehlen" %}{% else %}{% translate "Handlungsempfehlung" %}{% endif %}</button></form>
-  {% for s in suggestions %}<form method="post" action="{% url 'web:suggestion_accept' s.pk %}" class="inline">{% csrf_token %}<button class="btn" title="{{ s.reason }}">{{ s.label }}</button></form>{% endfor %}
+  {% if 'offers' in offered %}
+  <form method="post" action="{% url 'web:source_action' source.urn 'skills' %}" id="aktion-offers" class="offer-skills">{% csrf_token %}
+    <label for="offer-instruction" class="muted small">{% translate "Passende Skills: ich sehe mir den Inhalt an und vergleiche ihn mit den Skills, die hier erlaubt sind. Ein Hinweis ist freiwillig." %}</label>
+    <div class="btns"><input type="text" id="offer-instruction" name="instruction" maxlength="1000" placeholder="{% translate 'Hinweis (optional), z. B. „archivieren“' %}"><button class="btn">{% if suggestions %}{% translate "Neu vorschlagen" %}{% else %}{% translate "Passende Skills vorschlagen" %}{% endif %}</button></div>
+  </form>
+  {% endif %}
+  {% for s in suggestions %}{% if s.fit != 'unlikely' %}{% include "web/_suggestion.html" with s=s only %}{% endif %}{% endfor %}
+  {% if unlikely_suggestions %}<details><summary class="muted small">{% blocktranslate count n=unlikely_suggestions|length %}Ein weiterer Skill, passt eher nicht{% plural %}{{ n }} weitere Skills, passen eher nicht{% endblocktranslate %}</summary>
+    {% for s in unlikely_suggestions %}{% include "web/_suggestion.html" with s=s only %}{% endfor %}
+  </details>{% endif %}
 </section>
 
 <section class="card" id="aktionen">
@@ -97,7 +106,6 @@
 
   <div class="btns" style="margin-top:12px">
     {% if 'todo' in offered %}<form method="post" action="{% url 'web:source_action' source.urn 'aufgabe' %}" class="inline" id="aktion-todo">{% csrf_token %}<button class="btn">{% translate "Aufgabe anlegen" %}</button></form>{% endif %}
-    {% if 'offers' in offered %}<form method="post" action="{% url 'web:source_action' source.urn 'skills' %}" class="inline" id="aktion-offers">{% csrf_token %}<button class="btn">{% translate "Passende Skills anbieten" %}</button></form>{% endif %}
     {% if 'reanalyse' in offered %}<form method="post" action="{% url 'web:source_action' source.urn 'neu-analysieren' %}" class="inline" id="aktion-reanalyse">{% csrf_token %}<button class="btn">{% translate "Neu analysieren" %}</button></form>{% endif %}
     {% if 'remove' in offered %}<form method="post" action="{% url 'web:source_action' source.urn 'entfernen' %}" class="inline" id="aktion-remove" onsubmit="return confirm('{% translate "Aus dem Kontext von Jeeves entfernen? Das Original bleibt erhalten." %}')">{% csrf_token %}<button class="btn no">{% if mail and attachments %}{% translate "Aus dem Kontext entfernen (mit Anhängen)" %}{% else %}{% translate "Aus dem Kontext entfernen" %}{% endif %}</button></form>{% endif %}
   </div>

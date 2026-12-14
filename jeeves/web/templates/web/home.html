@@ -69,7 +69,7 @@
       <div class="lead serif">{% translate "Darf ich vorschlagen …" %}</div>
       {% for s in suggestions %}
       <form method="post" action="{% url 'web:suggestion_accept' s.pk %}" class="sug">{% csrf_token %}
-        <button><span class="n">{% blocktranslate with n=forloop.counter %}VORSCHLAG {{ n }}{% endblocktranslate %}</span><span class="x">{{ s.label }}</span><span class="y">{% if s.reason %}{{ s.reason }}{% else %}{{ s.inputs.filename }}{% endif %}</span></button>
+        <button><span class="n">{% blocktranslate with n=forloop.counter %}VORSCHLAG {{ n }}{% endblocktranslate %}</span><span class="x">{{ s.label }}</span><span class="y">{% if s.fit == 'good' %}{% translate "Passt gut" %} · {% endif %}{% if s.reason %}{{ s.reason }}{% else %}{{ s.inputs.filename }}{% endif %}</span></button>
       </form>
       {% endfor %}
       <form method="post" action="{% url 'web:suggestions_dismiss' suggestions.0.pk %}" class="inline" style="align-self:center">{% csrf_token %}<button class="btn no">{% translate "Keiner davon" %}</button></form>
@@ -77,11 +77,11 @@
     {% endif %}
     <form method="post" action="{% url 'web:upload' %}" enctype="multipart/form-data" class="bar-in">{% csrf_token %}
       {{ upload_form.file }}
-      <input type="text" name="instruction" maxlength="4000" placeholder="{% translate 'Was soll ich damit tun? Ohne Anweisung schlage ich dir etwas vor …' %}">
+      <input type="text" name="instruction" maxlength="4000" placeholder="{% translate 'Was soll ich damit tun? Freiwillig: ohne Anweisung schlage ich dir etwas vor …' %}">
       {{ upload_form.skill }}
       <button class="ib">{% translate "Übergeben" %}</button>
     </form>
-    <div class="hint">{% translate "Mit Anweisung und Skill: ich lege los. Nur die Datei: ich schlage dir bis zu drei Möglichkeiten vor." %}</div>
+    <div class="hint">{% translate "Mit Skill: ich lege los, eine Anweisung ist freiwillig. Ohne Skill: ich sehe mir die Datei an und schlage dir bis zu drei passende Skills vor; deine Anweisung nehme ich dabei als Hinweis." %}</div>
   </div>
 </div>
 {% endblock %}

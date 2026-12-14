@@ -347,6 +347,18 @@ class ServiceTests(Base):
         self.assertNotIn("forward", sources.options(self.upload_source))
         self.assertEqual(sources.options(self.outline_source), ["share", "todo", "nothing"])
 
+    def test_a_mail_offers_its_fitting_skills_with_an_optional_hint(self, _async):
+        # ADR 0067: a mail's source page offers the skills declared for mails.
+        self.assertIn("offers", sources.options(self.mail_source))
+        with mock.patch.object(sources.service, "offer_for_mail", return_value=[]) as offer:
+            sources.offer_skills(self.mail_source, instruction=" Bug melden ", by_user=self.user)
+        offer.assert_called_once_with(
+            str(self.mail.urn), instruction="Bug melden", by_user=self.user
+        )
+        with mock.patch.object(sources.service, "offer_for_upload", return_value=[]) as offer:
+            sources.offer_skills(self.upload_source, by_user=self.user)
+        self.assertEqual(offer.call_args.kwargs["instruction"], "")
+
     def test_forward_takes_the_typed_recipient_only(self, _async):
         task = sources.forward(
             self.mail_source, to=" sarah@example.org ", hint="als Nachweis", by_user=self.user

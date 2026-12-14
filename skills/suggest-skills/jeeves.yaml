@@ -5,10 +5,14 @@ cost_limit_eur: 0.02
 input_schema:
   type: object
   properties:
+    kind: {type: string, maxLength: 20}
     upload_urn: {type: string}
+    mail_urn: {type: string}
+    todo_urn: {type: string}
     filename: {type: string}
     content_type: {type: string}
     size: {type: integer}
+    instruction: {type: string, maxLength: 4000}
     candidates:
       type: array
       items:
@@ -18,7 +22,7 @@ input_schema:
           label: {type: string}
           description: {type: string}
         required: [skill, label]
-  required: [filename, candidates]
+  required: [candidates]
 result_schema:
   type: object
   properties:
@@ -28,8 +32,9 @@ result_schema:
         type: object
         properties:
           skill: {type: string}
+          fit: {type: string, enum: [good, possible, unlikely]}
           reason: {type: string}
-        required: [skill, reason]
+        required: [skill, fit, reason]
         additionalProperties: false
   required: [ranking]
   additionalProperties: false
