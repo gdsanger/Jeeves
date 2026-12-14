@@ -17,6 +17,11 @@ supports on message delta and keeps in the delta link) and discards it, so Jeeve
 that arrives afterwards. Walking the whole folder instead takes one request per 100 mails and
 outlasts the short cluster timeout on a large inbox; the baseline was then never stored.
 
+Sent Items are read too (ADR 0077): headers by delta (with the same baseline) and a mail's own
+new text (``uniqueBody``), so that a mail waiting for an answer can be followed up. The
+follow-up is the one further write: a reply in that mail's thread to its one recipient
+(``reply_to_one``), sent only after a person approved it.
+
 Calendars are only read (ADR 0049): ``list_events`` asks ``calendarView`` for the occurrences in
 a time window, with a field list that leaves out the body and the attendees.
 """
@@ -48,6 +53,8 @@ GRAPH_SCOPE = "https://graph.microsoft.com/.default"
 MESSAGE_FIELDS = (
     "subject,from,receivedDateTime,hasAttachments,internetMessageId,conversationId,isRead"
 )
+SENT_FIELDS = "subject,toRecipients,sentDateTime,internetMessageId,conversationId"
+SENT_FOLDER = "sentitems"
 PAGE_SIZE = 100
 
 
@@ -70,6 +77,19 @@ class MailHeader:
     sender: str = ""
     received_at: datetime | None = None
     has_attachments: bool = False
+    internet_message_id: str = ""
+    conversation_id: str = ""
+
+
+@dataclass(frozen=True)
+class SentHeader:
+    """A mail in Sent Items (ADR 0077): who it went to, when, in which thread."""
+
+    graph_id: str
+    removed: bool = False
+    subject: str = ""
+    to: tuple[tuple[str, str], ...] = ()  # (address, name) of each To recipient
+    sent_at: datetime | None = None
     internet_message_id: str = ""
     conversation_id: str = ""
 
@@ -161,6 +181,19 @@ def _send_to_one(body: dict) -> bool:
     )
 
 
+def _reply_to_one(body: dict) -> bool:
+    """A reply in a mail's thread to exactly one recipient (ADR 0077): the follow-up on a mail
+    Christian sent, which Graph would otherwise address to himself. No Cc, no file."""
+    message = body.get("message")
+    return (
+        set(body) == {"comment", "message"}
+        and isinstance(body["comment"], str)
+        and isinstance(message, dict)
+        and set(message) == {"toRecipients"}
+        and _one_recipient(message["toRecipients"])
+    )
+
+
 # (method, path, body check). Moving goes to Deleted Items only; nothing is ever hard-deleted.
 WRITE_ALLOW_LIST = (
     ("PATCH", re.compile(r"^/users/[^/]+/messages/[^/]+$"), lambda b: set(b) <= {"categories"}),
@@ -181,6 +214,8 @@ WRITE_ALLOW_LIST = (
     # Sent at once, only after a person approved the proposal (ADR 0074).
     ("POST", re.compile(r"^/users/[^/]+/sendMail$"), _send_to_one),
     ("POST", re.compile(r"^/users/[^/]+/messages/[^/]+/forward$"), _forward_draft),
+    # A follow-up in the thread of a sent mail, after approval (ADR 0077).
+    ("POST", re.compile(r"^/users/[^/]+/messages/[^/]+/reply$"), _reply_to_one),
 )
 
 
@@ -347,6 +382,91 @@ def sync_mailbox(mailbox: Mailbox, *, on_behalf_of, client: GraphClient | None =
         },
     )
     return headers
+
+
+def _sent_header(item: dict) -> SentHeader:
+    if "@removed" in item:
+        return SentHeader(graph_id=item["id"], removed=True)
+    to = []
+    for recipient in item.get("toRecipients") or []:
+        address = (recipient.get("emailAddress") or {}) if isinstance(recipient, dict) else {}
+        if isinstance(address.get("address"), str) and address["address"].strip():
+            to.append((address["address"].strip(), str(address.get("name") or "").strip()))
+    sent = item.get("sentDateTime")
+    return SentHeader(
+        graph_id=item["id"],
+        subject=item.get("subject") or "",
+        to=tuple(to),
+        sent_at=parse_datetime(sent) if sent else None,
+        internet_message_id=item.get("internetMessageId") or "",
+        conversation_id=item.get("conversationId") or "",
+    )
+
+
+def sync_sent(mailbox: Mailbox, *, client: GraphClient | None = None) -> list[SentHeader]:
+    """Headers of mail sent from the mailbox's address since the last call (ADR 0077).
+
+    Like ``sync_mailbox``, the first call is a baseline: only mail sent from now on is seen.
+    Sent Items stores the send time as ``receivedDateTime``, the one filter message delta
+    supports."""
+    client = client or GraphClient(mailbox.connection)
+    baseline = not mailbox.sent_delta_link
+    if baseline:
+        now = timezone.now()
+        url = f"/users/{mailbox.address}/mailFolders/{SENT_FOLDER}/messages/delta"
+        params = {
+            "$select": SENT_FIELDS,
+            "$filter": f"receivedDateTime ge {now.astimezone(UTC):%Y-%m-%dT%H:%M:%SZ}",
+        }
+        keep = False
+        mailbox.sent_baseline_at = now
+    else:
+        url, params, keep = mailbox.sent_delta_link, None, True
+    items: list[SentHeader] = []
+    while True:
+        page = client.get(url, params=params)
+        if keep:
+            items.extend(_sent_header(item) for item in page.get("value", []))
+        if "@odata.nextLink" in page:
+            url, params = page["@odata.nextLink"], None
+            continue
+        delta = page.get("@odata.deltaLink")
+        if not delta:
+            raise GraphError("Delta response without nextLink or deltaLink.")
+        break
+    mailbox.sent_delta_link = delta
+    mailbox.sent_sync_error = ""
+    mailbox.save(update_fields=["sent_delta_link", "sent_baseline_at", "sent_sync_error"])
+    return items
+
+
+def fetch_own_text(mailbox: Mailbox, graph_id: str, *, client: GraphClient | None = None) -> str:
+    """The new text of a mail without the quoted thread below it (Graph ``uniqueBody``), as
+    plain text. Read only (ADR 0077)."""
+    client = client or GraphClient(mailbox.connection)
+    item = client.get(_message_path(mailbox, graph_id), params={"$select": "uniqueBody"})
+    body = item.get("uniqueBody") or {}
+    content = str(body.get("content") or "")
+    if str(body.get("contentType", "")).lower() == "html":
+        return html_to_text(content)
+    return content.strip()
+
+
+def reply_to_one(
+    mailbox: Mailbox, graph_id: str, to: str, html: str, *, client: GraphClient | None = None
+) -> None:
+    """Reply in the thread of a mail to one recipient, sent at once, with the mailbox's
+    signature (ADR 0077). For a mail Christian sent: Graph would address a plain reply to its
+    sender, i.e. to himself."""
+    client = client or GraphClient(mailbox.connection)
+    client.write(
+        "POST",
+        _message_path(mailbox, graph_id) + "/reply",
+        {
+            "comment": _with_signature(mailbox, mail_html.sanitize(html)),
+            "message": {"toRecipients": [{"emailAddress": {"address": to}}]},
+        },
+    )
 
 
 @dataclass(frozen=True)

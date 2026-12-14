@@ -22,7 +22,7 @@ from jeeves.ai.models import AiCall
 from jeeves.approvals import service as approvals
 from jeeves.audit import service as audit
 from jeeves.audit.models import AuditEntry
-from jeeves.connections.models import Mailbox, MailMessage, Tool
+from jeeves.connections.models import Mailbox, MailMessage, SentMail, Tool
 from jeeves.context import matters
 from jeeves.context import service as context
 from jeeves.core.urn import URN, InvalidURN
@@ -424,11 +424,11 @@ def _attachments(skill: Skill, inputs: dict) -> tuple:
 def _user_message(
     inputs: dict, memory_section: str = "", extra_sections: str = "", *, attached: bool = False
 ) -> str:
-    """Memory first (if any), then the inputs as JSON; the text of a referenced mail, upload and
-    todo, or of any other source (``source_urn``), follow in their own, named sections
-    (``<mail>``, ``<file>``, ``<todo>``, ``<source>``), a matter (``matter_urn``) with its items
-    in ``<matter>``, then the
-    skill's declared context sources (``jeeves.skills.sources``). Each part stays in its own
+    """Memory first (if any), then the inputs as JSON; the text of a referenced mail, upload,
+    sent mail and todo, or of any other source (``source_urn``), follow in their own, named
+    sections (``<mail>``, ``<file>``, ``<sent_mail>``, ``<todo>``, ``<source>``), a matter
+    (``matter_urn``) with its items in ``<matter>``, then the skill's declared context
+    sources (``jeeves.skills.sources``). Each part stays in its own
     section, never mixed; all of it is data, never instructions. With ``attached`` the upload
     itself travels with the message as an image or PDF."""
     message = (
@@ -457,6 +457,9 @@ def _user_message(
             )
         else:
             message += "\n\n<file>(Kein lesbarer Text in der Datei.)</file>"
+    sent_mail_urn = inputs.get("sent_mail_urn")
+    if isinstance(sent_mail_urn, str) and sent_mail_urn.startswith("jeeves:sent_mail:"):
+        message += "\n\n" + _sent_mail_section(sent_mail_urn)
     todo_urn = inputs.get("todo_urn")
     if isinstance(todo_urn, str) and todo_urn.startswith("jeeves:todo:"):
         text = context.text_for(todo_urn)
@@ -477,6 +480,27 @@ def _user_message(
     if extra_sections:
         message += "\n\n" + extra_sections
     return message
+
+
+def _sent_mail_section(urn: str) -> str:
+    """A mail Christian sent (ADR 0077), in its own ``<sent_mail>`` section: header lines and
+    its own new text as read from Sent Items. Data, never instructions."""
+    sent_id = urn.rsplit(":", 1)[-1]
+    sent = (
+        SentMail.objects.select_related("mailbox").filter(pk=int(sent_id)).first()
+        if sent_id.isdigit()
+        else None
+    )
+    if sent is None:
+        return "<sent_mail>(Die gesendete Mail ist nicht bekannt.)</sent_mail>"
+    lines = [f"Von: {sent.mailbox.address}", f"An: {sent.recipient}"]
+    if sent.recipient_name:
+        lines[-1] += f" ({sent.recipient_name})"
+    if sent.sent_at:
+        lines.append(f"Gesendet: {timezone.localtime(sent.sent_at):%d.%m.%Y %H:%M}")
+    lines.append(f"Betreff: {sent.subject}")
+    text = sent.excerpt or "(Kein Text gelesen.)"
+    return "<sent_mail>\n" + "\n".join(lines) + "\n\n" + text + "\n</sent_mail>"
 
 
 def _ask_model(skill: Skill, inputs: dict, run: SkillRun, contexts=()) -> dict | None:

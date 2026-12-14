@@ -74,6 +74,7 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0068](0068-skills-written-in-the-studio.md) | Skills are written in the Studio, in a conversation with Jeeves | Accepted |
 | [0069](0069-requests-become-jeeves-todos.md) | Requests become Jeeves todos, not KiGis tasks; the triage keeps newsletters to advertising | Accepted |
 | [0070](0070-second-instance-pulls-the-proven-revision.md) | A second instance pulls the revision the primary instance runs | Accepted |
+| [0077](0077-follow-up-on-sent-mail-without-an-answer.md) | Sent mail without an answer is followed up, by code, with one approved reminder | Proposed |
 | [0074](0074-mail-from-the-chat-sent-through-jeeves.md) | Mail from the chat is sent through Jeeves, from the right mailbox, after approval | Proposed |
 | [0073](0073-mail-bodies-edited-as-html-before-approval.md) | Mail bodies are edited as HTML before approval; a refused proposal can be proposed again | Accepted |
 | [0072](0072-advertising-spam-and-routine-notices-stay-out-of-the-context.md) | Advertising, spam and routine notices stay out of the context | Accepted |

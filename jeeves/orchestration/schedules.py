@@ -68,6 +68,22 @@ SYSTEM = {
         "cron": None,
         "args": None,
     },
+    # Sent Items for follow-ups (ADR 0077): no model call, the short cluster timeout applies.
+    "jeeves:sent-mail": {
+        "func": "jeeves.orchestration.jobs.poll_sent_mail",
+        "schedule_type": Schedule.MINUTES,
+        "minutes": 10,
+        "cron": None,
+        "args": None,
+    },
+    # Queues the reminder skill for due follow-ups; the skill runs in its own task.
+    "jeeves:follow-ups": {
+        "func": "jeeves.orchestration.jobs.draft_follow_ups",
+        "schedule_type": Schedule.HOURLY,
+        "minutes": None,
+        "cron": None,
+        "args": None,
+    },
     "jeeves:expire-proposals": {
         "func": "jeeves.orchestration.jobs.expire_proposals",
         "schedule_type": Schedule.HOURLY,

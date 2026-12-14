@@ -8,6 +8,7 @@
   {% for box in mailboxes %}<tr><td>{{ box.address }} <span class="muted small">{{ box.folder }}</span>{% if not box.enabled %} <span class="tag">{% translate "aus" %}</span>{% endif %}</td><td>{{ box.connection.name }}</td><td>{% for c in box.contexts %}<span class="tag">{{ c }}</span> {% empty %}<span class="muted">–</span>{% endfor %}</td><td class="small">{{ box.baseline_at|date:"d.m.Y H:i"|default:"–" }}</td><td class="small{% if box.sync_error or not box.connection.enabled %} status-error{% endif %}">{{ box.last_sync_at|date:"d.m. H:i"|default:"–" }}{% if not box.connection.enabled %} · {% translate "Verbindung aus" %}{% elif box.sync_error %}<br>{% translate "Fehler" %} {{ box.sync_error_at|date:"d.m. H:i" }}: {{ box.sync_error }}{% endif %}</td></tr>
   {% empty %}<tr><td colspan="5" class="muted">{% translate "Noch kein Postfach angelegt." %}</td></tr>{% endfor %}</table>
 </section>
+<p class="btns"><a class="btn" href="{% url 'web:follow_ups' %}">{% translate "Nachfassen: gesendete Mails ohne Antwort" %}</a></p>
 <section class="card">
   <h2>{% translate "Eingegangen" %}<span class="count">{{ rows|length }}</span></h2>
   {% for row in rows %}
