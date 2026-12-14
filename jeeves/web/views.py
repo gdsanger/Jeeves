@@ -36,6 +36,7 @@ from jeeves.memory.models import Experience, Fact
 from jeeves.orchestration import (
     archive,
     dashboard,
+    follow_ups,
     health,
     kigis_drafts,
     notices,
@@ -1221,6 +1222,16 @@ def mail_page(request):
     )
 
 
+FOLLOW_UP_PROBLEMS = {
+    "closed": gettext_lazy("Die Mail wartet nicht mehr auf eine Antwort."),
+    "recipient": gettext_lazy(
+        "Die Mail ging nicht an genau einen Empfänger: dafür schlage ich keine Erinnerung vor."
+    ),
+    "open_proposal": gettext_lazy("Eine Erinnerung wartet schon auf deine Freigabe."),
+    "no_skill": gettext_lazy("Kein Skill für Erinnerungen eingerichtet."),
+}
+
+
 NEW_MAIL_PROBLEMS = {
     "unknown_sender": gettext_lazy("Dieses Postfach gibt es nicht (mehr). Bitte neu wählen."),
     "no_sender": gettext_lazy("Bitte ein Postfach wählen."),
@@ -1233,6 +1244,64 @@ NEW_MAIL_PROBLEMS = {
         "Werkzeuge abrufen und „send_mail“ als schreibend einstufen."
     ),
 }
+
+
+@login_required
+def follow_ups_page(request):
+    """Sent mail waiting for an answer (ADR 0079), plus what recently stopped waiting."""
+    return render(
+        request,
+        "web/follow_ups.html",
+        {
+            "nav": "mail",
+            "rows": follow_ups.waiting(),
+            "recent": follow_ups.recent(),
+            "days": settings.JEEVES_FOLLOW_UP_DAYS,
+            "today": timezone.localdate(),
+            "senders": follow_ups.senders(),
+        },
+    )
+
+
+@login_required
+@require_POST
+def follow_up_action(request, pk: int, action: str):
+    sent = follow_ups.get(pk)
+    if sent is None:
+        raise Http404
+    try:
+        if action == "erledigt":
+            follow_ups.dismiss(sent, by_user=request.user)
+            messages.success(request, _("Erledigt: dafür schlage ich keine Erinnerung vor."))
+        elif action in ("warten", "spaeter"):
+            day = None
+            raw = request.POST.get("day", "").strip()
+            if raw:
+                try:
+                    day = timezone.datetime.fromisoformat(raw).date()
+                except ValueError:
+                    messages.error(request, _("Das Datum ist nicht lesbar."))
+                    return redirect("web:follow_ups")
+            elif action == "spaeter":
+                day = timezone.localdate() + timedelta(days=settings.JEEVES_FOLLOW_UP_DAYS)
+            sent = follow_ups.watch(sent, day=day, by_user=request.user)
+            messages.success(
+                request,
+                _("Sehr wohl. Ich fasse am %(day)s nach, wenn bis dahin keine Antwort kommt.")
+                % {"day": sent.follow_up_on.strftime("%d.%m.")},
+            )
+        elif action == "entwerfen":
+            follow_ups.draft_now(sent, by_user=request.user)
+            messages.success(
+                request, _("Ich entwerfe die Erinnerung. Sie kommt zur Freigabe in den Eingang.")
+            )
+        else:
+            raise Http404
+    except follow_ups.FollowUpError as exc:
+        messages.error(request, FOLLOW_UP_PROBLEMS.get(exc.reason, str(exc)))
+    if request.POST.get("next") == "home":
+        return redirect("web:home")
+    return redirect("web:follow_ups")
 
 
 @login_required
