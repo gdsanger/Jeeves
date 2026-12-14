@@ -2,6 +2,7 @@
 
 import datetime as dt
 import io
+import re
 import tempfile
 import zipfile
 from pathlib import Path
@@ -40,8 +41,12 @@ def xlsx(sheets: dict[str, list[list]], *, cached: dict[str, str] | None = None)
         for item in src.infolist():
             data = src.read(item)
             for formula, value in cached.items():
-                data = data.replace(
-                    f"<f>{formula}</f><v></v>".encode(), f"<f>{formula}</f><v>{value}</v>".encode()
+                # openpyxl writes "<v></v>", "<v/>" or no <v> at all, depending on its XML
+                # writer; whichever it is, it becomes the value Excel would have saved.
+                data = re.sub(
+                    rb"(<f>" + re.escape(formula.encode()) + rb"</f>)(\s*<v\s*/>|\s*<v>\s*</v>)?",
+                    rb"\1<v>" + value.encode() + rb"</v>",
+                    data,
                 )
             dst.writestr(item, data)
     return out.getvalue()
