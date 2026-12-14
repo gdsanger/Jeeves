@@ -19,12 +19,23 @@ GOOD = {
     "status": "ok",
     "answer": "Der Export filtert nach Mandant.",
     "cause": "Der Filter fehlt beim Sammelexport.",
+    "hypotheses": [
+        {
+            "hypothesis": "Filter fehlt",
+            "evidence": "core/export.py:10-20 filtert nicht",
+            "likelihood": "hoch",
+        },
+        {"hypothesis": "", "evidence": "leer", "likelihood": "niedrig"},
+    ],
     "locations": [
         {"path": "core/export.py", "lines": "10-20", "note": "Filter"},
         {"path": "core/erfunden.py", "lines": "1", "note": "gibt es nicht"},
         {"path": "../../etc/passwd", "lines": "1", "note": "außerhalb"},
     ],
     "fix_idea": "Filter ergänzen (Vorschlag).",
+    "fix_steps": ["In core/export.py den Mandantenfilter ergänzen", "Test ergänzen"],
+    "workaround": "",
+    "verification": "Export mit Mandant 2 prüfen.",
     "confidence": "mittel",
     "open_questions": ["Tritt es nur bei Mandant 2 auf?"],
 }
@@ -175,6 +186,11 @@ class ResearchTests(TestCase):
         self.assertEqual(outcome.cost_eur, call.cost_eur)
         self.assertEqual([loc["path"] for loc in outcome.result["locations"]], ["core/export.py"])
         self.assertEqual(outcome.result["dropped_locations"], 2)
+        # Hypotheses without text are dropped; steps, check and turns are kept.
+        self.assertEqual([h["hypothesis"] for h in outcome.result["hypotheses"]], ["Filter fehlt"])
+        self.assertEqual(len(outcome.result["fix_steps"]), 2)
+        self.assertEqual(outcome.result["turns"], 7)
+        self.assertIn("<repository>gdsanger/Agira</repository>", seen["prompt"])
         self.assertFalse(Path(seen["options"].cwd).exists(), "checkout is deleted")
         entry = AuditEntry.objects.get(action="agents.code_research")
         self.assertEqual(entry.details["repo"], "gdsanger/Agira")
@@ -259,10 +275,18 @@ class CloneTests(SimpleTestCase):
         from unittest import mock
 
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(cr.subprocess, "run") as run:
+            run.return_value.stdout = b"abc123 2026-12-14 Fix\n core/x.py | 2 +-\n"
             target = Path(tmp) / "repo"
             target.mkdir()
             cr.clone("gdsanger/Agira", target, token="ghp_secret", ref="main")
-        command, env = run.call_args.args[0], run.call_args.kwargs["env"]
+            history = (target / cr.HISTORY_FILE).read_text()
+        clone_call, log_call = run.call_args_list
+        command, env = clone_call.args[0], clone_call.kwargs["env"]
+        # A short history for "since the update" questions, readable as a plain file.
+        self.assertEqual(command[command.index("--depth") + 1], "30")
+        self.assertEqual(log_call.args[0][3], "log")
+        self.assertIn("core/x.py", history)
+        self.assertNotIn("ghp_secret", " ".join(log_call.args[0]))
         self.assertNotIn("ghp_secret", " ".join(command))
         self.assertEqual(command[-2], "https://github.com/gdsanger/Agira.git")
         self.assertIn("--depth", command)

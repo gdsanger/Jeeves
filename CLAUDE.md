@@ -194,7 +194,8 @@ Contract tests that guard these rules are named after the rule
     inside a fresh shallow clone, a `PreToolUse` guard on every call, no repository settings;
     the repository comes from a rule (`github_repo`), the GitHub token is read-only. Price and
     budget are checked before, the session is capped and booked from our price table; an
-    interrupted research is never restarted (ADR 0057).
+    interrupted research is never restarted (ADR 0057). Its recent history reaches it only as a
+    plain file code writes before `.git` is removed; it never gets git or a shell (ADR 0083).
   - Reconcilers (`jeeves.orchestration.reconcile`) keep a business application in step without
     a model: a *read* tool finds the cases, each becomes one proposal with a declared action
     (idempotent per case via an event), rules decide, category A runs by rule unless paused.

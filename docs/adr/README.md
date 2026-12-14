@@ -75,6 +75,7 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0069](0069-requests-become-jeeves-todos.md) | Requests become Jeeves todos, not KiGis tasks; the triage keeps newsletters to advertising | Accepted |
 | [0070](0070-second-instance-pulls-the-proven-revision.md) | A second instance pulls the revision the primary instance runs | Accepted |
 | [0080](0080-morning-briefing-built-by-code-mailed-to-christian.md) | The morning briefing is built by code and mailed to Christian without approval | Proposed |
+| [0083](0083-code-research-digs-deeper.md) | The code research digs deeper and reports hypotheses, steps and a workaround | Proposed |
 | [0081](0081-jeeves-reports-its-own-health.md) | Jeeves reports its own health | Proposed |
 | [0082](0082-push-notifications-to-the-persons-devices.md) | Push notifications to the person's devices, only for what matters | Proposed |
 | [0079](0079-follow-up-on-sent-mail-without-an-answer.md) | Sent mail without an answer is followed up, by code, with one approved reminder | Proposed |

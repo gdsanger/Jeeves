@@ -56,7 +56,10 @@ Write (all German):
 - **needs_code_research**: true if only a look into the code can tell the cause or whether the
   behaviour is intended (typical for a bug or an unclear handling question); false otherwise.
 - **code_question**: the precise question for a read-only code research in the product's
-  repository (what to find, which symptom, which function names or messages are known), or "".
+  repository, or "". Make it self-contained: the symptom, every error message verbatim, every
+  name the case gives (migration, model, table, field, view, URL, setting, version), the
+  environment (e.g. install path, database) and what the answer should deliver (cause with
+  places in the code, a fix, a workaround for the affected installation).
 - **reply**: "" on the first analysis. See follow-ups below.
 
 **Follow-ups.** When <input> has `follow_up`, Christian asks a follow-up question or wants a
