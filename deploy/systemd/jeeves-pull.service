@@ -1,0 +1,14 @@
+# Pull deployment (ADR 0070). Install: see docs/deployment.md, section "Second instance".
+[Unit]
+Description=Jeeves: deploy the proven revision
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+User=jeeves
+Group=jeeves
+ExecStart=/srv/jeeves/app/deploy/deploy-pull.sh
+# The first build downloads base images and the embedding model.
+TimeoutStartSec=45min
+SyslogIdentifier=jeeves-deploy

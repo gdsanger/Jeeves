@@ -17,9 +17,10 @@ automatically after every merge to `main` (ADR 0031). Flow:
 | `deploy/compose.yaml` | Stack: `db`, `ollama`, `migrate`, `web`, `worker` |
 | `deploy/deploy.sh` | Deployment on the box (user `jeeves`) |
 | `deploy/deploy-ssh.sh` | Forced SSH command for GitHub Actions (user `deploy`) |
+| `deploy/deploy-pull.sh`, `deploy/systemd/` | Pull deployment of a second instance (ADR 0070) |
 | `deploy/jeeves.env.example` | Template for `/etc/jeeves/jeeves.env` |
 | `deploy/Caddyfile.example` | Reverse proxy with automatic TLS |
-| `.github/workflows/deploy.yml` | Deploy after green CI on `main`, manual rollback |
+| `.github/workflows/deploy.yml` | Deploy after green CI on `main`, manual rollback, moves `stable` |
 
 ## One-time setup on the box
 
@@ -109,6 +110,42 @@ Repository → Settings → Secrets and variables → Actions:
 GitHub-hosted runners connect from changing addresses. If the box is not reachable over SSH
 from the internet (home network behind NAT), the `Deploy` workflow cannot reach it; a
 self-hosted runner on the box would then be the alternative (not set up here).
+
+## Second instance without inbound access (pull)
+
+An instance that GitHub must not reach (the ISARtec server, ADR 0070) pulls instead. It
+deploys the branch `stable`, which the `Deploy` workflow moves to a commit of `main` only after
+that commit runs on the primary instance. No secret in GitHub, no open SSH port.
+
+On that server, run steps 1 to 3 and 6 to 7 of the one-time setup above (users, code,
+configuration with its own domain and secrets, first deployment, superuser). The `deploy`
+user (last `useradd` of step 1), the sudoers entry and the forced command (steps 4 and 5)
+are not needed. Then:
+
+```bash
+# State of the pull (last deployed and failed revision)
+install -d -m 0755 -o jeeves -g jeeves /srv/jeeves/state
+
+# Optional in /etc/jeeves/jeeves.env: wait an hour before deploying a new revision
+#   JEEVES_PULL_SOAK_MINUTES=60
+
+# Timer (copied, not linked: a checkout must not change the units)
+install -m 0644 /srv/jeeves/app/deploy/systemd/jeeves-pull.service /etc/systemd/system/
+install -m 0644 /srv/jeeves/app/deploy/systemd/jeeves-pull.timer /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now jeeves-pull.timer
+```
+
+Check: `systemctl list-timers jeeves-pull.timer`, `journalctl -t jeeves-deploy`,
+`cat /srv/jeeves/state/deployed`. Run it at once: `systemctl start jeeves-pull.service`.
+
+- A revision that failed is in `/srv/jeeves/state/failed` and is not tried again; the next one
+  is. To retry: `rm /srv/jeeves/state/failed`.
+- Rollback by hand: `touch /srv/jeeves/state/paused`, then `sudo -u jeeves deploy/deploy.sh
+  <sha>`. Remove `paused` to follow `stable` again. A rollback on the primary instance moves
+  `stable` back by itself.
+- `stable` exists after the first deployment of the primary instance with this workflow;
+  until then the pull fails with "couldn't find remote ref stable".
 
 ## Operation
 
