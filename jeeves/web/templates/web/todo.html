@@ -27,6 +27,7 @@
     {% endif %}
   </div>
 </section>
+{% include "web/_matter_panel.html" with panel=matter_panel next=request.get_full_path only %}
 {% if todo.is_open %}<section class="card" id="nachfassen">
   <h2>{% translate "Im Blick behalten" %}</h2>
   <p class="muted small">{% translate "Ab dem Tag der Wiedervorlage steht die Aufgabe unter „Heute & morgen“, bis du einen neuen Tag setzt oder sie erledigst." %}</p>

@@ -11,7 +11,7 @@ model: {provider: anthropic, model: claude-opus-5-5, effort: medium}
 max_tokens: 4096
 cost_limit_eur: 0.50        # optional, per run
 label: Als Eingangsbeleg nach KiGis   # German, for buttons and suggestions (ADR 0027)
-suggest_for: [upload]       # offered after an upload without instruction; [todo]: hand-over of a todo (needs input todo_urn, ADR 0042); [mail]: "Falsch eingeordnet?" on a mail (accepts mail_urn, requires nothing else, ADR 0060)
+suggest_for: [upload]       # offered after an upload without instruction; [todo]: hand-over of a todo (needs input todo_urn, ADR 0042); [mail]: "Falsch eingeordnet?" on a mail (accepts mail_urn, requires nothing else, ADR 0060); [matter]: on a matter page (accepts matter_urn, requires nothing but matter_urn, mail_urn, options, ADR 0065)
 quick_action: false         # button on the dashboard; needs an input schema without required
 context_sources: [sentry_issue, search, agira_open_items, agira_projects, agira_similar]   # optional prompt sections built by code
 vision: false               # true: always attach the uploaded image/PDF (else only while it has no text, ADR 0047)
