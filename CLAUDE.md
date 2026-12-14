@@ -96,6 +96,11 @@ Contract tests that guard these rules are named after the rule
     skills on each attachment, inputs built by code; the chosen skill runs with normal approval,
     what ran is not undone, `mark-mail` relabels. A sentence the person keeps is a confirmed fact
     (ADR 0060).
+  - Mails the triage sorts as `info` are listed under "Info" (only `jeeves.orchestration.info`),
+    read from the triage runs and never counted towards "Braucht dich". The only state is the
+    person's acknowledgement; follow-ups (todo through `todos.capture`, another skill through
+    `reclassify`) start only by a click. The triage's `action_hint` is shown as a hint and never
+    becomes a todo by itself (ADR 0062).
   - Outline is read-only: `OutlineClient` sends only allow-listed reading endpoints (its API is
     POST-only, so the verb proves nothing). Sync is incremental with a daily full pass (ADR 0029).
   - Memory is written only through `jeeves.memory`; durable facts only after confirmation.

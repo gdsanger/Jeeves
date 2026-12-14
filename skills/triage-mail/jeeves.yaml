@@ -20,5 +20,7 @@ result_schema:
     urgent: {type: boolean}
     summary: {type: string}
     suggested_step: {type: string}
-  required: [kind, invoice_attachment_urn, product, contexts, urgent, summary, suggested_step]
+    action_hint: {type: string}
+  required:
+    [kind, invoice_attachment_urn, product, contexts, urgent, summary, suggested_step, action_hint]
   additionalProperties: false

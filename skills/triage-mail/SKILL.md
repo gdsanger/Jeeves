@@ -34,6 +34,12 @@ Decide:
 - **urgent**: true only if the mail names a deadline within a few days or an outage.
 - **summary**: two sentences in German on what the mail wants.
 - **suggested_step**: one German sentence on what should happen next.
+- **action_hint**: only for `info`: if the information still asks Christian to do something
+  himself (a device reports a fault or needs maintenance, a deadline, a parcel to collect, a
+  card that expires), one German sentence on what that is, e.g. "Filter entlüften, die Pumpe
+  meldet Luft in der Pumpenkammer." Empty if nothing is to do, and always empty for every
+  other kind (their step goes to `suggested_step`). Never invent a need; a plain confirmation
+  needs nothing. Jeeves shows it as a hint and does not create a task by itself.
 
 The <memory> section may hold how Christian corrected mails like this one before; follow it.
 

@@ -248,6 +248,9 @@ JEEVES_SUGGESTION_SKILL = env("JEEVES_SUGGESTION_SKILL", default="upload-suggest
 JEEVES_ARCHIVE_SKILL = env("JEEVES_ARCHIVE_SKILL", default="archive-private")
 # Skill that qualifies a newly captured todo (ADR 0042); empty disables qualification.
 JEEVES_TODO_QUALIFY_SKILL = env("JEEVES_TODO_QUALIFY_SKILL", default="qualify-todo")
+# The "Info" list (ADR 0062): mails the triage sorted as information, from the last days.
+JEEVES_INFO_TRIAGE_SKILL = env("JEEVES_INFO_TRIAGE_SKILL", default="triage-mail")
+JEEVES_INFO_DAYS = env.int("JEEVES_INFO_DAYS", default=14)
 # Skill that writes a reminder mail for a todo as an Outlook draft (ADR 0055).
 JEEVES_TODO_REMINDER_SKILL = env("JEEVES_TODO_REMINDER_SKILL", default="todo-reminder-mail")
 # Support cases (ADR 0057): the skill that works out a source, and the read-only code research

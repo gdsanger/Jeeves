@@ -523,3 +523,42 @@ class SupportCase(models.Model):
     @property
     def is_mail(self) -> bool:
         return self.source_urn.startswith("jeeves:mail:")
+
+
+class InfoAcknowledgement(models.Model):
+    """A mail sorted as information that the person has looked at (ADR 0062).
+
+    The "Info" list on the dashboard is built from the triage runs (kind ``info``); this row is
+    the only state it keeps: the person took note, or took note and started a follow-up (a todo,
+    another skill on the mail). Info never counts towards "Braucht dich". Deleting the row puts
+    the mail back on the list; what a follow-up started stays.
+    """
+
+    class Outcome(models.TextChoices):
+        SEEN = "seen", _("Zur Kenntnis genommen")
+        TODO = "todo", _("Aufgabe angelegt")
+        RECLASSIFIED = "reclassified", _("Anders eingeordnet")
+
+    mail_urn = models.CharField(_("Mail"), max_length=200)
+    outcome = models.CharField(
+        _("Ergebnis"), max_length=12, choices=Outcome.choices, default=Outcome.SEEN
+    )
+    # What the follow-up started: the todo or the task, empty for "seen".
+    follow_up_urn = models.CharField(_("Folgeaktion"), max_length=200, blank=True)
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    acknowledged_at = models.DateTimeField(_("Am"), auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("Info zur Kenntnis")
+        verbose_name_plural = _("Infos zur Kenntnis")
+        ordering = ["-acknowledged_at", "-pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["on_behalf_of", "mail_urn"], name="info_acknowledged_once"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.mail_urn} ({self.outcome})"

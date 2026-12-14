@@ -44,6 +44,7 @@ from jeeves.orchestration import (
     todos,
 )
 from jeeves.orchestration import autonomy as autonomy_degree
+from jeeves.orchestration import info as info_mails
 from jeeves.orchestration import mail as mail_intake
 from jeeves.orchestration import service as orchestration
 from jeeves.orchestration import uploads as upload_hand_on
@@ -124,6 +125,7 @@ def home(request):
             "kigis": dashboard.kigis(request.user),
             "agira": dashboard.agira(request.user),
             "agenda": dashboard.agenda(request.user),
+            "info": info_mails.board(request.user),
             "systems": dashboard.systems(),
             "quick_actions": orchestration.quick_actions(),
             "suggestions": suggestions,
@@ -186,6 +188,11 @@ def live_agira(request):
 @login_required
 def live_agenda(request):
     return render(request, "web/_agenda.html", {"agenda": dashboard.agenda(request.user)})
+
+
+@login_required
+def live_info(request):
+    return render(request, "web/_info.html", {"info": info_mails.board(request.user)})
 
 
 @login_required
@@ -1660,3 +1667,100 @@ def support_action(request, pk: int, action: str):
     if isinstance(outcome, Proposal):
         return redirect("web:proposal", pk=outcome.pk)
     return redirect("web:support_case", pk=case.pk)
+
+
+# --- Info: mails sorted as information (ADR 0062) ---------------------------------------------
+
+
+def _info_next(request, item=None):
+    target = request.POST.get("next", "")
+    if target == "home":
+        return redirect("web:home")
+    if target == "detail" and item is not None:
+        return redirect("web:info_detail", pk=item.mail.pk)
+    return redirect("web:info")
+
+
+@login_required
+def info_page(request):
+    return render(
+        request,
+        "web/info.html",
+        {
+            "nav": "info",
+            "items": info_mails.open_items(request.user),
+            "recent": info_mails.recently_acknowledged(request.user),
+            "days": settings.JEEVES_INFO_DAYS,
+        },
+    )
+
+
+@login_required
+def info_detail(request, pk: int):
+    item = info_mails.get(request.user, pk)
+    if item is None:
+        raise Http404
+    return render(
+        request,
+        "web/info_detail.html",
+        {
+            "nav": "info",
+            "item": item,
+            "todo_text": info_mails.todo_text(item),
+            "fact": info_mails.suggested_fact(item),
+        },
+    )
+
+
+@login_required
+@require_POST
+def info_all_seen(request):
+    count = info_mails.acknowledge_all(request.user)
+    messages.success(request, _("%(n)s Infos zur Kenntnis genommen.") % {"n": count})
+    return _info_next(request)
+
+
+@login_required
+@require_POST
+def info_action(request, pk: int, action: str):
+    item = info_mails.get(request.user, pk)
+    if item is None:
+        raise Http404
+    if action == "gesehen":
+        info_mails.acknowledge(item, by_user=request.user)
+        messages.success(request, _("Zur Kenntnis genommen."))
+    elif action == "zurueck":
+        info_mails.reopen(item, by_user=request.user)
+        messages.success(request, _("Die Info steht wieder in der Liste."))
+    elif action == "aufgabe":
+        text = request.POST.get("text") or info_mails.todo_text(item)
+        try:
+            todo = info_mails.create_todo(item, text, by_user=request.user)
+        except todos.TodoError as exc:
+            messages.error(request, TODO_PROBLEMS.get(exc.reason, str(exc)))
+            return redirect("web:info_detail", pk=pk)
+        messages.success(
+            request,
+            _("Aufgabe angelegt: %(title)s. Ich qualifiziere sie gleich.") % {"title": todo.title},
+        )
+    elif action == "umordnen":
+        remember = request.POST.get("remember", "") if request.POST.get("learn") else ""
+        try:
+            outcome = info_mails.follow_up(
+                item, request.POST.get("option", ""), by_user=request.user, remember=remember
+            )
+        except orchestration.OfferError as exc:
+            _offer_problem(request, exc)
+            return redirect("web:info_detail", pk=pk)
+        except approvals.ProposalError as exc:
+            _report(request, exc)
+            return redirect("web:info_detail", pk=pk)
+        message = _("Sehr wohl: %(label)s. Der Vorschlag kommt zur Freigabe in den Eingang.") % {
+            "label": outcome.option.label
+        }
+        if outcome.fact is not None:
+            message += " " + _("Für künftig gemerkt.")
+        messages.success(request, message)
+    else:
+        raise Http404
+    return _info_next(request, item)

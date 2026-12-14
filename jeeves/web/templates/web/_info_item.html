@@ -1,0 +1,11 @@
+{% load i18n %}<div class="item info-item{% if item.hint %} hint{% endif %}" id="info-{{ item.mail.pk }}">
+  <a class="t" href="{% url 'web:info_detail' item.mail.pk %}">{{ item.mail.subject|default:_("(ohne Betreff)") }}</a>
+  {% if item.summary %}<div class="s">{{ item.summary|truncatechars:220 }}</div>{% endif %}
+  {% if item.hint %}<div class="s"><span class="tag cat-B">{% translate "Möglicher Handlungsbedarf" %}</span> {{ item.hint }}</div>{% endif %}
+  <span class="muted small">{{ item.mail.sender }} · {{ item.received_at|date:"d.m. H:i" }}</span>
+  <div class="btns">
+    <form method="post" action="{% url 'web:info_action' item.mail.pk 'gesehen' %}" class="inline">{% csrf_token %}<input type="hidden" name="next" value="{{ next }}"><button class="btn ok small">{% translate "Zur Kenntnis genommen" %}</button></form>
+    {% if item.hint %}<form method="post" action="{% url 'web:info_action' item.mail.pk 'aufgabe' %}" class="inline">{% csrf_token %}<input type="hidden" name="next" value="{{ next }}"><button class="btn small" title="{% translate 'Legt eine Aufgabe mit dem Hinweis und einem Verweis auf die Mail an und nimmt die Info zur Kenntnis.' %}">{% translate "Aufgabe anlegen?" %}</button></form>{% endif %}
+    <a class="btn small" href="{% url 'web:info_detail' item.mail.pk %}">{% translate "Folgeaktion …" %}</a>
+  </div>
+</div>
