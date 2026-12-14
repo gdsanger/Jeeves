@@ -394,6 +394,7 @@ class GraphWriteTests(MailBase):
                 "draft_reply",
                 "send_mail",
                 "send_forward",
+                "send_follow_up",
                 "list_calendar_events",
             },
         )
@@ -408,6 +409,8 @@ class GraphWriteTests(MailBase):
             # Sending a chat mail has the same targets as its draft (ADR 0074).
             "send_mail": ["mailbox_urn", "to"],
             "send_forward": ["mail_urn", "to"],
+            # A follow-up goes to the sent mail and its one recipient (ADR 0077).
+            "send_follow_up": ["sent_mail_urn", "to"],
         }
         for tool in tools.values():
             self.assertEqual(tool.target_args, special.get(tool.name, ["mail_urn"]))
