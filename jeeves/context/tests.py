@@ -235,8 +235,14 @@ class IndexTests(TestCase):
                     raise ProviderError("down", error_type="connection")
                 return super().embed(model=model, texts=texts)
 
-        with override_provider("embeddings", OneBatchThenDown()):
+        with (
+            override_provider("embeddings", OneBatchThenDown()),
+            self.assertLogs("jeeves.context.service", "WARNING") as logs,
+        ):
             self.assertEqual(service.reindex_pending(budget_seconds=60), 0)
+        # The stop is visible in the worker log, with the error type (ADR 0075).
+        self.assertTrue(any("connection" in line for line in logs.output))
+        self.assertTrue(any("Reindex stopped" in line for line in logs.output))
         self.assertEqual(service.pending_embeddings(), chunks - service.EMBED_BATCH)
         with override_provider("embeddings", VectorProvider()):
             self.assertEqual(service.reindex_pending(budget_seconds=60), 1)

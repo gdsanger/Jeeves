@@ -232,6 +232,20 @@ JEEVES_SEARCH_SIMILARITY_FLOOR = env.float("JEEVES_SEARCH_SIMILARITY_FLOOR", def
 JEEVES_SEARCH_SIMILARITY_CEILING = env.float("JEEVES_SEARCH_SIMILARITY_CEILING", default=0.75)
 JEEVES_SEARCH_WEAK_BELOW = env.int("JEEVES_SEARCH_WEAK_BELOW", default=40)
 JEEVES_EXPERIENCE_WINDOW_DAYS = 90
+# Health checks of Jeeves itself (ADR 0075), schedule jeeves:health. The interval also decides
+# when the dashboard calls the checks themselves stuck (3 intervals without a run).
+JEEVES_HEALTH_INTERVAL_MINUTES = 10
+JEEVES_HEALTH_MAIL_STALE_MINUTES = env.int("JEEVES_HEALTH_MAIL_STALE_MINUTES", default=30)
+JEEVES_HEALTH_EMBED_STALE_MINUTES = env.int("JEEVES_HEALTH_EMBED_STALE_MINUTES", default=60)
+JEEVES_HEALTH_PULL_STALE_MINUTES = env.int("JEEVES_HEALTH_PULL_STALE_MINUTES", default=60)
+JEEVES_HEALTH_LIMIT_WARN_PERCENT = env.int("JEEVES_HEALTH_LIMIT_WARN_PERCENT", default=80)
+JEEVES_HEALTH_BUDGET_WARN_PERCENT = env.int("JEEVES_HEALTH_BUDGET_WARN_PERCENT", default=90)
+JEEVES_HEALTH_FAILURE_WINDOW_HOURS = 2
+JEEVES_HEALTH_FAILURES_ERROR = 3
+# State files of the pull deployment (ADR 0070), mounted read-only by deploy/compose.yaml.
+JEEVES_DEPLOY_STATE_DIR = env("JEEVES_DEPLOY_STATE_DIR", default="/run/jeeves/deploy-state")
+# Revision the image was built from (Dockerfile build argument).
+JEEVES_REVISION = env("JEEVES_REVISION", default="")
 JEEVES_MEMORY_MAX_FACTS_IN_PROMPT = 30
 # Two facts count as the same (ADR 0050): cosine similarity of their embeddings, or, where one
 # has none, the share of the shorter fact's words that the other contains.

@@ -175,6 +175,11 @@
 {% endif %}
 {% if proposal.retry_of_id %}<p class="small muted">{% translate "Erneuter Vorschlag zu" %} <a href="{% url 'web:proposal' proposal.retry_of_id %}">{% translate "dem abgewiesenen Vorschlag" %}</a>.</p>{% endif %}
 
+{% if limits_reached %}
+<section class="card needs" id="tageslimit">
+  <p class="status-error">{% blocktranslate with names=limits_reached|join:", " %}Tageslimit erreicht: {{ names }}. Eine Freigabe würde jetzt abgewiesen, es würde nichts gesendet. Ab Mitternacht geht es wieder, oder du hebst im Admin unter Verbindungen „Schreibaktionen pro Tag“ an.{% endblocktranslate %}</p>
+</section>
+{% endif %}
 {% if proposal.status in open_states %}
 <section class="card">
   <form method="post" class="btns">{% csrf_token %}

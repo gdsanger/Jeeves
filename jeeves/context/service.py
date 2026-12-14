@@ -25,6 +25,7 @@ fields its skill read; the file stays where ``jeeves.storage`` put it.
 from __future__ import annotations
 
 import hashlib
+import logging
 import time
 from dataclasses import dataclass
 
@@ -53,6 +54,8 @@ EXCLUDABLE = (Source.Status.INDEXED, Source.Status.KEYWORDS_ONLY, Source.Status.
 RRF_K = 60
 # A literal substring search runs for short queries only (document numbers, names).
 LITERAL_MAX_WORDS = 4
+
+logger = logging.getLogger(__name__)
 
 
 class SourceGone(Exception):
@@ -87,9 +90,12 @@ def _embed(texts: list[str], *, run_urn=None) -> list[list[float]] | None:
                 _choice(), texts[start : start + EMBED_BATCH], skill="context", run_urn=run_urn
             )
             vectors.extend(result.vectors)
-    except gateway.GatewayError:
+    except gateway.GatewayError as exc:
+        # Visible in the worker log (ADR 0075); the caller keeps the text for keyword search.
+        logger.warning("Embedding failed: %s", exc.error_type or type(exc).__name__)
         return None
     if len(vectors) != len(texts):
+        logger.warning("Embedding failed: %d vectors for %d texts", len(vectors), len(texts))
         return None
     return vectors
 
@@ -713,6 +719,9 @@ def reindex_pending(budget_seconds: float | None = None) -> int:
             break
         vectors = _embed([c.text for c in batch])
         if vectors is None:
+            logger.warning(
+                "Reindex stopped: embedding host failed, %d chunks wait", pending.count()
+            )
             break
         with transaction.atomic():
             for chunk, vector in zip(batch, vectors, strict=True):

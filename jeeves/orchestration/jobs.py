@@ -20,6 +20,7 @@ from jeeves.storage.models import Upload
 from . import (
     archive,
     calendar,
+    health,
     mail,
     noise,
     notices,
@@ -232,6 +233,10 @@ def poll_mailboxes() -> None:
 
 def poll_notices() -> None:
     notices.poll_notices()
+
+
+def check_health() -> None:
+    health.run()
 
 
 def sync_calendars() -> None:

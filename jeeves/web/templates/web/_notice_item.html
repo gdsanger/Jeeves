@@ -1,5 +1,5 @@
 {% load i18n %}<div class="item notice">
-  {% if notice.url %}<a class="t" href="{{ notice.url }}" target="_blank" rel="noopener noreferrer">{{ notice.title }}</a>{% else %}<span class="t">{{ notice.title }}</span>{% endif %}
+  {% if notice.url and notice.source == "health" %}<a class="t" href="{{ notice.url }}">{{ notice.title }}</a>{% elif notice.url %}<a class="t" href="{{ notice.url }}" target="_blank" rel="noopener noreferrer">{{ notice.title }}</a>{% else %}<span class="t">{{ notice.title }}</span>{% endif %}
   {% if notice.detail %}<div class="s">{{ notice.detail }}</div>{% endif %}
   {% if notice.reason %}<span class="tag notice-reason">{{ notice.reason }}</span>{% endif %}
   {% for link in notice.links %}<a class="tag ctx" href="{{ link.url }}" target="_blank" rel="noopener noreferrer">{{ link.label }}</a>{% endfor %}

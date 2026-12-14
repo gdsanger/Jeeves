@@ -36,6 +36,7 @@ from jeeves.memory.models import Experience, Fact
 from jeeves.orchestration import (
     archive,
     dashboard,
+    health,
     kigis_drafts,
     notices,
     outgoing_mail,
@@ -282,6 +283,7 @@ def proposal_detail(request, pk: int):
             "has_mail_editor": proposal.status == Proposal.Status.PENDING
             and any(a["mail_body"] for a in actions),
             "can_repropose": approvals.can_repropose(proposal),
+            "limits_reached": approvals.limits_reached(proposal),
             "retried_by": Proposal.objects.filter(retry_of=proposal).first(),
             "sentry_issue": sentry.short_id_of(proposal),
             "sentry_notice": sentry.notice_of(proposal),
@@ -713,6 +715,7 @@ def control_room(request):
             "nav": "control",
             "autonomy": Autonomy.current(),
             "degree": autonomy_degree.overview(request.user),
+            "health": health.overview(),
             "rows": rows,
             "open_count": Task.objects.filter(
                 on_behalf_of=request.user, status__in=Task.OPEN
