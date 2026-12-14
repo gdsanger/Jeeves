@@ -83,7 +83,7 @@ SYSTEM = {
         "cron": None,
         "args": None,
     },
-    # Sent Items for follow-ups (ADR 0078): no model call, the short cluster timeout applies.
+    # Sent Items for follow-ups (ADR 0079): no model call, the short cluster timeout applies.
     "jeeves:sent-mail": {
         "func": "jeeves.orchestration.jobs.poll_sent_mail",
         "schedule_type": Schedule.MINUTES,

@@ -20,6 +20,9 @@ classified *read* or a call fails, the section says so and the run goes on. Noth
   tool, so code ranks the compact item list (``list_items_overview``: open items and items closed
   in the last 90 days, all projects) by shared words with the source and fetches the best few in
   full (``get_item``: description and solution). The model only reads the result.
+- ``agira_item``: the Agira item a person named as the reference of a support case
+  (``inputs.agira_item``, ADR 0078), read with ``get_item`` (title, status, description,
+  solution). The number is the person's, never a model's.
 - ``skill_catalogue``: what a new skill can build on (existing skills, the tool catalogue with
   its classifications, models with a price, the format reference), for the skill that writes
   skills in the Studio (``jeeves.skills.catalogue``, ADR 0068). Read from the database and the
@@ -36,6 +39,7 @@ from jeeves.connections.mcp_client import McpError, ToolResult
 from jeeves.connections.models import Connection, Tool
 from jeeves.connections.tools import ToolRefused, call_tool
 from jeeves.context import service as context
+from jeeves.core.urn import URN, InvalidURN
 from jeeves.rules.engine import Facts, decide
 
 from . import catalogue
@@ -58,6 +62,7 @@ AGIRA_ITEM_TOOL = "get_item"
 AGIRA_SIMILAR_LINES = 12
 AGIRA_SIMILAR_DETAILS = 3
 AGIRA_DETAIL_CHARS = 2_500
+AGIRA_ITEM_CHARS = 6_000
 SOURCE_QUERY_CHARS = 600
 _WORD = re.compile(r"[\wäöüÄÖÜß]{4,}")
 
@@ -122,8 +127,15 @@ def _todo_urn(inputs: dict) -> str:
 
 
 def _source_urn(inputs: dict) -> str:
+    """Any source URN Jeeves knows (``jeeves:…`` or an Outline document ``outline:…``)."""
     urn = inputs.get("source_urn")
-    return urn if isinstance(urn, str) and urn.startswith("jeeves:") else ""
+    if not isinstance(urn, str) or not urn:
+        return ""
+    try:
+        URN.parse(urn)
+    except InvalidURN:
+        return ""
+    return urn
 
 
 def _query(inputs: dict) -> str:
@@ -135,14 +147,18 @@ def _query(inputs: dict) -> str:
         title = inputs.get("title") if isinstance(inputs.get("title"), str) else ""
         text = context.text_for(source, max_chars=SOURCE_QUERY_CHARS)
         return " ".join(f"{title} {text}".split())[:500]
-    parts = [inputs.get(key) for key in ("title", "sentry_culprit")]
-    return " ".join(p for p in parts if isinstance(p, str) and p).strip()[:500]
+    parts = [inputs.get(key) for key in ("title", "sentry_culprit", "request")]
+    return " ".join(" ".join(p for p in parts if isinstance(p, str) and p).split())[:500]
 
 
 def _own_urns(inputs: dict) -> set[str]:
     """The sources the skill already gets in their own section; search leaves them out."""
     keys = ("todo_urn", "mail_urn", "upload_urn", "source_urn")
-    return {v for k in keys if isinstance(v := inputs.get(k), str) and v}
+    own = {v for k in keys if isinstance(v := inputs.get(k), str) and v}
+    more = inputs.get("upload_urns")
+    if isinstance(more, list):
+        own |= {v for v in more if isinstance(v, str) and v}
+    return own
 
 
 def search(inputs: dict, *, on_behalf_of, contexts=(), skill: str = "") -> str:
@@ -314,6 +330,30 @@ def agira_similar(inputs: dict, *, on_behalf_of, contexts=(), skill: str = "") -
     return "<agira_similar>\n" + "\n\n".join(blocks) + "\n</agira_similar>"
 
 
+def agira_item(inputs: dict, *, on_behalf_of, contexts=(), skill: str = "") -> str:
+    item_id = inputs.get("agira_item")
+    if not isinstance(item_id, int) or isinstance(item_id, bool) or item_id < 1:
+        return ""
+    answer = _call(AGIRA_CONNECTION, AGIRA_ITEM_TOOL, {"item_id": item_id}, on_behalf_of)
+    if isinstance(answer, str):
+        return f'<agira_item id="{item_id}">\n(Agira-Item {answer}.)\n</agira_item>'
+    data = answer.structured if isinstance(answer.structured, dict) else None
+    if data is None:
+        values = [v for v in _items(answer) if isinstance(v, dict)]
+        data = values[0] if values else {}
+    if isinstance(data.get("result"), dict):
+        data = data["result"]
+    if not data:
+        text = _shorten(_result_text(answer), AGIRA_DETAIL_CHARS)
+        return f'<agira_item id="{item_id}">\n{text}\n</agira_item>'
+    parts = [_similar_line({**data, "id": item_id})]
+    for key, label in (("description", "Beschreibung"), ("solution_description", "Lösung")):
+        value = data.get(key)
+        if isinstance(value, str) and value.strip():
+            parts.append(f"{label}:\n{_shorten(value.strip(), AGIRA_ITEM_CHARS)}")
+    return f'<agira_item id="{item_id}">\n' + "\n".join(parts) + "\n</agira_item>"
+
+
 def skill_catalogue(inputs: dict, *, on_behalf_of, contexts=(), skill: str = "") -> str:
     return catalogue.section()
 
@@ -324,6 +364,7 @@ BUILDERS = {
     "agira_open_items": agira_open_items,
     "agira_projects": agira_projects,
     "agira_similar": agira_similar,
+    "agira_item": agira_item,
     "skill_catalogue": skill_catalogue,
 }
 

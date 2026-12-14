@@ -21,7 +21,7 @@ sender in the mail's thread, each saved in Drafts.
 They exist for mails Christian asks for in a chat (``jeeves.orchestration.outgoing_mail``) and
 run only as an action of a category C proposal a person approved in the app.
 
-``send_follow_up`` (ADR 0078) sends a reminder in the thread of a mail Christian sent
+``send_follow_up`` (ADR 0079) sends a reminder in the thread of a mail Christian sent
 (``jeeves.orchestration.follow_ups``), to that mail's one recipient. Recipient and mail are
 target arguments; the tool checks the recipient against the stored sent mail and refuses once
 an answer has arrived, so an approval that comes too late sends nothing.

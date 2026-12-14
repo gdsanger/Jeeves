@@ -8,9 +8,15 @@
   <div class="s">
     {% if case.assessment %}<span class="tag">{{ case.get_assessment_display }}</span>{% endif %}
     {% if case.product %}<span class="tag ctx">{{ case.product }}</span>{% endif %}
-    <span class="muted small">{% translate "Quelle:" %} {% if source_link %}<a href="{{ source_link }}">{{ case.source_title }}</a>{% else %}{{ case.source_title }}{% endif %} <span class="muted">({{ case.source_urn }})</span></span>
+    {% if case.source_urn %}<span class="muted small">{% translate "Quelle:" %} {% if source_link %}<a href="{{ source_link }}">{{ case.source_title }}</a>{% else %}{{ case.source_title }}{% endif %} <span class="muted">({{ case.source_urn }})</span></span>{% else %}<span class="muted small">{{ case.get_origin_display }} · {{ case.created_at|date:"d.m.Y H:i" }}</span>{% endif %}
   </div>
-  {% if case.status == "analysing" %}<p class="why">{% translate "Ich arbeite den Fall aus. Lade die Seite in einer Minute neu." %}</p>{% endif %}
+  {% if case.request_text %}<details{% if not case.summary %} open{% endif %}><summary class="muted small">{% translate "Frage / Problem" %}</summary><div class="prose">{{ case.request_text|linebreaksbr }}</div></details>{% endif %}
+  {% if files or matter or case.agira_item %}<div class="s small">
+    {% for f in files %}<a class="tag" href="{% url 'web:source' f.urn %}">📎 {{ f.name }}</a> {% endfor %}
+    {% if matter %}<a class="tag ctx" href="{% url 'web:matter' matter.pk %}">{% translate "Vorgang:" %} {{ matter.title }}</a>{% endif %}
+    {% if case.agira_item %}<span class="tag">{% translate "Agira" %} #{{ case.agira_item }}</span>{% endif %}
+  </div>{% endif %}
+  {% if case.status == "analysing" %}<p class="why" hx-get="{% url 'web:support_case' case.pk %}" hx-trigger="every 5s" hx-select="main" hx-target="main" hx-swap="outerHTML">{% translate "Ich arbeite am Fall. Die Seite aktualisiert sich von selbst." %}</p>{% endif %}
   {% if case.status == "failed" %}<p class="why">{% translate "Die Ausarbeitung ist fehlgeschlagen." %} {{ error_text }}</p>{% endif %}
   {% if case.summary %}<div class="prose md">{{ case.summary|markdown }}</div>{% endif %}
   {% if case.related %}<h3 class="sub">{% translate "Ähnliche Issues und Lösungen in Agira" %}</h3><div class="md">{{ case.related|markdown }}</div>{% endif %}
@@ -20,6 +26,7 @@
       {% if case.status == "ready" %}
         {% if case.issue_title %}<form method="post" action="{% url 'web:support_action' case.pk 'issue' %}" class="inline">{% csrf_token %}<button class="btn primary"{% if 'agira_project' in missing_rule or 'agira_type' in missing_rule %} disabled{% endif %}>{% translate "Issue in Agira vorschlagen" %}</button></form>{% endif %}
         {% if case.is_mail and case.answer_text %}<form method="post" action="{% url 'web:support_action' case.pk 'antwort' %}" class="inline">{% csrf_token %}<button class="btn">{% translate "Antwort als Entwurf vorschlagen" %}</button></form>{% endif %}
+        {% if not case.is_mail and case.answer_text and has_mailboxes %}<a class="btn" href="#antwort-mail">{% translate "Antwort als Mail vorschlagen" %}</a>{% endif %}
       {% endif %}
       {% if case.status != "analysing" %}<form method="post" action="{% url 'web:support_action' case.pk 'neu' %}" class="inline">{% csrf_token %}<button class="btn no">{% translate "Neu ausarbeiten" %}</button></form>{% endif %}
       <form method="post" action="{% url 'web:support_action' case.pk 'abschliessen' %}" class="inline">{% csrf_token %}<button class="btn no">{% translate "Abschließen" %}</button></form>
@@ -40,7 +47,7 @@
   <h2>{% translate "Code-Recherche" %}{% if case.research %} · {{ case.get_research_display }}{% endif %}</h2>
   <p class="muted small">{% translate "Claude Code liest das Repository aus der Regel, nur lesend (Lesen, Suchen, keine Shell, kein Schreiben). Kosten laufen über den API-Schlüssel und das Monatsbudget." %}{% if case.research_repo %} {% translate "Repository:" %} <code>{{ case.research_repo }}</code>{% endif %}</p>
   {% if case.research_recommended and not case.research %}<p class="why">{% translate "Empfehlung: Hier hilft ein Blick in den Code." %}</p>{% endif %}
-  {% if case.research == "running" %}<p class="why">{% translate "Läuft. Das dauert einige Minuten; lade die Seite später neu." %}{% if research_task %} ({{ research_task.get_status_display }}){% endif %}</p>{% endif %}
+  {% if case.research == "running" %}<p class="why"{% if case.status != "analysing" %} hx-get="{% url 'web:support_case' case.pk %}" hx-trigger="every 15s" hx-select="main" hx-target="main" hx-swap="outerHTML"{% endif %}>{% translate "Läuft. Das dauert einige Minuten; die Seite aktualisiert sich von selbst." %}{% if research_task %} ({{ research_task.get_status_display }}){% endif %}</p>{% endif %}
   {% if case.research == "failed" %}<p class="why">{% translate "Fehlgeschlagen:" %} {{ research_error_text }}</p>{% endif %}
   {% with r=case.research_result %}{% if r %}
   <div class="result">
@@ -57,6 +64,29 @@
     {% if case.research_result %}<form method="post" action="{% url 'web:support_action' case.pk 'uebernehmen' %}" class="inline">{% csrf_token %}<button class="btn">{% translate "Ergebnis ins Issue übernehmen" %}</button></form>{% endif %}
   </div>{% if not case.code_question %}<p class="muted small">{% translate "Trag unten eine Frage an den Code ein, dann lässt sich die Recherche starten." %}</p>{% endif %}{% endif %}
 </section>
+
+<section class="card" id="gespraech">
+  <h2>{% translate "Rückfragen" %}{% if conversation %}<span class="count">{{ conversation|length }}</span>{% endif %}</h2>
+  {% for m in conversation %}
+  <div class="item">
+    <div class="s muted small">{{ m.get_role_display }} · {{ m.created_at|date:"d.m. H:i" }}</div>
+    {% if m.role == "jeeves" %}<div class="md">{{ m.text|markdown }}</div>{% else %}<div class="prose">{{ m.text|linebreaksbr }}</div>{% endif %}
+  </div>
+  {% empty %}<p class="muted small">{% translate "Frag nach, wenn etwas fehlt, oder sag, was Jeeves an den Entwürfen ändern soll. Jeeves antwortet hier und passt die Entwürfe an; was du nach deiner Frage selbst änderst, bleibt." %}</p>{% endfor %}
+  {% if case.is_open and case.analysed_at and case.status != "analysing" %}<form method="post" action="{% url 'web:support_ask' case.pk %}">{% csrf_token %}
+    {{ ask_form.text }}
+    <div class="btns" style="margin-top:8px"><button class="btn primary">{% translate "Fragen" %}</button></div>
+  </form>{% endif %}
+</section>
+
+{% if case.is_open and case.status == "ready" and not case.is_mail and case.answer_text and has_mailboxes %}<section class="card" id="antwort-mail">
+  <h2>{% translate "Antwort als Mail vorschlagen" %}</h2>
+  <p class="muted small">{% translate "Der Antwortentwurf geht als neue Mail an die Adresse, die du einträgst, aus dem Postfach, das du wählst. Jeeves sendet erst nach deiner Freigabe im Eingang, einmal." %}</p>
+  <form method="post" action="{% url 'web:support_answer_mail' case.pk %}">{% csrf_token %}
+    {% for field in answer_mail_form %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% endfor %}
+    <div class="btns" style="margin-top:12px"><button class="btn">{% translate "Zur Freigabe vorschlagen" %}</button></div>
+  </form>
+</section>{% endif %}
 
 {% if case.is_open and case.status != "analysing" %}<section class="card">
   <h2>{% translate "Entwürfe bearbeiten" %}</h2>

@@ -75,7 +75,8 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0069](0069-requests-become-jeeves-todos.md) | Requests become Jeeves todos, not KiGis tasks; the triage keeps newsletters to advertising | Accepted |
 | [0070](0070-second-instance-pulls-the-proven-revision.md) | A second instance pulls the revision the primary instance runs | Accepted |
 | [0081](0081-jeeves-reports-its-own-health.md) | Jeeves reports its own health | Proposed |
-| [0078](0078-follow-up-on-sent-mail-without-an-answer.md) | Sent mail without an answer is followed up, by code, with one approved reminder | Proposed |
+| [0079](0079-follow-up-on-sent-mail-without-an-answer.md) | Sent mail without an answer is followed up, by code, with one approved reminder | Proposed |
+| [0078](0078-working-in-the-support-area.md) | Working in the support area: cases without a source, follow-ups, answer as mail | Proposed |
 | [0076](0076-new-mails-suggested-to-matters-by-topic.md) | New mails are suggested to matters by topic; the dashboard shows what is new on matters | Proposed |
 | [0075](0075-ways-forward-from-an-unclear-proposal.md) | Ways forward from an unclear proposal | Proposed |
 | [0074](0074-mail-from-the-chat-sent-through-jeeves.md) | Mail from the chat is sent through Jeeves, from the right mailbox, after approval | Proposed |

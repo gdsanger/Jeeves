@@ -1,4 +1,4 @@
-"""Following up on mail that got no answer (ADR 0078).
+"""Following up on mail that got no answer (ADR 0079).
 
 Christian writes a mail, waits for an answer, and forgets to ask again. Jeeves reads the Sent
 Items of every watched address, keeps the mails that wait for an answer and, when none has come
@@ -275,7 +275,7 @@ def _close(sent: SentMail, status: str, *, answered_by: str = "") -> None:
 
 
 def mail_arrived(mail: MailMessage) -> int:
-    """A mail arrived: it answers every waiting sent mail of its thread (ADR 0078). Called for
+    """A mail arrived: it answers every waiting sent mail of its thread (ADR 0079). Called for
     each new mail when the inbox is polled. Returns how many it closed."""
     if not mail.conversation_id or AUTO_REPLY.match(mail.subject or ""):
         return 0

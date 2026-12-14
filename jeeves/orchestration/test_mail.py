@@ -409,7 +409,7 @@ class GraphWriteTests(MailBase):
             # Sending a chat mail has the same targets as its draft (ADR 0074).
             "send_mail": ["mailbox_urn", "to"],
             "send_forward": ["mail_urn", "to"],
-            # A follow-up goes to the sent mail and its one recipient (ADR 0078).
+            # A follow-up goes to the sent mail and its one recipient (ADR 0079).
             "send_follow_up": ["sent_mail_urn", "to"],
         }
         for tool in tools.values():

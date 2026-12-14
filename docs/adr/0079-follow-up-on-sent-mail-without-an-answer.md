@@ -1,4 +1,4 @@
-# ADR 0078: Sent mail without an answer is followed up, by code, with one approved reminder
+# ADR 0079: Sent mail without an answer is followed up, by code, with one approved reminder
 
 - Status: Proposed
 - Date: 2026-12-14

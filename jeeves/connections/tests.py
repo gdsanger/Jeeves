@@ -363,7 +363,7 @@ class M365ReadOnlyContract(TestCase):
     ADR 0055: the Graph client has GET plus one ``write`` method that only sends the
     allow-listed calls. Moving goes to Deleted Items only; nothing is ever hard-deleted. A new
     mail or a forward is sent only to exactly one recipient, as the action of a proposal a person
-    approved (ADR 0074), and so is a follow-up in the thread of a sent mail (ADR 0078);
+    approved (ADR 0074), and so is a follow-up in the thread of a sent mail (ADR 0079);
     everything else is a draft."""
 
     def test_graph_client_has_no_write_methods(self):
@@ -379,7 +379,7 @@ class M365ReadOnlyContract(TestCase):
     def test_write_allow_list_is_categories_reply_trash_and_draft_only(self):
         # ADR 0056 adds two drafts: a forward (createForward) and a reply (createReply).
         # ADR 0074 adds sending a new mail (sendMail) and a forward (/forward) to one recipient.
-        # ADR 0078 adds a reply to one named recipient (the follow-up on a sent mail).
+        # ADR 0079 adds a reply to one named recipient (the follow-up on a sent mail).
         self.assertEqual(
             [method for method, _p, _c in m365.WRITE_ALLOW_LIST],
             ["PATCH", "POST", "POST", "POST", "POST", "POST", "POST", "POST", "POST", "POST"],

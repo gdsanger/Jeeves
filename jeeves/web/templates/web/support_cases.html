@@ -1,23 +1,32 @@
 {% extends "web/base.html" %}{% load i18n %}
 {% block title %}{% translate "Support" %} · Jeeves{% endblock %}
 {% block content %}
-<section class="card">
-  <h2>{% translate "Offene Support-Fälle" %}<span class="count">{{ open|length }}</span></h2>
-  <p class="muted small">{% translate "Einen Fall startest du an einer Quelle (z. B. einer Mail unter „Post“) mit „Support ausarbeiten“. Jeeves schätzt ihn ein, sucht ähnliche Agira-Issues und schreibt Entwürfe für Antwort und Issue. Hinaus geht nichts ohne deine Freigabe." %}</p>
-  {% for c in open %}
-  <div class="item">
-    <div class="t"><a href="{% url 'web:support_case' c.pk %}">{{ c.issue_title|default:c.source_title }}</a>
-      {% if c.assessment %}<span class="tag">{{ c.get_assessment_display }}</span>{% endif %}
-      {% if c.product %}<span class="tag ctx">{{ c.product }}</span>{% endif %}
-      <span class="tag{% if c.status == 'failed' %} status-error{% elif c.status == 'analysing' %} status-pending{% endif %}">{{ c.get_status_display }}</span>
-      {% if c.research == 'running' %}<span class="tag status-pending">{% translate "Code-Recherche läuft" %}</span>{% endif %}
-    </div>
-    <div class="s small muted">{{ c.source_title }} · {{ c.created_at|date:"d.m. H:i" }}</div>
-  </div>
-  {% empty %}<p class="muted">{% translate "Kein offener Fall." %}</p>{% endfor %}
+<section class="card" id="neu">
+  <h2>{% translate "Neuer Support-Fall" %}</h2>
+  <p class="muted small">{% translate "Frage, Fehler oder Wunsch hier eintippen oder einfügen. Jeeves schätzt ihn ein, sucht ähnliche Agira-Issues, liest Doku und Dateien und schreibt Entwürfe für Antwort und Issue. Am Fall kannst du nachfragen und den Code (nur lesend) durchsuchen lassen. Hinaus geht nichts ohne deine Freigabe." %}</p>
+  <form method="post" enctype="multipart/form-data">{% csrf_token %}
+    {{ form.non_field_errors }}
+    {% for field in form %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% if field.help_text %}<div class="muted small">{{ field.help_text }}</div>{% endif %}{% for e in field.errors %}<div class="msg error">{{ e }}</div>{% endfor %}{% endfor %}
+    <datalist id="support-products">{% for p in products %}<option value="{{ p }}">{% endfor %}</datalist>
+    <div class="btns" style="margin-top:12px"><button class="btn primary">{% translate "Ausarbeiten" %}</button></div>
+  </form>
+  <p class="muted small">{% translate "An einer Mail (Post) oder einer Quelle (Kontext) startest du einen Fall mit „Support ausarbeiten“; aus dem Claude-Chat mit dem Werkzeug „Support-Fall anlegen“." %}</p>
 </section>
+
+{% if busy %}<section class="card">
+  <h2>{% translate "In Arbeit" %}<span class="count">{{ busy|length }}</span></h2>
+  {% for c in busy %}{% include "web/_support_case_row.html" with c=c only %}{% endfor %}
+</section>{% endif %}
+
+<section class="card">
+  <h2>{% translate "Wartet auf dich" %}<span class="count">{{ waiting|length }}</span></h2>
+  {% for c in waiting %}{% include "web/_support_case_row.html" with c=c only %}
+  {% empty %}<p class="muted">{% translate "Kein Fall wartet auf dich." %}</p>{% endfor %}
+  {% if open %}<p class="muted small">{% blocktranslate with t=open_costs|floatformat:2 n=open|length %}KI-Kosten der {{ n }} offenen Fälle: {{ t }} €.{% endblocktranslate %}</p>{% endif %}
+</section>
+
 {% if closed %}<section class="card">
   <h2>{% translate "Abgeschlossen" %}</h2>
-  {% for c in closed %}<div class="item"><div class="t"><a href="{% url 'web:support_case' c.pk %}">{{ c.issue_title|default:c.source_title }}</a> <span class="muted small">{{ c.updated_at|date:"d.m.Y" }}</span></div></div>{% endfor %}
+  {% for c in closed %}<div class="item"><div class="t"><a href="{% url 'web:support_case' c.pk %}">{{ c.title }}</a> <span class="muted small">{{ c.updated_at|date:"d.m.Y" }}{% if c.cost_total %} · {{ c.cost_total|floatformat:2 }} €{% endif %}</span></div></div>{% endfor %}
 </section>{% endif %}
 {% endblock %}

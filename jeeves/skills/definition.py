@@ -43,6 +43,7 @@ CONTEXT_SOURCES = (
     "agira_open_items",
     "agira_projects",
     "agira_similar",
+    "agira_item",
     "skill_catalogue",
 )
 SUGGEST_FOR = ("upload", "todo", "mail", "matter")

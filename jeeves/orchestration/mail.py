@@ -100,7 +100,7 @@ def poll_mailboxes(*, client_factory=None) -> int:
                 continue  # seen before (delta replays a changed mail)
             recorded += 1
             _queue_ingest(mail.pk)
-            # An answer in the thread of a mail Christian sent ends its follow-up (ADR 0078).
+            # An answer in the thread of a mail Christian sent ends its follow-up (ADR 0079).
             follow_ups.mail_arrived(mail)
     return recorded
 

@@ -198,7 +198,7 @@ class Mailbox(models.Model):
         blank=True,
         help_text=_("Kontexte, die neue Mails dieses Postfachs als Hinweis tragen (F30)."),
     )
-    # Sent Items of this address, read for follow-ups (ADR 0078). Only one mailbox row per
+    # Sent Items of this address, read for follow-ups (ADR 0079). Only one mailbox row per
     # connection and address reads them (the first, as for senders); its own delta link.
     watch_sent = models.BooleanField(
         _("Gesendete Mails nachfassen"),
@@ -319,7 +319,7 @@ class OAuthGrant(models.Model):
 
 
 class SentMail(models.Model):
-    """A mail sent from a watched address, read from its Sent Items (ADR 0078).
+    """A mail sent from a watched address, read from its Sent Items (ADR 0079).
 
     Header data plus the mail's own new text (Graph ``uniqueBody``, without the quoted thread),
     cut short: what the follow-up skill needs to write a reminder. Whether it waits for an
