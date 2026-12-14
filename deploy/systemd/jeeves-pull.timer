@@ -1,0 +1,11 @@
+# Checks every 10 minutes whether the primary instance runs a newer revision (ADR 0070).
+[Unit]
+Description=Jeeves: check for a proven revision
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=10min
+RandomizedDelaySec=60
+
+[Install]
+WantedBy=timers.target
