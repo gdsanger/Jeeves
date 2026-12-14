@@ -32,7 +32,7 @@ from dataclasses import dataclass
 from django.conf import settings
 from django.contrib.postgres.search import SearchQuery, SearchRank, SearchVector
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Min, Q
 from django.utils import timezone
 from pgvector.django import CosineDistance
 
@@ -685,6 +685,31 @@ def search(
         )
         for pk, score in best
     ]
+
+
+def similarity_to(text: str, urns: list[str]) -> dict[str, float] | None:
+    """How close ``text`` is in meaning to each of the sources ``urns``: per source the cosine
+    similarity of its closest chunk (ADR 0076). Measured by code, no model judges it.
+
+    Hidden and removed sources and chunks without a current embedding take no part. ``None`` if
+    the embedding host is down (the caller tries again later), ``{}`` if nothing compares."""
+    text = (text or "").strip()
+    if not text or not urns:
+        return {}
+    vectors = _embed([text])
+    if not vectors:
+        return None
+    rows = (
+        Chunk.objects.filter(
+            source__urn__in=list(urns),
+            source__status__in=[Source.Status.INDEXED, Source.Status.KEYWORDS_ONLY],
+            embedding__isnull=False,
+            embedding_model=settings.JEEVES_EMBEDDINGS_MODEL,
+        )
+        .values("source__urn")
+        .annotate(distance=Min(CosineDistance("embedding", vectors[0])))
+    )
+    return {row["source__urn"]: 1 - float(row["distance"]) for row in rows}
 
 
 def _contexts_filter(contexts: list[str]) -> Q:

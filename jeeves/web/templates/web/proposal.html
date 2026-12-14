@@ -131,8 +131,46 @@
     </details>
     {% endif %}
   </div>
-  {% empty %}<p class="muted">{% if proposal.status == "unclear" %}{% translate "Keine Aktionen. Jeeves war sich nicht sicher: sieh es dir an, dann „Erledigt“, wenn du dich selbst darum gekümmert hast, oder „Verwerfen“, wenn nichts zu tun war." %}{% else %}{% translate "Keine Aktionen." %}{% endif %}</p>{% endfor %}
+  {% empty %}<p class="muted">{% if proposal.status == "unclear" %}{% translate "Keine Aktionen. Jeeves war sich nicht sicher. Unter „Wie weiter?“ kannst du es erneut versuchen lassen, eine Aufgabe daraus machen oder die Mail bzw. Datei anders weitergeben; „Erledigt“, wenn du dich selbst darum gekümmert hast, „Verwerfen“, wenn nichts zu tun war." %}{% else %}{% translate "Keine Aktionen." %}{% endif %}</p>{% endfor %}
 {% if kigis_send %}</details>{% else %}</section>{% endif %}
+
+{% if unclear %}
+<section class="card needs" id="wie-weiter">
+  <h2>{% translate "Wie weiter?" %}</h2>
+  {% if unclear_subject %}<p class="small">{% translate "Es geht um:" %} {% if unclear_source %}<a href="{% url 'web:source' unclear_subject.urn %}">{{ unclear_subject.title|default:unclear_subject.urn }}</a>{% else %}{{ unclear_subject.urn }}{% endif %}</p>{% endif %}
+  {% if unclear_retry %}
+  <form method="post" action="{% url 'web:proposal_unclear_retry' proposal.pk %}">{% csrf_token %}
+    <span class="label">{% translate "Erneut versuchen" %}</span>
+    {% if unclear_retry.hint_key %}
+    <textarea name="hint" rows="2" maxlength="1000" style="width:100%" placeholder="{% translate 'Dein Hinweis (optional), z. B. „Bug in Fura, gehört ins Projekt Optana“ oder „ist eine Rechnung für Perculasoft“' %}"></textarea>
+    {% endif %}
+    <div class="btns"><button class="btn ok">{% if unclear_retry.hint_key %}{% translate "Mit Hinweis erneut versuchen" %}{% else %}{% translate "Erneut versuchen" %}{% endif %}</button>
+    <span class="muted small">{% translate "Läuft mit denselben Eingaben noch einmal; der neue Vorschlag kommt wie gewohnt zur Freigabe, dieser hier wird geschlossen." %}</span></div>
+  </form>
+  {% endif %}
+  <form method="post" action="{% url 'web:proposal_unclear_todo' proposal.pk %}" style="margin-top:12px">{% csrf_token %}
+    <span class="label">{% translate "Als Aufgabe übernehmen" %}</span>
+    <textarea name="text" rows="4" maxlength="4000" style="width:100%">{{ unclear_todo_text }}</textarea>
+    <div class="btns"><button class="btn ok">{% translate "Als Aufgabe notieren" %}</button>
+    <span class="muted small">{% translate "Ich qualifiziere sie und biete dir die Übergaben an (Agira, KiGis …). Der Vorschlag gilt damit als erledigt." %}</span></div>
+  </form>
+  {% if unclear_source %}
+  <div class="btns" style="margin-top:12px">
+    <a class="btn small" href="{% url 'web:source' unclear_subject.urn %}#aktionen" title="{% translate 'Antworten, weiterleiten, Brief, Handlungsempfehlung' %}">{% translate "Alle Aktionen an der Quelle" %}</a>
+    {% if unclear_support %}{% include "web/_support_button.html" with source_urn=unclear_subject.urn csrf_token=csrf_token only %}{% endif %}
+  </div>
+  {% if unclear_offers %}
+  <form method="post" action="{% url 'web:source_action' unclear_subject.urn 'skills' %}" style="margin-top:12px">{% csrf_token %}
+    <span class="label">{% translate "Passende Skills vorschlagen" %}</span>
+    <input type="text" name="instruction" maxlength="1000" style="width:100%" placeholder="{% translate 'Was soll passieren? (optional)' %}">
+    <div class="btns"><button class="btn">{% translate "Vorschläge holen" %}</button>
+    <span class="muted small">{% translate "Die Vorschläge stehen danach an der Quelle; nichts läuft vor deinem Klick." %}</span></div>
+  </form>
+  {% endif %}
+  {% endif %}
+</section>
+{% if unclear_matter_panel %}{% include "web/_matter_panel.html" with panel=unclear_matter_panel next=request.get_full_path csrf_token=csrf_token only %}{% endif %}
+{% endif %}
 
 {% if hand_on %}
 <section class="card">
@@ -146,8 +184,8 @@
 
 {% if reclassify_options %}
 <section class="card">
-  <details{% if reclassify_done %} open{% endif %}>
-    <summary><h2 style="display:inline">{% translate "Falsch eingeordnet?" %}</h2></summary>
+  <details{% if reclassify_done or unclear %} open{% endif %}>
+    <summary><h2 style="display:inline">{% if unclear %}{% translate "Stattdessen" %}{% else %}{% translate "Falsch eingeordnet?" %}{% endif %}</h2></summary>
     <p class="muted small">{% translate "Wähle, was stattdessen mit der Mail passieren soll. Der gewählte Skill liest dieselbe Mail bzw. denselben Anhang und kommt mit normaler Freigabe in den Eingang. Was schon ausgeführt ist, bleibt; die Outlook-Markierung passt Jeeves an." %}</p>
     {% if reclassify_done %}<p class="small">{% translate "Schon gestartet:" %} {% for task in reclassify_done %}<span class="tag">{{ task.name }} · {{ task.get_status_display }}</span> {% endfor %}</p>{% endif %}
     <form method="post" action="{% url 'web:proposal_reclassify' proposal.pk %}">{% csrf_token %}
