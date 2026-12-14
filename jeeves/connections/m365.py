@@ -24,6 +24,7 @@ a time window, with a field list that leaves out the body and the attendees.
 from __future__ import annotations
 
 import base64
+import html
 import logging
 import re
 import time
@@ -494,6 +495,13 @@ def move_to_trash(mailbox: Mailbox, graph_id: str, *, client: GraphClient | None
     return moved.get("id") or graph_id
 
 
+def _comment_html(text: str) -> str:
+    """Graph puts ``comment`` into the HTML body of a reply or forward, where plain line breaks
+    collapse into one paragraph (2026-12-14). Escape the text and keep each line break as
+    ``<br>``."""
+    return html.escape(text).replace("\r\n", "\n").replace("\n", "<br>\n")
+
+
 def reply(mailbox: Mailbox, graph_id: str, text: str, *, client: GraphClient | None = None):
     """Reply to the sender of a mail from its mailbox. Graph picks the recipient from the mail;
     the mailbox's signature is appended by code."""
@@ -501,7 +509,9 @@ def reply(mailbox: Mailbox, graph_id: str, text: str, *, client: GraphClient | N
     body = text.strip()
     if mailbox.signature.strip():
         body += "\n\n" + mailbox.signature.strip()
-    client.write("POST", _message_path(mailbox, graph_id) + "/reply", {"comment": body})
+    client.write(
+        "POST", _message_path(mailbox, graph_id) + "/reply", {"comment": _comment_html(body)}
+    )
 
 
 def create_draft(
@@ -550,7 +560,7 @@ def create_forward(
     created = client.write(
         "POST",
         _message_path(mailbox, graph_id) + "/createForward",
-        {"comment": text, "toRecipients": [{"emailAddress": {"address": to}}]},
+        {"comment": _comment_html(text), "toRecipients": [{"emailAddress": {"address": to}}]},
     )
     return {"id": created.get("id", ""), "web_link": created.get("webLink", "")}
 
@@ -565,7 +575,7 @@ def create_reply_draft(
     if mailbox.signature.strip():
         body += "\n\n" + mailbox.signature.strip()
     created = client.write(
-        "POST", _message_path(mailbox, graph_id) + "/createReply", {"comment": body}
+        "POST", _message_path(mailbox, graph_id) + "/createReply", {"comment": _comment_html(body)}
     )
     return {"id": created.get("id", ""), "web_link": created.get("webLink", "")}
 

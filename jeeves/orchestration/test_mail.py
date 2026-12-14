@@ -355,8 +355,23 @@ class GraphWriteTests(MailBase):
         ][0]
         self.assertTrue(post.url.path.endswith("/messages/m1/reply"))
         self.assertEqual(
-            json.loads(post.content), {"comment": "Danke, erhalten.\n\nViele Grüße\nChristian"}
+            json.loads(post.content),
+            {"comment": "Danke, erhalten.<br>\n<br>\nViele Grüße<br>\nChristian"},
         )
+
+    def test_reply_keeps_line_breaks_and_escapes_the_text(self):
+        # Graph puts the comment into the HTML body: plain line breaks collapsed into one
+        # paragraph in a sent reply (2026-12-14).
+        stub = Graph()
+        tools = M365Tools(self.conn, graph=self.graph(stub))
+        tools.call_tool(
+            "reply_to_mail",
+            {"mail_urn": str(self.mail().urn), "text": "Hi Nico,\r\n\r\nA < B & C\n\nLG"},
+        )
+        post = [r for r in stub.requests if r.url.path.endswith("/reply")][0]
+        comment = json.loads(post.content)["comment"]
+        self.assertTrue(comment.startswith("Hi Nico,<br>\n<br>\nA &lt; B &amp; C<br>\n<br>\nLG"))
+        self.assertNotIn("\r", comment)
 
     def test_mail_of_another_connection_is_not_found(self):
         other = Connection.objects.create(name="Andere", slug="m365b", kind="m365")
