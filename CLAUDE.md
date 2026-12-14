@@ -204,7 +204,7 @@ Contract tests that guard these rules are named after the rule
     goes only through `jeeves.orchestration.outgoing_mail`: code picks the mailbox from the mail,
     a named sender or the context labels and asks when it is unclear, never guesses; the
     proposal is category C, fixed, and is sent once after approval in the app (ADR 0074,
-    ADR 0075).
+    ADR 0077).
   - The morning briefing is built only by `jeeves.orchestration.briefing`, by code from the
     dashboard's snapshots, no model, once a day. Its mail is the one write without approval:
     mailbox and recipient from settings only, the recipient must be one of Jeeves' own mailboxes,
