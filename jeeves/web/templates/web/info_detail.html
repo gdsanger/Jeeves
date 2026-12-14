@@ -1,0 +1,49 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{% translate "Info" %} · Jeeves{% endblock %}
+{% block content %}
+{% with mail=item.mail ack=item.acknowledgement %}
+<section class="card">
+  <p class="small"><a href="{% url 'web:info' %}">← {% translate "Info" %}</a></p>
+  <h2>{{ mail.subject|default:_("(ohne Betreff)") }}</h2>
+  <p class="muted small">{{ mail.sender }} · {{ item.received_at|date:"d.m.Y H:i" }} · {{ mail.mailbox.address }}</p>
+  {% if item.summary %}<p>{{ item.summary }}</p>{% endif %}
+  {% if item.hint %}<p><span class="tag cat-B">{% translate "Möglicher Handlungsbedarf" %}</span> {{ item.hint }}</p>{% endif %}
+  {% if item.suggested_step and item.suggested_step != item.hint %}<p class="muted small">{% translate "Nächster Schritt laut Einordnung:" %} {{ item.suggested_step }}</p>{% endif %}
+  <div class="btns">
+    <a class="btn small" href="{% url 'web:source' item.mail_urn %}">{% translate "Mail ansehen" %}</a>
+    {% if item.proposal %}<a class="btn small" href="{% url 'web:proposal' item.proposal.pk %}">{% translate "Vorschlag im Eingang" %}</a>{% endif %}
+  </div>
+  {% if ack %}
+  <p class="small"><span class="tag {% if ack.outcome == 'seen' %}cat-A{% else %}ctx{% endif %}">{{ ack.get_outcome_display }}</span> <span class="muted">{{ ack.acknowledged_at|date:"d.m. H:i" }}</span></p>
+  <form method="post" action="{% url 'web:info_action' mail.pk 'zurueck' %}" class="inline">{% csrf_token %}<input type="hidden" name="next" value="detail"><button class="btn no small">{% translate "Zurück in die Liste" %}</button></form>
+  {% elif item.corrected %}
+  <p class="muted small">{% translate "Diese Mail wurde schon anders eingeordnet." %}</p>
+  {% else %}
+  <form method="post" action="{% url 'web:info_action' mail.pk 'gesehen' %}" class="inline">{% csrf_token %}<input type="hidden" name="next" value="list"><button class="btn ok">{% translate "Zur Kenntnis genommen" %}</button></form>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>{% translate "Aufgabe anlegen" %}</h2>
+  <p class="muted small">{% translate "Wird eine normale Aufgabe: ich qualifiziere sie und biete dir die Übergaben an. Die Info gilt damit als zur Kenntnis genommen." %}</p>
+  <form method="post" action="{% url 'web:info_action' mail.pk 'aufgabe' %}">{% csrf_token %}<input type="hidden" name="next" value="list">
+    <textarea name="text" rows="4" maxlength="4000" style="width:100%">{{ todo_text }}</textarea>
+    <div class="btns"><button class="btn ok">{% translate "Als Aufgabe notieren" %}</button></div>
+  </form>
+</section>
+
+{% if item.options %}
+<section class="card">
+  <h2>{% translate "Anders einordnen" %}</h2>
+  <p class="muted small">{% translate "Doch mehr als eine Info? Der gewählte Skill liest dieselbe Mail bzw. denselben Anhang und kommt mit normaler Freigabe in den Eingang, z. B. als Agira-Issue oder KiGis-Aufgabe. Die Outlook-Markierung passt Jeeves an." %}</p>
+  <form method="post" action="{% url 'web:info_action' mail.pk 'umordnen' %}">{% csrf_token %}<input type="hidden" name="next" value="list">
+    <label class="small"><input type="checkbox" name="learn" value="1"> {% translate "Für künftig merken (als bestätigter Fakt im Gedächtnis; „[deine Wahl]“ ersetzt Jeeves durch den Knopf, den du drückst):" %}</label>
+    <textarea name="remember" rows="2" maxlength="300" style="width:100%">{{ fact }}</textarea>
+    <div class="btns">
+      {% for option in item.options %}<button class="btn" name="option" value="{{ option.key }}" title="{{ option.description }}">{{ option.label }}{% if option.attachment %} · {{ option.attachment|truncatechars:40 }}{% endif %}</button>{% endfor %}
+    </div>
+  </form>
+</section>
+{% endif %}
+{% endwith %}
+{% endblock %}

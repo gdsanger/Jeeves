@@ -1,0 +1,7 @@
+{% load i18n %}<div id="info" class="card info" hx-get="{% url 'web:live_info' %}" hx-trigger="every 60s" hx-swap="outerHTML">
+  <h2><a href="{% url 'web:info' %}" style="color:inherit;text-decoration:none">{% translate "Info" %}</a>{% if info.count %}<span class="count">{{ info.count }}</span>{% endif %}</h2>
+  {% for item in info.items %}{% include "web/_info_item.html" with item=item next="home" csrf_token=csrf_token only %}
+  {% empty %}<p class="muted">{% translate "Nichts Neues zum Drüberschauen." %}</p>{% endfor %}
+  {% if info.count > info.items|length %}<p class="small"><a href="{% url 'web:info' %}">{% blocktranslate with n=info.count %}Alle {{ n }} anzeigen{% endblocktranslate %}</a></p>{% endif %}
+  <p class="muted small">{% blocktranslate with days=info.days %}Mails, die ich als Information eingeordnet habe (letzte {{ days }} Tage). Zählt nicht zu „Braucht dich“.{% endblocktranslate %}</p>
+</div>
