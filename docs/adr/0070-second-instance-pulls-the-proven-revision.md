@@ -47,4 +47,4 @@ repository or its GitHub settings, and nothing of the private instance reaches I
 - A manual deployment on the ISARtec server is overwritten by the next pull unless `paused`
   exists.
 - A failed pull deployment shows only in `journalctl -t jeeves-deploy` and in the failed unit
-  `jeeves-pull.service`; no notice in Jeeves.
+  `jeeves-pull.service`; no notice in Jeeves (since ADR 0081 Jeeves reports it itself).

@@ -15,7 +15,7 @@ from jeeves.ai import gateway
 from jeeves.approvals.models import Proposal
 from jeeves.connections.health import overview
 
-from . import backup, calendar
+from . import backup, calendar, health
 from .models import Autonomy, CalendarEvent, Notice, Task, Todo
 from .notices import WATCHES, board_notices, open_notices, watch_ready
 
@@ -71,6 +71,7 @@ def systems() -> dict:
         "cost_month": gateway.month_to_date_eur(),
         "budget": settings.JEEVES_AI_MONTHLY_BUDGET_EUR,
         "backup": backup.status(),
+        "health": health.overview(),
     }
 
 

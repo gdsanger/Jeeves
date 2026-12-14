@@ -22,7 +22,7 @@ from jeeves.connections import mail_html
 from jeeves.connections.m365_tools import MAIL_BODY_ARGS
 from jeeves.connections.mcp_client import McpError
 from jeeves.connections.models import Connection
-from jeeves.connections.tools import ToolRefused, call_tool
+from jeeves.connections.tools import ToolRefused, call_tool, limit_reached
 from jeeves.core.urn import URN, InvalidURN
 from jeeves.storage.models import Upload
 
@@ -321,6 +321,20 @@ NOT_SENT = {
     "blocked",
     "removed",
 }
+
+
+def limits_reached(proposal: Proposal) -> list[str]:
+    """Names of the connections whose daily write limit is used up, for a proposal that still
+    waits: approving it now would be refused by the tool gate (ADR 0081). Shown before the
+    click; the limit itself is never raised by code."""
+    if proposal.status not in Proposal.OPEN:
+        return []
+    slugs = {a.get("connection") for a in proposal.actions if isinstance(a.get("connection"), str)}
+    return [
+        c.name
+        for c in Connection.objects.filter(slug__in=slugs, enabled=True).order_by("name")
+        if limit_reached(c)
+    ]
 
 
 def can_repropose(proposal: Proposal) -> bool:
