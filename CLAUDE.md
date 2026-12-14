@@ -200,7 +200,7 @@ Contract tests that guard these rules are named after the rule
     goes only through `jeeves.orchestration.outgoing_mail`: code picks the mailbox from the mail,
     a named sender or the context labels and asks when it is unclear, never guesses; the
     proposal is category C, fixed, and is sent once after approval in the app (ADR 0074,
-    ADR 0075).
+    ADR 0077).
 - `api`, `mcp_server` and `web` contain no business logic; they call services.
 - The Jeeves MCP server (`/mcp`) needs an OAuth token of Jeeves' own authorization server; the
   token's user is the principal. It offers no tool to approve, accept skill drafts, change

@@ -1,4 +1,4 @@
-# ADR 0075: The quick actions tile offers fixed shortcuts; a new mail can be written in the app
+# ADR 0077: The quick actions tile offers fixed shortcuts; a new mail can be written in the app
 
 - Status: Proposed
 - Date: 2026-12-14

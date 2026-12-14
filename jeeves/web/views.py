@@ -1217,7 +1217,7 @@ NEW_MAIL_PROBLEMS = {
 
 @login_required
 def mail_new(request):
-    """Write a new mail in the app ("Neue Mail", ADR 0075). It becomes the same category C
+    """Write a new mail in the app ("Neue Mail", ADR 0077). It becomes the same category C
     proposal as a mail from the chat; Jeeves sends it only after approval."""
     mailboxes = outgoing_mail.senders()
     form = NewMailForm(request.POST or None, mailboxes=mailboxes)

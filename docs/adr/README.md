@@ -76,7 +76,7 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0070](0070-second-instance-pulls-the-proven-revision.md) | A second instance pulls the revision the primary instance runs | Accepted |
 | [0075](0075-ways-forward-from-an-unclear-proposal.md) | Ways forward from an unclear proposal | Proposed |
 | [0074](0074-mail-from-the-chat-sent-through-jeeves.md) | Mail from the chat is sent through Jeeves, from the right mailbox, after approval | Proposed |
-| [0075](0075-quick-actions-and-new-mail-in-the-app.md) | The quick actions tile offers fixed shortcuts; a new mail can be written in the app | Proposed |
+| [0077](0077-quick-actions-and-new-mail-in-the-app.md) | The quick actions tile offers fixed shortcuts; a new mail can be written in the app | Proposed |
 | [0073](0073-mail-bodies-edited-as-html-before-approval.md) | Mail bodies are edited as HTML before approval; a refused proposal can be proposed again | Accepted |
 | [0072](0072-advertising-spam-and-routine-notices-stay-out-of-the-context.md) | Advertising, spam and routine notices stay out of the context | Accepted |
 | [0071](0071-mail-files-in-the-context.md) | Uploaded mail files (.eml, .msg) are read into the context by code | Accepted |
