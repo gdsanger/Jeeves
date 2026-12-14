@@ -282,6 +282,19 @@ JEEVES_CODE_RESEARCH_TIMEOUT = 20 * 60
 JEEVES_MATTER_ITEM_MAX_CHARS = env.int("JEEVES_MATTER_ITEM_MAX_CHARS", default=6_000)
 JEEVES_MATTER_PROMPT_MAX_CHARS = env.int("JEEVES_MATTER_PROMPT_MAX_CHARS", default=40_000)
 JEEVES_MATTER_SENDER_SUGGESTIONS = env.int("JEEVES_MATTER_SENDER_SUGGESTIONS", default=20)
+# Suggestion by topic (ADR 0076): a new mail is compared with the open matters once, after the
+# delay (the triage hides noise first) and only within the days after its arrival. The closest
+# matters at or above the similarity (cosine, BGE-M3) get it as a suggestion, at most this many.
+# Budget + JEEVES_EMBEDDINGS_HTTP_TIMEOUT stay below Q_CLUSTER["timeout"] (contract test).
+JEEVES_MATTER_TOPIC_MIN_SIMILARITY = env.float("JEEVES_MATTER_TOPIC_MIN_SIMILARITY", default=0.7)
+JEEVES_MATTER_TOPIC_SUGGESTIONS = env.int("JEEVES_MATTER_TOPIC_SUGGESTIONS", default=2)
+JEEVES_MATTER_TOPIC_DAYS = env.int("JEEVES_MATTER_TOPIC_DAYS", default=3)
+JEEVES_MATTER_TOPIC_DELAY_MINUTES = env.int("JEEVES_MATTER_TOPIC_DELAY_MINUTES", default=15)
+JEEVES_MATTER_TOPIC_TEXT_CHARS = 1500
+JEEVES_MATTER_TOPIC_BATCH = 30
+JEEVES_MATTER_TOPIC_BUDGET_SECONDS = 60
+# The dashboard card "Vorgänge" lists mails attached by their thread within these days.
+JEEVES_MATTER_BOARD_DAYS = env.int("JEEVES_MATTER_BOARD_DAYS", default=2)
 
 # Orchestration (ADR 0026): a running task or agent run whose last sign of life is older than
 # Q_CLUSTER["retry"] plus this margin counts as interrupted and is recovered.

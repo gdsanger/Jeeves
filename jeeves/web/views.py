@@ -160,6 +160,7 @@ def home(request):
             "agira": dashboard.agira(request.user),
             "agenda": dashboard.agenda(request.user),
             "info": info_mails.board(request.user),
+            "matters_board": _matters_board(request.user),
             "systems": dashboard.systems(),
             "quick_actions": orchestration.quick_actions(),
             "suggestions": suggestions,
@@ -227,6 +228,19 @@ def live_agenda(request):
 @login_required
 def live_info(request):
     return render(request, "web/_info.html", {"info": info_mails.board(request.user)})
+
+
+def _matters_board(user) -> dict:
+    """The dashboard card "Vorgänge" (ADR 0076): suggestions to decide, mails attached by thread."""
+    board = matter_service.board(user)
+    for row in board["suggested"] + board["attached"]:
+        row["href"] = _item_href(row)
+    return board
+
+
+@login_required
+def live_matters(request):
+    return render(request, "web/_matters_board.html", {"board": _matters_board(request.user)})
 
 
 @login_required
@@ -1217,7 +1231,7 @@ NEW_MAIL_PROBLEMS = {
 
 @login_required
 def mail_new(request):
-    """Write a new mail in the app ("Neue Mail", ADR 0075). It becomes the same category C
+    """Write a new mail in the app ("Neue Mail", ADR 0077). It becomes the same category C
     proposal as a mail from the chat; Jeeves sends it only after approval."""
     mailboxes = outgoing_mail.senders()
     form = NewMailForm(request.POST or None, mailboxes=mailboxes)
@@ -2267,6 +2281,10 @@ def matter_action(request, pk: int, action: str):
             matter_service.detach(matter, _item_id(post), by_user=user)
         elif action in ("annehmen", "ablehnen"):
             matter_service.decide(matter, _item_id(post), accept=action == "annehmen", by_user=user)
+            back = post.get("next", "")
+            if back == "home":  # decided on the dashboard card: stay there (ADR 0076)
+                messages.success(request, MATTER_DONE[action])
+                return redirect("web:home")
         elif action == "skill":
             form = MatterSkillForm(post, mails=matter_service.mails(matter))
             data = form.cleaned_data if form.is_valid() else {}
@@ -2297,11 +2315,14 @@ def matter_panel(request, urn: str) -> dict:
     return {
         "urn": urn,
         "holding": context_matters.matters_with(urn).filter(on_behalf_of=request.user),
-        "suggested": MatterItem.objects.filter(
-            urn=urn,
-            state=MatterItem.State.SUGGESTED,
-            matter__in=matters,
-        ).select_related("matter"),
+        "suggested": [
+            {"item": item, "matter": item.matter, "percent": matter_service.percent(item)}
+            for item in MatterItem.objects.filter(
+                urn=urn,
+                state=MatterItem.State.SUGGESTED,
+                matter__in=matters,
+            ).select_related("matter")
+        ],
         "form": MatterAttachForm(matters=matters),
     }
 
