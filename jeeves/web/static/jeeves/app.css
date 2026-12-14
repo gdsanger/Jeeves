@@ -94,6 +94,8 @@ main.dashboard > .msg{grid-column:1/-1}
 .agenda .a{grid-template-columns:96px 1fr}.agenda .time{white-space:nowrap}.agenda .a.free{opacity:.65}.agenda .sub:first-of-type{margin-top:0}.agenda h3.sub+.a{border-top:0}
 .sys{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px}
 .sys div{display:flex;align-items:center;gap:8px;font-size:13px}
+.health-sum{margin-top:10px;display:grid;gap:4px}.health-sum a{display:flex;align-items:center;gap:8px;font-size:13px;color:inherit;text-decoration:none}.health-sum div{display:flex;align-items:center;gap:8px;color:var(--muted)}
+a.chip{text-decoration:none}
 .costs{display:flex;gap:14px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
 .costs div{flex:1}.costs b{font-size:18px;font-weight:600;display:block}.costs span{color:var(--muted);font-size:11.5px}
 .quick{display:flex;flex-wrap:wrap;gap:8px}
