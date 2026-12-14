@@ -1828,6 +1828,8 @@ def info_detail(request, pk: int):
             "item": item,
             "todo_text": info_mails.todo_text(item),
             "fact": info_mails.suggested_fact(item),
+            # A request often belongs to a topic (ADR 0069): the same panel as on the source.
+            "matter_panel": matter_panel(request, item.mail_urn),
         },
     )
 

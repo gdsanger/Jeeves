@@ -22,8 +22,19 @@ Decide:
     without an amount, newsletters.
   - `info`: information without a needed step (confirmations, notifications, delivery and
     shipping notices). A receipt with an amount and a billing document is `invoice`, not
-    `info`.
-  - `newsletter`: marketing, newsletters, automated mass mail.
+    `info`. Also `info`, even when sent automatically to many recipients:
+    - account, contract, tax, compliance or platform notices from a provider Christian uses
+      (e.g. a marketplace asks for tax data, a supplier asks to confirm e-invoicing data, a
+      developer platform announces new obligations), and security or monitoring reports;
+    - notifications from social and business networks (LinkedIn, XING): invitations,
+      messages, birthdays;
+    - automatic mails from Christian's own applications (KiGis, Agira, Findus, MoneyPlan,
+      Jeeves), e.g. a daily overview;
+    - replies to a meeting invitation ("Angenommen", "Abgelehnt", "Mit Vorbehalt",
+      "Accepted", "Declined", "Tentative"), even without any text.
+  - `newsletter`: advertising only: marketing newsletters, offers, promotions. If a mass mail
+    concerns one of Christian's accounts, contracts or products, it is `info`, not
+    `newsletter`.
   - `spam`: unsolicited, suspicious or phishing mail.
   - `personal`: private mail from people Christian knows.
 - **invoice_attachment_urn**: for `invoice`, the URN of the attachment that is the invoice
@@ -42,5 +53,8 @@ Decide:
   needs nothing. Jeeves shows it as a hint and does not create a task by itself.
 
 The <memory> section may hold how Christian corrected mails like this one before; follow it.
+
+A mail without text is not unclear by itself: sort it by sender and subject if they say
+enough (a meeting reply is `info`, a short note from a person Christian knows is `personal`).
 
 If you cannot tell, use status "unclear" and say why in the reasoning.

@@ -107,7 +107,8 @@ Contract tests that guard these rules are named after the rule
     read from the triage runs and never counted towards "Braucht dich". The only state is the
     person's acknowledgement; follow-ups (todo through `todos.capture`, another skill through
     `reclassify`) start only by a click. The triage's `action_hint` is shown as a hint and never
-    becomes a todo by itself (ADR 0062).
+    becomes a todo by itself (ADR 0062). Requests (`support`) are listed there too, with their
+    suggested step as the hint; the mail butler hands no request to KiGis as a task (ADR 0069).
   - Outline is read-only: `OutlineClient` sends only allow-listed reading endpoints (its API is
     POST-only, so the verb proves nothing). Sync is incremental with a daily full pass (ADR 0029).
   - Memory is written only through `jeeves.memory`; durable facts only after confirmation.

@@ -72,4 +72,5 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0066](0066-spreadsheets-in-the-context.md) | Spreadsheets are read into the context by code | Accepted |
 | [0067](0067-skills-offered-to-fit-the-element.md) | Jeeves offers the skills that fit an element, words are optional | Accepted |
 | [0068](0068-skills-written-in-the-studio.md) | Skills are written in the Studio, in a conversation with Jeeves | Accepted |
+| [0069](0069-requests-become-jeeves-todos.md) | Requests become Jeeves todos, not KiGis tasks; the triage keeps newsletters to advertising | Accepted |
 | [0070](0070-second-instance-pulls-the-proven-revision.md) | A second instance pulls the revision the primary instance runs | Accepted |
