@@ -51,6 +51,7 @@ from jeeves.orchestration import info as info_mails
 from jeeves.orchestration import mail as mail_intake
 from jeeves.orchestration import matters as matter_service
 from jeeves.orchestration import service as orchestration
+from jeeves.orchestration import unclear as unclear_proposals
 from jeeves.orchestration import uploads as upload_hand_on
 from jeeves.orchestration.models import (
     Autonomy,
@@ -298,8 +299,73 @@ def proposal_detail(request, pk: int):
             and proposal.run_urn.removeprefix("jeeves:support:").isdigit()
             else None,
             **_missing_rule(proposal),
+            **_unclear_context(request, proposal),
         },
     )
+
+
+def _unclear_context(request, proposal) -> dict:
+    """ "Wie weiter?" for an unclear proposal (ADR 0075): built from what it is about."""
+    if not unclear_proposals.is_open(proposal):
+        return {}
+    subject = unclear_proposals.subject_of(proposal)
+    source = subject.source if subject is not None else None
+    usable = source is not None and source.status != Source.Status.REMOVED
+    return {
+        "unclear": True,
+        "unclear_subject": subject,
+        "unclear_source": source if usable else None,
+        "unclear_offers": usable and "offers" in sources.options(source),
+        "unclear_support": usable and source.kind in ("mail", "upload"),
+        "unclear_todo_text": unclear_proposals.todo_text(proposal),
+        "unclear_retry": unclear_proposals.retry_plan(proposal),
+        "unclear_matter_panel": matter_panel(request, subject.urn) if usable else None,
+    }
+
+
+@login_required
+@require_POST
+def proposal_unclear_todo(request, pk: int):
+    """Unclear proposal → todo; the proposal closes as "Erledigt" (ADR 0075)."""
+    proposal = get_object_or_404(_own_proposals(request), pk=pk)
+    try:
+        todo = unclear_proposals.to_todo(
+            proposal, request.POST.get("text", ""), by_user=request.user
+        )
+    except todos.TodoError as exc:
+        messages.error(request, TODO_PROBLEMS.get(exc.reason, str(exc)))
+        return redirect("web:proposal", pk=pk)
+    except approvals.ProposalError as exc:
+        _report(request, exc)
+        return redirect("web:proposal", pk=pk)
+    messages.success(
+        request,
+        _("Aufgabe angelegt: %(title)s. Ich qualifiziere sie gleich.") % {"title": todo.title},
+    )
+    return redirect("web:todo", pk=todo.pk)
+
+
+@login_required
+@require_POST
+def proposal_unclear_retry(request, pk: int):
+    """Run the unclear proposal's skill or agent again, with the person's hint (ADR 0075)."""
+    proposal = get_object_or_404(_own_proposals(request), pk=pk)
+    try:
+        unclear_proposals.retry(proposal, hint=request.POST.get("hint", ""), by_user=request.user)
+    except orchestration.OfferError as exc:
+        if exc.reason == "already_running":
+            messages.error(request, _("Das läuft schon. Einen Moment bitte."))
+        else:
+            _offer_problem(request, exc)
+        return redirect("web:proposal", pk=pk)
+    except approvals.ProposalError as exc:
+        _report(request, exc)
+        return redirect("web:proposal", pk=pk)
+    messages.success(
+        request,
+        _("Sehr wohl, ich versuche es noch einmal. Der neue Vorschlag kommt in den Eingang."),
+    )
+    return redirect("web:inbox")
 
 
 def _report(request, exc: approvals.ProposalError) -> None:

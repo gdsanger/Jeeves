@@ -246,6 +246,11 @@ Contract tests that guard these rules are named after the rule
 - An unclear proposal closes by a person's click as "Erledigt" (`dismissed`) or "Verwerfen"
   (`rejected`). An agent that ends not ok carries its case: unclear proposals of its steps are
   folded into its proposal by code, pending ones stay (ADR 0051).
+- Ways forward from an unclear proposal come only from `jeeves.orchestration.unclear`, built by
+  code from what the run read: run again with the same inputs and the person's hint (only a
+  declared `hint`/`instruction` input, never a target), or a todo; the existing follow-ups
+  (reclassify, matter, support, source actions) are shown, not rebuilt. Nothing runs before a
+  click (ADR 0075).
 - Every executed action has exactly one `ActionExecution` row (unique per
   proposal and index); a failed action is never retried, it needs a new proposal.
 
