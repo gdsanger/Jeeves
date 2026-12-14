@@ -186,7 +186,13 @@ def prompt_section(matter_urn: str, *, skip: tuple[str, ...] = ()) -> str:
     infos.sort(key=lambda i: i.occurred_at or timezone.now())
     head = (
         f'<matter title="{_attr(matter.title)}" status="{matter.status}" '
-        f'contexts="{_attr(", ".join(matter.contexts or []))}">'
+        f'contexts="{_attr(", ".join(matter.contexts or []))}"'
+        + (
+            f' agira_project="#{matter.agira_project} {_attr(matter.agira_project_name)}"'
+            if matter.agira_project
+            else ""
+        )
+        + ">"
     )
     parts = [head]
     if matter.notes.strip():

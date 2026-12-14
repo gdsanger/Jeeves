@@ -398,6 +398,11 @@ def get_matter(user, matter_id: int):
         "status": matter.status,
         "contexts": matter.contexts,
         "notes": matter.notes,
+        "agira_project": (
+            {"id": matter.agira_project, "name": matter.agira_project_name}
+            if matter.agira_project
+            else None
+        ),
         "items": [
             {
                 "urn": row["item"].urn,

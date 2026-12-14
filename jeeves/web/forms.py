@@ -413,6 +413,30 @@ class MatterReferenceForm(forms.Form):
     url = forms.URLField(label=_("Link (optional, https)"), max_length=500, required=False)
 
 
+class _MultipleFileInput(forms.ClearableFileInput):
+    allow_multiple_selected = True
+
+
+class _MultipleFileField(forms.FileField):
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault("widget", _MultipleFileInput())
+        super().__init__(*args, **kwargs)
+
+    def clean(self, data, initial=None):
+        files = data if isinstance(data, (list, tuple)) else [data] if data else []
+        if not files and self.required:
+            raise forms.ValidationError(_("Wähl mindestens eine Datei."))
+        # Size and emptiness are judged per file by storage, so one bad file does not stop
+        # the others.
+        return [f for f in files if hasattr(f, "chunks")]
+
+
+class MatterFilesForm(forms.Form):
+    """One or more files uploaded right on a matter (ADR 0084)."""
+
+    files = _MultipleFileField(label=_("Dateien"))
+
+
 class MatterSkillForm(forms.Form):
     """Run a skill on a matter: which mail (for a reply) and a hint, both optional."""
 

@@ -1,0 +1,9 @@
+{% load i18n %}{% if problem %}<p class="muted small">{% blocktranslate %}Agira-Projekte {{ problem }}.{% endblocktranslate %}</p>
+{% else %}<form method="post" action="{% url 'web:matter_action' matter.pk 'agira' %}">{% csrf_token %}
+  <label for="agira-project-{{ matter.pk }}">{% translate "Projekt" %}</label>
+  <select name="agira_project" id="agira-project-{{ matter.pk }}">
+    <option value="">{% translate "— keins —" %}</option>
+    {% for p in projects %}<option value="{{ p.id }}"{% if p.id == matter.agira_project %} selected{% endif %}>#{{ p.id }} {{ p.name }}{% if p.status %} [{{ p.status }}]{% endif %}</option>{% endfor %}
+  </select>
+  <div class="btns" style="margin-top:8px"><button class="btn primary">{% translate "Speichern" %}</button></div>
+</form>{% endif %}
