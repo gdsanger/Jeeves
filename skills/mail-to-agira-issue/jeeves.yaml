@@ -8,6 +8,7 @@ input_schema:
   type: object
   properties:
     mail_urn: {type: string, pattern: "^jeeves:mail:[0-9]+$"}
+    hint: {type: string, maxLength: 1000}
   required: [mail_urn]
 result_schema:
   type: object
