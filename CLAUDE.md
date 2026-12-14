@@ -199,10 +199,11 @@ Contract tests that guard these rules are named after the rule
   - Audit entries only through `jeeves.audit.service.record()`.
   - Work starts only through `jeeves.orchestration.service` (submit, accept_event, schedules).
     Every skill or agent run carries the URN of its task (ADR 0026).
-  - A mail Christian asks for in a chat goes only through `jeeves.orchestration.outgoing_mail`
-    (MCP `propose_mail`): code picks the mailbox from the mail, a named sender or the context
-    labels and asks when it is unclear, never guesses; the proposal is category C, fixed, and is
-    sent once after approval in the app (ADR 0074).
+  - A mail Christian asks for in a chat (MCP `propose_mail`) or writes in the app ("Neue Mail")
+    goes only through `jeeves.orchestration.outgoing_mail`: code picks the mailbox from the mail,
+    a named sender or the context labels and asks when it is unclear, never guesses; the
+    proposal is category C, fixed, and is sent once after approval in the app (ADR 0074,
+    ADR 0075).
 - `api`, `mcp_server` and `web` contain no business logic; they call services.
 - The Jeeves MCP server (`/mcp`) needs an OAuth token of Jeeves' own authorization server; the
   token's user is the principal. It offers no tool to approve, accept skill drafts, change
@@ -249,6 +250,11 @@ Contract tests that guard these rules are named after the rule
 - An unclear proposal closes by a person's click as "Erledigt" (`dismissed`) or "Verwerfen"
   (`rejected`). An agent that ends not ok carries its case: unclear proposals of its steps are
   folded into its proposal by code, pending ones stay (ADR 0051).
+- Ways forward from an unclear proposal come only from `jeeves.orchestration.unclear`, built by
+  code from what the run read: run again with the same inputs and the person's hint (only a
+  declared `hint`/`instruction` input, never a target), or a todo; the existing follow-ups
+  (reclassify, matter, support, source actions) are shown, not rebuilt. Nothing runs before a
+  click (ADR 0075).
 - Every executed action has exactly one `ActionExecution` row (unique per
   proposal and index); a failed action is never retried, it needs a new proposal.
 
