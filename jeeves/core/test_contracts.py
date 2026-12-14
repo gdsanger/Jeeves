@@ -102,11 +102,12 @@ class SuggestionRankingOnlyJudgesDeclaredCandidatesContract(SimpleTestCase):
     never adds a skill, sets inputs or starts one (ADR 0027, ADR 0067)."""
 
     def test_the_suggestion_skill_writes_nothing_and_returns_only_a_ranking(self):
-        from jeeves.skills.definition import load
+        import yaml
 
-        skill = load(settings.JEEVES_SUGGESTION_SKILL)
-        self.assertEqual(skill.actions, ())
-        entry = skill.result_schema["properties"]["ranking"]["items"]
+        path = settings.BASE_DIR / "skills" / settings.JEEVES_SUGGESTION_SKILL / "jeeves.yaml"
+        meta = yaml.safe_load(path.read_text())
+        self.assertFalse(meta.get("actions"))
+        entry = meta["result_schema"]["properties"]["ranking"]["items"]
         self.assertEqual(set(entry["properties"]), {"skill", "fit", "reason"})
         self.assertIs(entry["additionalProperties"], False)
         self.assertEqual(entry["properties"]["fit"]["enum"], ["good", "possible", "unlikely"])
