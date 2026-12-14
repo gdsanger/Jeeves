@@ -349,6 +349,15 @@ def archive_source(urn: str, *, title: str, fields: dict, run_urn: str = "") -> 
     return source
 
 
+def title_for(urn: str) -> str:
+    """Title of a source (an upload's file name if it is not indexed yet), or ``""``."""
+    source = Source.objects.filter(urn=str(urn)).first()
+    if source is not None and source.title:
+        return source.title
+    upload = _upload_from_urn(urn)
+    return upload.original_name if upload is not None else ""
+
+
 def text_for(urn: str, *, max_chars: int | None = None) -> str:
     """Full text of a source, from the index or, for an upload not indexed yet, read now."""
     source = Source.objects.filter(urn=str(urn)).first()

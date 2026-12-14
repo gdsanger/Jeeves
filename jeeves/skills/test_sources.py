@@ -273,3 +273,48 @@ class SupportSourceSectionTests(TestCase):
         self.assertIn("#7 [x] Export liefert leere Datei", similar)
         self.assertIn("Lösung:\nCache leeren", similar)
         self.assertNotIn("Login", similar)
+
+
+class SupportAgiraItemSectionTests(TestCase):
+    """``agira_item``: the Agira issue a person named as the reference of a case (ADR 0078)."""
+
+    def test_named_item_with_description_and_solution(self):
+        from jeeves.connections.mcp_client import ToolResult
+        from jeeves.skills import sources
+
+        calls = []
+
+        def fake_call(slug, tool, arguments, on_behalf_of):
+            calls.append((slug, tool, arguments))
+            return ToolResult(
+                is_error=False,
+                structured={
+                    "title": "Export leer",
+                    "status": "Testing",
+                    "description": "Leerer Export",
+                    "solution_description": "Filter ergänzt",
+                },
+            )
+
+        with mock.patch.object(sources, "_call", fake_call):
+            section = sources.agira_item({"agira_item": 815}, on_behalf_of=None)
+            self.assertEqual(sources.agira_item({}, on_behalf_of=None), "")
+            self.assertEqual(sources.agira_item({"agira_item": True}, on_behalf_of=None), "")
+        self.assertEqual(calls, [("agira", "get_item", {"item_id": 815})])
+        self.assertTrue(section.startswith('<agira_item id="815">'))
+        self.assertIn("#815 [Testing] Export leer", section)
+        self.assertIn("Lösung:\nFilter ergänzt", section)
+
+    def test_missing_tool_is_said_in_the_section(self):
+        from jeeves.skills import sources
+
+        section = sources.agira_item({"agira_item": 3}, on_behalf_of=None)
+        self.assertIn("nicht verfügbar", section)
+
+    def test_outline_documents_count_as_sources_for_the_search(self):
+        from jeeves.skills import sources
+
+        self.assertEqual(
+            sources._source_urn({"source_urn": "outline:document:abc"}), "outline:document:abc"
+        )
+        self.assertEqual(sources._source_urn({"source_urn": "kaputt"}), "")

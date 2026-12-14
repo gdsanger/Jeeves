@@ -408,17 +408,35 @@ def _upload_urn(inputs: dict) -> str:
     return urn if isinstance(urn, str) and urn.startswith("jeeves:upload:") else ""
 
 
-def _attachments(skill: Skill, inputs: dict) -> tuple:
-    """The uploaded image or PDF for the model (ADR 0047): always for a skill that declares
-    ``vision: true``, otherwise only while the file has no text in the index yet (a photo
-    whose reading has not finished). Prepared by ``jeeves.context``, sent by the gateway."""
-    urn = _upload_urn(inputs)
+def _more_uploads(inputs: dict) -> list[str]:
+    """Further uploads a skill names in ``upload_urns`` (a support case's files, ADR 0078),
+    without the one in ``upload_urn``."""
+    values = inputs.get("upload_urns")
+    if not isinstance(values, list):
+        return []
+    first = _upload_urn(inputs)
+    seen, urns = {first}, []
+    for value in values:
+        if isinstance(value, str) and value.startswith("jeeves:upload:") and value not in seen:
+            seen.add(value)
+            urns.append(value)
+    return urns
+
+
+def _attachment(skill: Skill, urn: str):
     if not urn or not context.is_visual(urn):
-        return ()
+        return None
     if not skill.vision and context.text_for(urn, max_chars=1):
-        return ()
-    attachment = context.attachment_for(urn)
-    return (attachment,) if attachment is not None else ()
+        return None
+    return context.attachment_for(urn)
+
+
+def _attachments(skill: Skill, inputs: dict) -> tuple:
+    """The uploaded images or PDFs for the model (ADR 0047): always for a skill that declares
+    ``vision: true``, otherwise only while a file has no text in the index yet (a photo
+    whose reading has not finished). Prepared by ``jeeves.context``, sent by the gateway."""
+    found = (_attachment(skill, urn) for urn in [_upload_urn(inputs), *_more_uploads(inputs)])
+    return tuple(a for a in found if a is not None)
 
 
 def _user_message(
@@ -457,6 +475,15 @@ def _user_message(
             )
         else:
             message += "\n\n<file>(Kein lesbarer Text in der Datei.)</file>"
+    for urn in _more_uploads(inputs):
+        # Further files (ADR 0078), each in its own section, named by the stored file name.
+        name = json.dumps(context.title_for(urn) or "", ensure_ascii=False)[1:-1]
+        text = context.text_for(urn)
+        message += (
+            f'\n\n<file name="{name}">\n'
+            + (text or "(Kein Text erkannt bisher; falls Bild oder PDF: beigefügt.)")
+            + "\n</file>"
+        )
     todo_urn = inputs.get("todo_urn")
     if isinstance(todo_urn, str) and todo_urn.startswith("jeeves:todo:"):
         text = context.text_for(todo_urn)
@@ -472,7 +499,11 @@ def _user_message(
     matter_urn = inputs.get("matter_urn")
     if isinstance(matter_urn, str) and matter_urn.startswith("jeeves:matter:"):
         # A matter and all its items (ADR 0065); items already above are listed without text.
-        own = tuple(u for u in (mail_urn, upload_urn, todo_urn, source_urn) if isinstance(u, str))
+        own = tuple(
+            u
+            for u in (mail_urn, upload_urn, todo_urn, source_urn, *_more_uploads(inputs))
+            if isinstance(u, str)
+        )
         message += "\n\n" + matters.prompt_section(matter_urn, skip=own)
     if extra_sections:
         message += "\n\n" + extra_sections

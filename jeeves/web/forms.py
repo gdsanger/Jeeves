@@ -104,6 +104,102 @@ class SupportCaseForm(forms.ModelForm):
         }
 
 
+class MultipleFileInput(forms.ClearableFileInput):
+    allow_multiple_selected = True
+
+
+class MultipleFileField(forms.FileField):
+    """Several files in one field (Django's documented pattern); each is checked on its own."""
+
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault("widget", MultipleFileInput())
+        super().__init__(*args, **kwargs)
+
+    def clean(self, data, initial=None):
+        single = super().clean
+        if isinstance(data, list | tuple):
+            return [single(d, initial) for d in data if d]
+        return [single(data, initial)] if data else []
+
+
+class SupportNewForm(forms.Form):
+    """A support case started in the support area (ADR 0078): the request in the person's (or
+    the customer's) words, optionally product, files, a matter and an Agira item as reference."""
+
+    text = forms.CharField(
+        label=_("Frage oder Problem"),
+        max_length=12000,
+        widget=forms.Textarea(
+            attrs={
+                "rows": 7,
+                "placeholder": _(
+                    "Was ist die Frage, was passiert, was wird erwartet? Du kannst auch die "
+                    "Mail oder Nachricht des Kunden hier einfügen."
+                ),
+            }
+        ),
+    )
+    product = forms.CharField(
+        label=_("Produkt (optional)"),
+        max_length=100,
+        required=False,
+        widget=forms.TextInput(attrs={"list": "support-products", "autocomplete": "off"}),
+        help_text=_(
+            "Leer lassen, dann schätzt Jeeves es ein. Die Regeln wählen danach "
+            "Agira-Projekt und Repository."
+        ),
+    )
+    files = MultipleFileField(
+        label=_("Dateien (optional, z. B. Screenshots, Logs)"), required=False
+    )
+    matter = forms.ChoiceField(label=_("Vorgang (optional)"), required=False, choices=())
+    agira_item = forms.IntegerField(
+        label=_("Bezug: Agira-Issue Nr. (optional)"), required=False, min_value=1
+    )
+
+    def __init__(self, *args, matters=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["matter"].choices = [("", "—")] + [(str(m.urn), m.title) for m in matters]
+
+    def clean_files(self):
+        files = self.cleaned_data.get("files") or []
+        if len(files) > SupportCase.MAX_FILES:
+            raise forms.ValidationError(
+                _("Höchstens %(n)d Dateien je Fall.") % {"n": SupportCase.MAX_FILES}
+            )
+        return files
+
+
+class SupportAskForm(forms.Form):
+    """A follow-up question or change request on a support case (ADR 0078)."""
+
+    text = forms.CharField(
+        label=_("Rückfrage an Jeeves"),
+        max_length=4000,
+        widget=forms.Textarea(
+            attrs={
+                "rows": 3,
+                "placeholder": _(
+                    "z. B. „Ist das bei KiGis 5 auch so?“ oder „Schreib die Antwort förmlicher.“"
+                ),
+            }
+        ),
+    )
+
+
+class SupportAnswerMailForm(forms.Form):
+    """The answer of a case without a mail as a new mail: mailbox and recipient are the
+    person's choice (ADR 0074)."""
+
+    sender = forms.ChoiceField(label=_("Absenden aus"))
+    to = forms.EmailField(label=_("An"))
+    subject = forms.CharField(label=_("Betreff"), max_length=255)
+
+    def __init__(self, *args, mailboxes=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["sender"].choices = [(str(m.urn), m.address) for m in mailboxes]
+
+
 class ReminderForm(forms.Form):
     """A reminder mail for a todo (ADR 0055): mailbox and recipient are the person's choice."""
 
