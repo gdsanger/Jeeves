@@ -1,4 +1,4 @@
-"""Spreadsheets in the context index (ADR 0065)."""
+"""Spreadsheets in the context index (ADR 0066)."""
 
 import datetime as dt
 import io

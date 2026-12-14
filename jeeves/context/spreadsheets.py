@@ -1,4 +1,4 @@
-"""Text from spreadsheets (xlsx/xlsm, xls, ods, csv/tsv) for the context index (ADR 0065).
+"""Text from spreadsheets (xlsx/xlsm, xls, ods, csv/tsv) for the context index (ADR 0066).
 
 Every sheet becomes a Markdown-like table under ``## Blatt: <name>``: one line per row, cells
 separated by ``|``, empty rows and trailing empty columns dropped. Formulas count with the

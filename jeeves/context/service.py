@@ -216,7 +216,7 @@ def index_upload(upload: Upload, *, embed: bool = True) -> Source:
 
 def reextract_candidates():
     """Uploads that are indexed without text although their format is now readable
-    (spreadsheets, ADR 0065). Removed sources and vision readings are left alone."""
+    (spreadsheets, ADR 0066). Removed sources and vision readings are left alone."""
     unread = Source.objects.filter(
         kind="upload", status__in=(Source.Status.EMPTY, Source.Status.FAILED)
     ).values_list("urn", flat=True)

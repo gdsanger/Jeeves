@@ -55,7 +55,7 @@ services:
       retries: 12
 
   # One-shot per deployment: migrations and django-q schedules before web and worker start;
-  # uploads in a format Jeeves has learned to read since are read again (ADR 0065).
+  # uploads in a format Jeeves has learned to read since are read again (ADR 0066).
   migrate:
     <<: *app
     restart: "no"

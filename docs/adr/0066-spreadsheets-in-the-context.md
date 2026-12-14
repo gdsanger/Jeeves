@@ -1,4 +1,4 @@
-# ADR 0065: Spreadsheets are read into the context by code
+# ADR 0066: Spreadsheets are read into the context by code
 
 - Status: Accepted
 - Date: 2026-12-14

@@ -1,4 +1,4 @@
-"""Plain text from uploaded files: PDF text layer, spreadsheets (ADR 0065) and text formats.
+"""Plain text from uploaded files: PDF text layer, spreadsheets (ADR 0066) and text formats.
 Images and scans are read by vision (ADR 0047), not here."""
 
 from __future__ import annotations
