@@ -1,0 +1,18 @@
+{% load i18n %}<div id="vorgaenge" class="card" hx-get="{% url 'web:live_matters' %}" hx-trigger="every 120s" hx-swap="outerHTML">
+  <h2><a href="{% url 'web:matters' %}" style="color:inherit;text-decoration:none">{% translate "Vorgänge" %}</a>{% if board.suggested_count %}<span class="count">{{ board.suggested_count }}</span>{% endif %}</h2>
+  {% for r in board.suggested %}
+  <div class="item">
+    <div class="t">{% include "web/_matter_kind.html" with kind=r.info.kind only %} {% if r.href %}<a href="{{ r.href }}">{{ r.info.title }}</a>{% else %}{{ r.info.title }}{% endif %}</div>
+    <div class="s small">{% blocktranslate with t=r.matter.title %}Passt vielleicht zu „{{ t }}“{% endblocktranslate %} · {{ r.item.get_via_display }}{% if r.percent is not None %} · {% blocktranslate with p=r.percent %}{{ p }} % ähnlich{% endblocktranslate %}{% endif %}</div>
+    <div class="btns">
+      <form method="post" action="{% url 'web:matter_action' r.matter.pk 'annehmen' %}" class="inline">{% csrf_token %}<input type="hidden" name="item" value="{{ r.item.pk }}"><input type="hidden" name="next" value="home"><button class="btn ok small">{% translate "Zuordnen" %}</button></form>
+      <form method="post" action="{% url 'web:matter_action' r.matter.pk 'ablehnen' %}" class="inline">{% csrf_token %}<input type="hidden" name="item" value="{{ r.item.pk }}"><input type="hidden" name="next" value="home"><button class="btn no small">{% translate "Gehört nicht dazu" %}</button></form>
+    </div>
+  </div>
+  {% endfor %}
+  {% if board.suggested_count > board.suggested|length %}<p class="small"><a href="{% url 'web:matters' %}">{% blocktranslate with n=board.suggested_count %}Alle {{ n }} Vorschläge{% endblocktranslate %}</a></p>{% endif %}
+  {% if board.attached %}<p class="muted small">{% translate "Neu zugeordnet (gleicher Mailverlauf):" %}</p>
+  {% for r in board.attached %}<div class="item"><div class="t small">{% if r.href %}<a href="{{ r.href }}">{{ r.info.title }}</a>{% else %}{{ r.info.title }}{% endif %} → <a href="{% url 'web:matter' r.matter.pk %}">{{ r.matter.title }}</a></div></div>{% endfor %}{% endif %}
+  {% if not board.suggested and not board.attached %}<p class="muted">{% translate "Keine neuen Mails für deine Vorgänge." %}</p>{% endif %}
+  <p class="muted small">{% translate "Mails aus einem Verlauf, der schon an einem Vorgang hängt, ordne ich selbst zu. Gleicher Absender oder ähnliches Thema schlage ich nur vor. Zählt nicht zu „Braucht dich“." %}</p>
+</div>

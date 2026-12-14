@@ -1,0 +1,17 @@
+{% load i18n %}<div class="card" id="schnellaktionen">
+  <h2>{% translate "Schnellaktionen" %}</h2>
+  <form method="get" action="{% url 'web:context' %}" class="quick-search" role="search">
+    <input type="search" name="q" maxlength="200" enterkeyhint="search" aria-label="{% translate 'Kontext durchsuchen' %}" placeholder="{% translate 'Im Kontext suchen: Mails, Dateien, Outline …' %}">
+    <button class="btn">{% translate "Suchen" %}</button>
+  </form>
+  <div class="quick">
+    <a class="btn" href="{% url 'web:mail_new' %}">✉️ {% translate "Neue Mail" %}</a>
+    <label class="btn" for="{{ upload_file_id }}">📎 {% translate "Datei übergeben" %}</label>
+    <a class="btn" href="{% url 'web:matters' %}#neuer-vorgang">🗂 {% translate "Neuer Vorgang" %}</a>
+    <a class="btn" href="{% url 'web:studio' %}#skill-erstellen">✨ {% translate "Skill erstellen" %}</a>
+    {% for qa in quick_actions %}
+    <form method="post" action="{% url 'web:quick_action' %}" class="inline">{% csrf_token %}<input type="hidden" name="kind" value="{{ qa.kind }}"><input type="hidden" name="name" value="{{ qa.name }}"><button class="btn ok">▶ {{ qa.label }}</button></form>
+    {% endfor %}
+  </div>
+  {% if not quick_actions %}<p class="muted small">{% translate "Skills und Agenten mit „quick_action: true“ erscheinen hier zusätzlich als Knopf." %}</p>{% endif %}
+</div>

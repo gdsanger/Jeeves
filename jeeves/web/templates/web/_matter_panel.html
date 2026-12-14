@@ -2,10 +2,10 @@
   <h2>{% translate "Vorgang" %}</h2>
   {% for m in panel.holding %}<div class="item"><div class="t"><a href="{% url 'web:matter' m.pk %}">{{ m.title }}</a> <span class="tag status-{{ m.status }}">{{ m.get_status_display }}</span></div></div>{% endfor %}
   {% for s in panel.suggested %}
-  <div class="item"><div class="t">{% blocktranslate with t=s.matter.title %}Passt vielleicht zu „{{ t }}“{% endblocktranslate %} <span class="muted small">({{ s.get_via_display }})</span></div>
+  <div class="item"><div class="t">{% blocktranslate with t=s.matter.title %}Passt vielleicht zu „{{ t }}“{% endblocktranslate %} <span class="muted small">({{ s.item.get_via_display }}{% if s.percent is not None %}, {% blocktranslate with p=s.percent %}{{ p }} % ähnlich{% endblocktranslate %}{% endif %})</span></div>
     <div class="btns">
-      <form method="post" action="{% url 'web:matter_action' s.matter.pk 'annehmen' %}" class="inline">{% csrf_token %}<input type="hidden" name="item" value="{{ s.pk }}"><button class="btn ok">{% translate "Zuordnen" %}</button></form>
-      <form method="post" action="{% url 'web:matter_action' s.matter.pk 'ablehnen' %}" class="inline">{% csrf_token %}<input type="hidden" name="item" value="{{ s.pk }}"><button class="btn no">{% translate "Gehört nicht dazu" %}</button></form>
+      <form method="post" action="{% url 'web:matter_action' s.matter.pk 'annehmen' %}" class="inline">{% csrf_token %}<input type="hidden" name="item" value="{{ s.item.pk }}"><button class="btn ok">{% translate "Zuordnen" %}</button></form>
+      <form method="post" action="{% url 'web:matter_action' s.matter.pk 'ablehnen' %}" class="inline">{% csrf_token %}<input type="hidden" name="item" value="{{ s.item.pk }}"><button class="btn no">{% translate "Gehört nicht dazu" %}</button></form>
     </div>
   </div>
   {% endfor %}
@@ -15,6 +15,6 @@
       {% for field in panel.form %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% endfor %}
       <div class="btns" style="margin-top:8px"><button class="btn primary">{% translate "Zuordnen" %}</button></div>
     </form>
-    <p class="muted small">{% translate "Bei einer Mail kommt der ganze Mailverlauf mit; frühere Mails vom selben Absender schlage ich dir zum Zuordnen vor." %}</p>
+    <p class="muted small">{% translate "Bei einer Mail kommt der ganze Mailverlauf mit; frühere Mails vom selben Absender schlage ich dir zum Zuordnen vor. Neue Mails zum selben Thema schlage ich dir ebenfalls vor." %}</p>
   </details>
 </section>

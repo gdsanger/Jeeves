@@ -174,21 +174,25 @@ Contract tests that guard these rules are named after the rule
   - Matters ("Vorgänge") are a relation in the context: items by URN, never copied, read through
     `jeeves.context.matters`, written only through `jeeves.orchestration.matters`. A mail of the
     same thread is attached by code, a mail from the same sender only suggested; a dismissed or
-    removed item never comes back by a rule. Skills on a matter come from `suggest_for: [matter]`,
-    inputs built by code, the matter in its own `<matter>` section (ADR 0065).
+    removed item never comes back by a rule. A new mail no open matter holds is compared once
+    with the matters' items by embedding similarity (code, no model) and only suggested to the
+    closest ones above a threshold, never attached (ADR 0076). Skills on a matter come from
+    `suggest_for: [matter]`, inputs built by code, the matter in its own `<matter>` section
+    (ADR 0065).
   - Support cases live only in `jeeves.orchestration.support`: a click on a source, a request
     typed in the support area or `create_support_case` over MCP starts the skill
     `support-case`, which writes nothing; references (files, matter, Agira item) are the
     person's and reach it as sections built by code. Code applies its result and never over the
     person's edit; a follow-up (`ask`) revises the drafts as they stood when asked, and its
-    reply is stored on the case (ADR 0078). Issue and answer leave Jeeves only as category C proposals built from the
-    case as the person left it (`create_item` with project/type from rules, `draft_mail` to the
-    mail's sender, or for a case without a mail a new mail through `outgoing_mail` to the
-    address the person typed). The code research (`jeeves.agents.code_research`, the one Agent SDK runtime)
-    only reads: `Read`/`Grep`/`Glob` inside a fresh shallow clone, a `PreToolUse` guard on every
-    call, no repository settings; the repository comes from a rule (`github_repo`), the GitHub
-    token is read-only. Price and budget are checked before, the session is capped and booked
-    from our price table; an interrupted research is never restarted (ADR 0057).
+    reply is stored on the case (ADR 0078). Issue and answer leave Jeeves only as category C
+    proposals built from the case as the person left it (`create_item` with project/type from
+    rules, `draft_mail` to the mail's sender, or for a case without a mail a new mail through
+    `outgoing_mail` to the address the person typed). The code research
+    (`jeeves.agents.code_research`, the one Agent SDK runtime) only reads: `Read`/`Grep`/`Glob`
+    inside a fresh shallow clone, a `PreToolUse` guard on every call, no repository settings;
+    the repository comes from a rule (`github_repo`), the GitHub token is read-only. Price and
+    budget are checked before, the session is capped and booked from our price table; an
+    interrupted research is never restarted (ADR 0057).
   - Reconcilers (`jeeves.orchestration.reconcile`) keep a business application in step without
     a model: a *read* tool finds the cases, each becomes one proposal with a declared action
     (idempotent per case via an event), rules decide, category A runs by rule unless paused.
@@ -200,10 +204,11 @@ Contract tests that guard these rules are named after the rule
   - Audit entries only through `jeeves.audit.service.record()`.
   - Work starts only through `jeeves.orchestration.service` (submit, accept_event, schedules).
     Every skill or agent run carries the URN of its task (ADR 0026).
-  - A mail Christian asks for in a chat goes only through `jeeves.orchestration.outgoing_mail`
-    (MCP `propose_mail`): code picks the mailbox from the mail, a named sender or the context
-    labels and asks when it is unclear, never guesses; the proposal is category C, fixed, and is
-    sent once after approval in the app (ADR 0074).
+  - A mail Christian asks for in a chat (MCP `propose_mail`) or writes in the app ("Neue Mail")
+    goes only through `jeeves.orchestration.outgoing_mail`: code picks the mailbox from the mail,
+    a named sender or the context labels and asks when it is unclear, never guesses; the
+    proposal is category C, fixed, and is sent once after approval in the app (ADR 0074,
+    ADR 0075).
 - `api`, `mcp_server` and `web` contain no business logic; they call services.
 - The Jeeves MCP server (`/mcp`) needs an OAuth token of Jeeves' own authorization server; the
   token's user is the principal. It offers no tool to approve, accept skill drafts, change
@@ -250,6 +255,11 @@ Contract tests that guard these rules are named after the rule
 - An unclear proposal closes by a person's click as "Erledigt" (`dismissed`) or "Verwerfen"
   (`rejected`). An agent that ends not ok carries its case: unclear proposals of its steps are
   folded into its proposal by code, pending ones stay (ADR 0051).
+- Ways forward from an unclear proposal come only from `jeeves.orchestration.unclear`, built by
+  code from what the run read: run again with the same inputs and the person's hint (only a
+  declared `hint`/`instruction` input, never a target), or a todo; the existing follow-ups
+  (reclassify, matter, support, source actions) are shown, not rebuilt. Nothing runs before a
+  click (ADR 0075).
 - Every executed action has exactly one `ActionExecution` row (unique per
   proposal and index); a failed action is never retried, it needs a new proposal.
 

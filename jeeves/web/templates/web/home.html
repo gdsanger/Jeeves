@@ -11,6 +11,7 @@
   </div>
   {% include "web/_agenda.html" with agenda=agenda only %}
   {% include "web/_info.html" with info=info csrf_token=csrf_token only %}
+  {% include "web/_matters_board.html" with board=matters_board csrf_token=csrf_token only %}
 </section>
 
 <section class="col">
@@ -33,14 +34,7 @@
       <p class="muted">{% translate "Im Moment gibt es nichts, was ich dir vorschlagen würde." %}</p>
     {% endif %}
   </div>
-  <div class="card">
-    <h2>{% translate "Schnellaktionen" %}</h2>
-    <div class="quick">
-      {% for qa in quick_actions %}
-      <form method="post" action="{% url 'web:quick_action' %}" class="inline">{% csrf_token %}<input type="hidden" name="kind" value="{{ qa.kind }}"><input type="hidden" name="name" value="{{ qa.name }}"><button class="btn">{{ qa.label }}</button></form>
-      {% empty %}<p class="muted small">{% translate "Noch keine. Skills und Agenten mit „quick_action: true“ erscheinen hier." %}</p>{% endfor %}
-    </div>
-  </div>
+  {% include "web/_quick.html" with quick_actions=quick_actions upload_file_id=upload_form.file.id_for_label csrf_token=csrf_token only %}
 </section>
 
 <section class="col">

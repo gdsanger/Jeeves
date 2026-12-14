@@ -434,3 +434,36 @@ class MatterSkillForm(forms.Form):
 def _mail_label(row) -> str:
     when = f"{timezone.localtime(row['at']):%d.%m.} " if row["at"] else ""
     return f"{when}{row['info'].sender}: {row['info'].title}"[:120]
+
+
+class NewMailForm(forms.Form):
+    """A new mail written in the app ("Neue Mail", ADR 0075). The person picks the mailbox and
+    types the one recipient; nothing is sent before the proposal is approved."""
+
+    sender = forms.ChoiceField(label=_("Von"))
+    to = forms.EmailField(
+        label=_("An"),
+        max_length=254,
+        widget=forms.EmailInput(
+            attrs={"autocomplete": "email", "inputmode": "email", "autocapitalize": "off"}
+        ),
+    )
+    subject = forms.CharField(label=_("Betreff"), max_length=255)
+    text = forms.CharField(
+        label=_("Text"),
+        max_length=20_000,
+        widget=forms.Textarea(
+            attrs={
+                "rows": 10,
+                "autocapitalize": "sentences",
+                "placeholder": _("Ohne Signatur, die hängt Jeeves je Postfach an."),
+            }
+        ),
+    )
+
+    def __init__(self, *args, mailboxes=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        choices = [(str(m.urn), m.address) for m in mailboxes]
+        if len(choices) != 1:
+            choices = [("", _("— Postfach wählen —"))] + choices
+        self.fields["sender"].choices = choices

@@ -35,7 +35,7 @@
     {% for r in suggested %}
     <div class="item">
       <div class="t">{% include "web/_matter_kind.html" with kind=r.info.kind only %} {% if r.href %}<a href="{{ r.href }}">{{ r.info.title }}</a>{% else %}{{ r.info.title }}{% endif %}</div>
-      <div class="s small">{% if r.info.sender %}{{ r.info.sender }} · {% endif %}{{ r.at|date:"d.m.Y H:i" }} · {{ r.item.get_via_display }}</div>
+      <div class="s small">{% if r.info.sender %}{{ r.info.sender }} · {% endif %}{{ r.at|date:"d.m.Y H:i" }} · {{ r.item.get_via_display }}{% if r.percent is not None %} · {% blocktranslate with p=r.percent %}{{ p }} % ähnlich{% endblocktranslate %}{% endif %}</div>
       <div class="btns">
         <form method="post" action="{% url 'web:matter_action' matter.pk 'annehmen' %}" class="inline">{% csrf_token %}<input type="hidden" name="item" value="{{ r.item.pk }}"><button class="btn ok">{% translate "Zuordnen" %}</button></form>
         <form method="post" action="{% url 'web:matter_action' matter.pk 'ablehnen' %}" class="inline">{% csrf_token %}<input type="hidden" name="item" value="{{ r.item.pk }}"><button class="btn no">{% translate "Gehört nicht dazu" %}</button></form>
