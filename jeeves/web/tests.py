@@ -351,6 +351,17 @@ class WebTests(TestCase):
         )
         self.assertContains(response, "gibt es nicht")
 
+    def test_quick_actions_tile_has_shortcuts_without_any_skill(self):
+        response = self.client.get(reverse("web:home"))
+        for target in (
+            reverse("web:mail_new"),
+            reverse("web:matters") + "#neuer-vorgang",
+            reverse("web:studio") + "#skill-erstellen",
+            'action="' + reverse("web:context") + '"',
+            'for="id_file"',
+        ):
+            self.assertContains(response, target)
+
 
 class ContextPageTests(TestCase):
     def setUp(self):
