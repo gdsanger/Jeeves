@@ -32,13 +32,13 @@ from jeeves.audit import service as audit
 from jeeves.connections.models import MailMessage
 from jeeves.core.urn import URN, InvalidURN
 from jeeves.memory import service as memory
-from jeeves.skills.definition import SkillInvalid, valid_skills
+from jeeves.skills.definition import SkillInvalid
 from jeeves.skills.definition import load as load_skill
 from jeeves.skills.models import SkillRun
 from jeeves.storage.models import Upload
 
 from .models import Task
-from .service import OfferError, submit, upload_candidates, upload_inputs
+from .service import OfferError, candidates_for, submit, upload_candidates, upload_inputs
 
 MARK_SKILL = "mark-mail"
 SUBJECT_IN_FACT = 120
@@ -59,7 +59,7 @@ class Option:
 
 
 def mail_candidates() -> list:
-    return [s for s in valid_skills() if "mail" in s.suggest_for]
+    return candidates_for("mail")
 
 
 def _mail(urn) -> MailMessage | None:

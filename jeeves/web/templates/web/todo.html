@@ -19,7 +19,7 @@
   <div class="btns">
     {% if todo.is_open %}
       <form method="post" action="{% url 'web:todo_action' todo.pk 'erledigt' %}" class="inline">{% csrf_token %}<button class="btn ok">{% translate "Erledigt" %}</button></form>
-      {% for s in suggestions %}<form method="post" action="{% url 'web:suggestion_accept' s.pk %}" class="inline">{% csrf_token %}<button class="btn{% if s.name == 'todo-to-agira-issue' and todo.next_step == 'agira' %} primary{% endif %}">{{ s.label }}</button></form>{% endfor %}
+      {% for s in suggestions %}<form method="post" action="{% url 'web:suggestion_accept' s.pk %}" class="inline">{% csrf_token %}<button class="btn{% if s.name == 'todo-to-agira-issue' and todo.next_step == 'agira' %} primary{% endif %}" title="{{ s.reason }}">{{ s.label }}</button></form>{% endfor %}
       <form method="post" action="{% url 'web:todo_action' todo.pk 'qualifizieren' %}" class="inline">{% csrf_token %}<button class="btn no">{% translate "Neu qualifizieren" %}</button></form>
     {% else %}
       <form method="post" action="{% url 'web:todo_action' todo.pk 'oeffnen' %}" class="inline">{% csrf_token %}<button class="btn">{% translate "Wieder öffnen" %}</button></form>

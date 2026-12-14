@@ -191,3 +191,166 @@ class SuggestionTests(TempDefinitions):
     def test_apply_ranking_ignores_garbage(self):
         self.assertEqual(service.apply_ranking("jeeves:upload:1", None), 0)
         self.assertEqual(service.apply_ranking("jeeves:upload:1", {"ranking": [1, "x"]}), 0)
+
+
+def fit_envelope(*entries):
+    return json.dumps(
+        {
+            "status": "ok",
+            "result": {
+                "ranking": [{"skill": n, "fit": fit, "reason": f"{fit}: {n}"} for n, fit in entries]
+            },
+            "confidence": 0.8,
+            "reasoning": "",
+            "title": "Vorschläge",
+        }
+    )
+
+
+@override_settings(
+    JEEVES_ENCRYPTION_KEYS=[Fernet.generate_key().decode()],
+    JEEVES_SUGGESTION_SKILL="ranker",
+)
+class FittingSkillTests(TempDefinitions):
+    """ADR 0067: declarations filter what may be offered, the ranking judges the fit, the
+    person's words are optional and only guide."""
+
+    def setUp(self):
+        super().setUp()
+        self.user = get_user_model().objects.create_user("christian")
+        ModelPrice.objects.create(
+            provider="fake",
+            model="fake-model",
+            valid_from="2026-01-01",
+            currency="EUR",
+            input_per_mtok=1,
+            output_per_mtok=1,
+        )
+        skills = self.root / "skills"
+        offering_skill(skills, "beleg", "Als Eingangsbeleg nach KiGis", suggest_for=["upload"])
+        offering_skill(skills, "buchen", "In MoneyPlan buchen", suggest_for=["upload"])
+        offering_skill(skills, "archiv", "Privat archivieren", suggest_for=["upload"])
+        mail_schema = {"type": "object", "properties": {"mail_urn": {"type": "string"}}}
+        offering_skill(
+            skills, "issue", "Als Issue nach Agira", suggest_for=["mail"], input_schema=mail_schema
+        )
+        offering_skill(
+            skills,
+            "antwort",
+            "Antwort als Entwurf",
+            suggest_for=["mail"],
+            input_schema={**mail_schema, "additionalProperties": False},
+        )
+        offering_skill(skills, "ranker", "Sortieren", result_schema=RANK_RESULT)
+        self.upload = Upload.objects.create(
+            file="uploads/aa/x",
+            sha256="a" * 64,
+            original_name="Laborrechnung.pdf",
+            content_type="application/pdf",
+            size=10,
+            uploaded_by=self.user,
+        )
+
+    def offer_upload(self, instruction=""):
+        with self.captureOnCommitCallbacks(execute=True):
+            return service.offer_for_upload(self.upload, instruction=instruction, by_user=self.user)
+
+    def test_persons_words_reach_the_suggestions_and_the_ranking(self):
+        with Jobs(self):
+            offered = self.offer_upload("archivieren")
+        self.assertEqual({s.inputs["instruction"] for s in offered}, {"archivieren"})
+        ranking = Task.objects.get(name="ranker")
+        self.assertEqual(ranking.inputs["instruction"], "archivieren")
+        self.assertEqual(ranking.inputs["kind"], "upload")
+
+    def test_without_words_the_label_is_the_instruction_and_the_ranking_gets_none(self):
+        with Jobs(self):
+            offered = self.offer_upload()
+        self.assertEqual({s.inputs["instruction"] for s in offered}, {s.label for s in offered})
+        self.assertNotIn("instruction", Task.objects.get(name="ranker").inputs)
+
+    def test_unlikely_goes_last_and_stays_out_of_the_dock(self):
+        envelope = fit_envelope(("buchen", "unlikely"), ("archiv", "good"), ("beleg", "possible"))
+        with Jobs(self) as q, override_provider("fake", SequenceProvider([envelope])):
+            self.offer_upload()
+            q.drain()
+        ordered = Suggestion.objects.filter(status="offered")
+        self.assertEqual(
+            [(s.name, s.fit) for s in ordered],
+            [
+                ("archiv", "good"),
+                ("beleg", "possible"),
+                ("buchen", "unlikely"),
+            ],
+        )
+        self.assertEqual(
+            [s.name for s in service.offered_suggestions(self.user)], ["archiv", "beleg"]
+        )
+
+    def test_an_unknown_fit_is_left_empty(self):
+        service.offer(
+            "jeeves:upload:1",
+            service.upload_candidates(),
+            inputs={},
+            ranking_inputs=None,
+            instruction=False,
+            by_user=self.user,
+        )
+        service.apply_ranking(
+            "jeeves:upload:1", {"ranking": [{"skill": "beleg", "fit": "perfekt", "reason": "x"}]}
+        )
+        self.assertEqual(Suggestion.objects.get(name="beleg").fit, "")
+
+    @override_settings(JEEVES_SKILLS_DISABLED=["buchen"])
+    def test_a_disabled_skill_is_never_a_candidate(self):
+        with Jobs(self):
+            offered = self.offer_upload()
+        self.assertNotIn("buchen", {s.name for s in offered})
+        names = {c["skill"] for c in Task.objects.get(name="ranker").inputs["candidates"]}
+        self.assertEqual(names, {"beleg", "archiv"})
+
+    def test_mail_offers_are_ranked_and_stay_out_of_the_dock(self):
+        with Jobs(self), self.captureOnCommitCallbacks(execute=True):
+            offered = service.offer_for_mail("jeeves:mail:7", by_user=self.user)
+        self.assertEqual({s.name for s in offered}, {"issue", "antwort"})
+        self.assertEqual({tuple(s.inputs) for s in offered}, {("mail_urn",)})
+        ranking = Task.objects.get(name="ranker")
+        self.assertEqual(
+            (ranking.inputs["kind"], ranking.inputs["mail_urn"]), ("mail", "jeeves:mail:7")
+        )
+        self.assertEqual(service.offered_suggestions(self.user), [])
+
+    def test_a_hint_for_a_mail_reaches_only_skills_that_take_it(self):
+        with Jobs(self), self.captureOnCommitCallbacks(execute=True):
+            service.offer_for_mail("jeeves:mail:7", instruction="Bug melden", by_user=self.user)
+        self.assertEqual(Suggestion.objects.get(name="issue").inputs["instruction"], "Bug melden")
+        self.assertNotIn("instruction", Suggestion.objects.get(name="antwort").inputs)
+
+    def test_a_new_upload_keeps_the_offers_for_a_mail(self):
+        with Jobs(self), self.captureOnCommitCallbacks(execute=True):
+            service.offer_for_mail("jeeves:mail:7", by_user=self.user)
+            self.offer_upload()
+        self.assertEqual(
+            Suggestion.objects.filter(source_urn="jeeves:mail:7", status="offered").count(), 2
+        )
+
+    def test_offering_again_takes_the_new_words(self):
+        with Jobs(self):
+            self.offer_upload()
+            self.offer_upload("an KiGis")
+        self.assertEqual(Suggestion.objects.get(name="beleg").inputs["instruction"], "an KiGis")
+
+    def test_todo_offers_are_ranked_with_two_candidates(self):
+        todo_schema = {"type": "object", "properties": {"todo_urn": {"type": "string"}}}
+        for name in ("agira", "kigis"):
+            offering_skill(
+                self.root / "skills", name, name, suggest_for=["todo"], input_schema=todo_schema
+            )
+        from jeeves.orchestration import todos
+
+        with Jobs(self), self.captureOnCommitCallbacks(execute=True):
+            todo = todos.capture("Kalle: TCC-Export hakt", by_user=self.user)
+        ranking = Task.objects.get(name="ranker")
+        self.assertEqual(
+            (ranking.inputs["kind"], ranking.inputs["todo_urn"]), ("todo", str(todo.urn))
+        )

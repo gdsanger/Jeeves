@@ -54,13 +54,15 @@ services:
       timeout: 5s
       retries: 12
 
-  # One-shot per deployment: migrations and django-q schedules before web and worker start.
+  # One-shot per deployment: migrations and django-q schedules before web and worker start;
+  # uploads in a format Jeeves has learned to read since are read again (ADR 0066).
   migrate:
     <<: *app
     restart: "no"
     command: >
       sh -c "python manage.py migrate --noinput &&
              python manage.py sync_schedules &&
+             python manage.py reextract_uploads &&
              python manage.py check --deploy"
     depends_on:
       db:
