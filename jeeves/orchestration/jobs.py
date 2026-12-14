@@ -17,7 +17,18 @@ from jeeves.skills.models import SkillRun
 from jeeves.skills.runner import run_skill
 from jeeves.storage.models import Upload
 
-from . import archive, calendar, mail, notices, reconcile, service, support, todos, vision
+from . import (
+    archive,
+    calendar,
+    mail,
+    notices,
+    reconcile,
+    service,
+    skill_authoring,
+    support,
+    todos,
+    vision,
+)
 from .models import Task
 
 
@@ -77,6 +88,8 @@ def _run_skill_task(task: Task) -> None:
             vision.apply_reading(task, None)
         if task.followup == Task.Followup.SUPPORT_CASE:
             support.apply_analysis(task, None)
+        if task.followup == Task.Followup.AUTHOR_SKILL:
+            skill_authoring.apply_round(task, None)
         raise
     task.run_urn = str(run.urn)
     if task.followup == Task.Followup.RANK_SUGGESTIONS and run.status == SkillRun.Status.OK:
@@ -89,6 +102,8 @@ def _run_skill_task(task: Task) -> None:
         support.apply_analysis(task, run)
     if task.followup == Task.Followup.ARCHIVE_UPLOAD:
         archive.apply_archive(task, run)
+    if task.followup == Task.Followup.AUTHOR_SKILL:
+        skill_authoring.apply_round(task, run)
     service.finish_task(
         task,
         status=Task.Status.FAILED if run.status == SkillRun.Status.ERROR else Task.Status.DONE,

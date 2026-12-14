@@ -43,6 +43,7 @@ CONTEXT_SOURCES = (
     "agira_open_items",
     "agira_projects",
     "agira_similar",
+    "skill_catalogue",
 )
 SUGGEST_FOR = ("upload", "todo", "mail")
 LABEL_MAX = 80

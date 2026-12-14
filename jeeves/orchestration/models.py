@@ -64,6 +64,7 @@ class Task(models.Model):
         READ_UPLOAD = "read_upload", _("Bild erkennen")
         SUPPORT_CASE = "support_case", _("Support-Fall ausarbeiten")
         ARCHIVE_UPLOAD = "archive_upload", _("Privat archivieren")
+        AUTHOR_SKILL = "author_skill", _("Skill entwerfen")
 
     OPEN = (Status.QUEUED, Status.RUNNING, Status.HELD)
 
@@ -562,3 +563,68 @@ class InfoAcknowledgement(models.Model):
 
     def __str__(self) -> str:
         return f"{self.mail_urn} ({self.outcome})"
+
+
+class SkillChat(models.Model):
+    """A conversation in the Studio that turns a description into a skill draft (ADR 0068).
+
+    The person describes a skill; the skill ``author-skill`` answers with questions or with a
+    draft. It writes nothing: code stores its questions here and its files as a ``SkillDraft``
+    (the same drafts the MCP server saves), checked by the linter and by
+    ``jeeves.skills.catalogue.review``. Only the person's click in the app accepts the draft.
+    One model call per round; rounds are counted and capped.
+    """
+
+    class Status(models.TextChoices):
+        THINKING = "thinking", _("Jeeves denkt nach")
+        QUESTIONS = "questions", _("Rückfragen")
+        DRAFTED = "drafted", _("Entwurf liegt vor")
+        FAILED = "failed", _("Fehlgeschlagen")
+        CLOSED = "closed", _("Abgeschlossen")
+
+    OPEN = (Status.THINKING, Status.QUESTIONS, Status.DRAFTED, Status.FAILED)
+
+    title = models.CharField(_("Titel"), max_length=200)
+    status = models.CharField(
+        _("Status"), max_length=10, choices=Status.choices, default=Status.THINKING
+    )
+    # Turns, oldest first: ``{"role": "person" | "jeeves", "text": str, "at": iso}``. Jeeves'
+    # turns are its questions or its summary of a draft (shown escaped like all model text).
+    turns = models.JSONField(default=list, blank=True)
+    questions = models.JSONField(default=list, blank=True)
+    draft = models.ForeignKey(
+        "jeeves_skills.SkillDraft",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    hints = models.JSONField(default=list, blank=True)
+    needs_code = models.BooleanField(_("Braucht Code"), default=False)
+    code_needs = models.TextField(_("Was an Code fehlt"), blank=True)
+    rounds = models.PositiveSmallIntegerField(default=0)
+    repairs = models.PositiveSmallIntegerField(default=0)
+    # Why a round gave nothing usable, as a code (metadata only, never model text).
+    error_type = models.CharField(max_length=100, blank=True)
+    task_urn = models.CharField(max_length=200, blank=True)
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = _("Skill-Gespräch")
+        verbose_name_plural = _("Skill-Gespräche")
+        ordering = ["-updated_at", "-pk"]
+
+    def __str__(self) -> str:
+        return self.title
+
+    @property
+    def urn(self) -> URN:
+        return URN("jeeves", "skillchat", str(self.pk))
+
+    @property
+    def is_open(self) -> bool:
+        return self.status in self.OPEN

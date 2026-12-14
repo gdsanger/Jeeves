@@ -1,0 +1,44 @@
+{% extends "web/base.html" %}{% load i18n jeeves_text %}
+{% block title %}{{ chat.title }} · Jeeves{% endblock %}
+{% block content %}
+<p><a href="{% url 'web:studio' %}" class="muted">← {% translate "Studio" %}</a></p>
+<section class="card{% if chat.status == 'failed' %} needs{% endif %}">
+  <h2>{% translate "Skill entwerfen" %} · {{ chat.get_status_display }}{% if chat.status == "thinking" %} …{% endif %}</h2>
+  <div class="big serif">{{ chat.title }}</div>
+  {% for turn in chat.turns %}
+  <div class="item">
+    <div class="s muted small">{% if turn.role == "person" %}{% translate "Du" %}{% elif turn.role == "check" %}{% translate "Prüfung" %}{% else %}Jeeves{% endif %}</div>
+    {% if turn.role == "jeeves" %}<div class="md">{{ turn.text|markdown }}</div>{% else %}<div class="prose">{{ turn.text|linebreaksbr }}</div>{% endif %}
+  </div>
+  {% endfor %}
+  {% if chat.status == "thinking" %}<p class="why" hx-get="{% url 'web:skill_chat' chat.pk %}" hx-trigger="every 5s" hx-select="main" hx-target="main" hx-swap="outerHTML">{% translate "Jeeves arbeitet am Skill. Die Seite aktualisiert sich von selbst." %}</p>{% endif %}
+  {% if chat.status == "failed" %}<p class="why">{% translate "Diese Runde ist fehlgeschlagen." %} {{ error_text }} {% translate "Schreib unten, was Jeeves anders machen soll, oder sende deine Beschreibung noch einmal." %}</p>{% endif %}
+  <p class="muted small">{% blocktranslate with c=costs|floatformat:3 r=chat.rounds %}KI-Kosten bisher: {{ c }} € in {{ r }} Runden.{% endblocktranslate %}</p>
+</section>
+
+{% if draft %}<section class="card{% if draft.problems or chat.needs_code %} needs{% endif %}">
+  <h2>{% translate "Entwurf" %}: {{ draft.name }}{% if accepted %} <span class="tag ok">{% translate "aktiv" %}</span>{% elif not draft_open %} <span class="tag">{{ draft.get_status_display }}</span>{% endif %}</h2>
+  {% for p in draft.problems %}<div class="s status-error">{{ p }}</div>{% endfor %}
+  {% for h in chat.hints %}<div class="s status-pending small">{{ h }}</div>{% endfor %}
+  {% if chat.needs_code %}<div class="why"><strong>{% translate "Braucht Code:" %}</strong> {{ chat.code_needs|linebreaksbr }}<br><span class="muted small">{% translate "Neue Werkzeuge, Anbindungen oder Kontextquellen kommen über einen Pull Request, den du mergst. Der Entwurf enthält, was ohne sie geht." %}</span></div>{% endif %}
+  <details open><summary class="muted small">SKILL.md</summary><pre>{{ draft.skill_md }}</pre></details>
+  <details><summary class="muted small">jeeves.yaml</summary><pre>{{ draft.jeeves_yaml }}</pre></details>
+  {% if accepted %}
+  <h3 class="sub">{% translate "So nutzt du ihn" %}</h3>
+  <ul>{% for place in offered_where %}<li>{{ place }}</li>{% endfor %}</ul>
+  {% endif %}
+  <div class="btns">
+    {% if draft_open and not draft.problems and chat.status != "thinking" %}<form method="post" action="{% url 'web:skill_chat_action' chat.pk 'uebernehmen' %}" class="inline">{% csrf_token %}<button class="btn primary">{% translate "Übernehmen" %}</button></form>{% endif %}
+  </div>
+</section>{% endif %}
+
+{% if chat.status != "thinking" %}<section class="card">
+  <h2>{% if chat.status == "questions" %}{% translate "Antworten" %}{% elif draft %}{% translate "Ändern lassen" %}{% else %}{% translate "Noch einmal" %}{% endif %}</h2>
+  {% if accepted %}<p class="muted small">{% translate "Eine neue Fassung ersetzt nach deiner Übernahme den aktiven Skill." %}</p>{% endif %}
+  <form method="post" action="{% url 'web:skill_chat_action' chat.pk 'antwort' %}">{% csrf_token %}
+    {{ form.text }}
+    <div class="btns" style="margin-top:8px"><button class="btn primary">{% translate "Senden" %}</button></div>
+  </form>
+  {% if chat.is_open %}<form method="post" action="{% url 'web:skill_chat_action' chat.pk 'beenden' %}" class="inline" style="margin-top:8px">{% csrf_token %}<button class="btn no">{% translate "Gespräch beenden" %}{% if draft_open %} {% translate "(Entwurf verwerfen)" %}{% endif %}</button></form>{% endif %}
+</section>{% endif %}
+{% endblock %}

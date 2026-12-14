@@ -68,3 +68,4 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0062](0062-info-mails-to-look-over-and-tick-off.md) | Mails sorted as information are listed to look over and tick off | Accepted |
 | [0063](0063-skills-switched-off-per-instance.md) | Skills can be switched off per instance | Accepted |
 | [0064](0064-search-relevance-per-hit.md) | The search page shows a relevance per hit | Accepted |
+| [0068](0068-skills-written-in-the-studio.md) | Skills are written in the Studio, in a conversation with Jeeves | Accepted |
