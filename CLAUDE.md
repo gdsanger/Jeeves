@@ -42,8 +42,9 @@ Contract tests that guard these rules are named after the rule
     draft: a new mail to one recipient (plain text, or HTML a person edited, ADR 0073; with at
     most one stored file), a forward of a mail to one recipient (`createForward`) and a reply in
     the mail's thread (`createReply`).
-    Nothing is ever hard-deleted, moved elsewhere or sent except that reply; a draft is sent by
-    Christian in Outlook; calendars are only read (ADR 0049). All are
+    Nothing is ever hard-deleted or moved elsewhere; a skill's draft is sent by Christian in
+    Outlook. Besides that reply only a chat mail is sent (`send_mail`, `send_forward`, one
+    recipient each, ADR 0074); calendars are only read (ADR 0049). All are
     built-in tools behind the tool gate (`jeeves.connections.m365_tools`); the recipient comes
     from the mail or, for a draft or forward, from what the person typed, never from a model.
     Their skills name no connection slug: the action goes to the connection of the mail's (or
@@ -195,6 +196,10 @@ Contract tests that guard these rules are named after the rule
   - Audit entries only through `jeeves.audit.service.record()`.
   - Work starts only through `jeeves.orchestration.service` (submit, accept_event, schedules).
     Every skill or agent run carries the URN of its task (ADR 0026).
+  - A mail Christian asks for in a chat goes only through `jeeves.orchestration.outgoing_mail`
+    (MCP `propose_mail`): code picks the mailbox from the mail, a named sender or the context
+    labels and asks when it is unclear, never guesses; the proposal is category C, fixed, and is
+    sent once after approval in the app (ADR 0074).
 - `api`, `mcp_server` and `web` contain no business logic; they call services.
 - The Jeeves MCP server (`/mcp`) needs an OAuth token of Jeeves' own authorization server; the
   token's user is the principal. It offers no tool to approve, accept skill drafts, change

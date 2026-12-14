@@ -138,12 +138,26 @@ def _draft_to_one(body: dict) -> bool:
 
 
 def _forward_draft(body: dict) -> bool:
-    """A forward of a mail to exactly one recipient, saved in Drafts (``createForward``, ADR
-    0056). ``/forward`` itself sends and stays refused."""
+    """A forward of a mail to exactly one recipient: saved in Drafts (``createForward``, ADR
+    0056) or, after a person approved it, sent (``/forward``, ADR 0074)."""
     return (
         set(body) == {"comment", "toRecipients"}
         and isinstance(body["comment"], str)
         and _one_recipient(body["toRecipients"])
+    )
+
+
+def _send_to_one(body: dict) -> bool:
+    """A new mail to exactly one recipient, sent at once (``sendMail``, ADR 0074): the same
+    message as a draft without a file, always kept in Sent Items. Only a proposal a person
+    approved in the app reaches this write."""
+    message = body.get("message")
+    return (
+        set(body) == {"message", "saveToSentItems"}
+        and body["saveToSentItems"] is True
+        and isinstance(message, dict)
+        and "attachments" not in message
+        and _draft_to_one(message)
     )
 
 
@@ -164,6 +178,9 @@ WRITE_ALLOW_LIST = (
         re.compile(r"^/users/[^/]+/messages/[^/]+/createReply$"),
         lambda b: set(b) == {"comment"} and isinstance(b["comment"], str),
     ),
+    # Sent at once, only after a person approved the proposal (ADR 0074).
+    ("POST", re.compile(r"^/users/[^/]+/sendMail$"), _send_to_one),
+    ("POST", re.compile(r"^/users/[^/]+/messages/[^/]+/forward$"), _forward_draft),
 )
 
 
@@ -531,19 +548,9 @@ def create_draft(
     the body as HTML (ADR 0073). Never sent: Christian sends it from Outlook. Returns Graph's
     id and web link of the draft."""
     client = client or GraphClient(mailbox.connection)
-    if html.strip():
-        content = {
-            "contentType": "HTML",
-            "content": _with_signature(mailbox, mail_html.sanitize(html)),
-        }
-    else:
-        body = text.strip()
-        if mailbox.signature.strip():
-            body += "\n\n" + mailbox.signature.strip()
-        content = {"contentType": "Text", "content": body}
     payload = {
         "subject": subject.strip(),
-        "body": content,
+        "body": _message_body(mailbox, text, html),
         "toRecipients": [{"emailAddress": {"address": to}}],
     }
     if attachment is not None:
@@ -557,6 +564,58 @@ def create_draft(
         ]
     created = client.write("POST", f"/users/{quote(mailbox.address, safe='@')}/messages", payload)
     return {"id": created.get("id", ""), "web_link": created.get("webLink", "")}
+
+
+def _message_body(mailbox: Mailbox, text: str, html: str) -> dict:
+    if html.strip():
+        return {
+            "contentType": "HTML",
+            "content": _with_signature(mailbox, mail_html.sanitize(html)),
+        }
+    body = text.strip()
+    if mailbox.signature.strip():
+        body += "\n\n" + mailbox.signature.strip()
+    return {"contentType": "Text", "content": body}
+
+
+def send_mail(
+    mailbox: Mailbox,
+    to: str,
+    subject: str,
+    text: str,
+    *,
+    html: str = "",
+    client: GraphClient | None = None,
+) -> None:
+    """Send a new mail to one recipient from the mailbox, with its signature, kept in Sent Items
+    (ADR 0074). Same body as ``create_draft``; no file, no copy, no Bcc."""
+    client = client or GraphClient(mailbox.connection)
+    message = {
+        "subject": subject.strip(),
+        "body": _message_body(mailbox, text, html),
+        "toRecipients": [{"emailAddress": {"address": to}}],
+    }
+    client.write(
+        "POST",
+        f"/users/{quote(mailbox.address, safe='@')}/sendMail",
+        {"message": message, "saveToSentItems": True},
+    )
+
+
+def send_forward(
+    mailbox: Mailbox, graph_id: str, to: str, html: str, *, client: GraphClient | None = None
+) -> None:
+    """Forward a mail (with its attachments) to one recipient at once, with the mailbox's
+    signature after the comment (ADR 0074)."""
+    client = client or GraphClient(mailbox.connection)
+    client.write(
+        "POST",
+        _message_path(mailbox, graph_id) + "/forward",
+        {
+            "comment": _with_signature(mailbox, mail_html.sanitize(html)),
+            "toRecipients": [{"emailAddress": {"address": to}}],
+        },
+    )
 
 
 def create_forward(

@@ -96,7 +96,9 @@ class Base(TestCase):
 
 class DraftAllowListContract(TestCase):
     """A draft is a new mail to exactly one recipient, saved in Drafts; nothing in the
-    allow-list sends it (ADR 0055). Plain text, or HTML a person edited (ADR 0073)."""
+    allow-list sends a draft (ADR 0055). Plain text, or HTML a person edited (ADR 0073). Sending
+    a new mail (ADR 0074) needs the same one-recipient message, without a file, kept in Sent
+    Items."""
 
     def allowed(self, method, path, body):
         return any(
@@ -137,8 +139,24 @@ class DraftAllowListContract(TestCase):
             ),
             ("POST", "/users/a/messages/1/send", {}),
             ("POST", "/users/a/sendMail", {"message": self.body()}),
+            ("POST", "/users/a/sendMail", {"message": self.body(), "saveToSentItems": False}),
+            (
+                "POST",
+                "/users/a/sendMail",
+                {"message": self.body(toRecipients=two), "saveToSentItems": True},
+            ),
+            (
+                "POST",
+                "/users/a/sendMail",
+                {"message": {**self.body(), "bccRecipients": two[:1]}, "saveToSentItems": True},
+            ),
+            (
+                "POST",
+                "/users/a/sendMail",
+                {"message": {**self.body(), "attachments": []}, "saveToSentItems": True},
+            ),
             ("POST", "/users/a/mailFolders/inbox/messages", self.body()),
-            ("POST", "/users/a/messages/1/forward", {"comment": "x", "toRecipients": two[:1]}),
+            ("POST", "/users/a/messages/1/forward", {"comment": "x", "toRecipients": two}),
         ]
         for call in refused:
             self.assertFalse(self.allowed(*call), call)
