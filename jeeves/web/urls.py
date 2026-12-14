@@ -14,6 +14,7 @@ urlpatterns = [
     path("teile/agira/", views.live_agira, name="live_agira"),
     path("teile/agenda/", views.live_agenda, name="live_agenda"),
     path("teile/info/", views.live_info, name="live_info"),
+    path("teile/vorgaenge/", views.live_matters, name="live_matters"),
     path("info/", views.info_page, name="info"),
     path("info/alle-gesehen/", views.info_all_seen, name="info_all_seen"),
     path("info/<int:pk>/", views.info_detail, name="info_detail"),

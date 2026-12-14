@@ -21,6 +21,7 @@ from . import (
     archive,
     calendar,
     mail,
+    matters,
     noise,
     notices,
     reconcile,
@@ -213,6 +214,10 @@ def index_upload(upload_id: int) -> None:
 
 def reindex() -> None:
     context.reindex_pending()
+
+
+def matter_topics() -> None:
+    matters.check_topics()
 
 
 def sync_sources() -> None:
