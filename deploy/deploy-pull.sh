@@ -45,6 +45,8 @@ main() {
   git -C "$app_dir" fetch --quiet origin "refs/heads/$ref"
   local target deployed failed
   target="$(git -C "$app_dir" rev-parse FETCH_HEAD)"
+  # Proof of life for the health checks in Jeeves (ADR 0081): the timer runs and GitHub answers.
+  date +%s > "$state_dir/last-pull"
   deployed="$(cat "$state_dir/deployed" 2>/dev/null || true)"
   failed="$(cat "$state_dir/failed" 2>/dev/null || true)"
 

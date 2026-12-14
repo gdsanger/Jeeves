@@ -198,6 +198,12 @@ Contract tests that guard these rules are named after the rule
     (idempotent per case via an event), rules decide, category A runs by rule unless paused.
     The Agira merge reconciler records only merges Agira confirms with GitHub; Jeeves never
     merges (ADR 0038).
+  - Jeeves checks itself only through `jeeves.orchestration.health` (schedule `jeeves:health`):
+    code reads counts, timestamps, codes and the pull deployment's state files, stores one
+    `HealthCheck` row per finding and raises a `health` notice for an error (deterministic ones
+    at once, others from the second run). A check repairs nothing; its only call besides
+    reading is one embedding probe while chunks wait. A page view never probes; stale checks
+    (worker down) are judged at display time (ADR 0081).
   - The degree of autonomy is counted by code only in `jeeves.orchestration.autonomy`, from tasks
     and proposals; notices are never cases, and a "Kandidat für A" is a hint, never a rule change
     (ADR 0045).
@@ -208,7 +214,7 @@ Contract tests that guard these rules are named after the rule
     goes only through `jeeves.orchestration.outgoing_mail`: code picks the mailbox from the mail,
     a named sender or the context labels and asks when it is unclear, never guesses; the
     proposal is category C, fixed, and is sent once after approval in the app (ADR 0074,
-    ADR 0075).
+    ADR 0077).
 - `api`, `mcp_server` and `web` contain no business logic; they call services.
 - The Jeeves MCP server (`/mcp`) needs an OAuth token of Jeeves' own authorization server; the
   token's user is the principal. It offers no tool to approve, accept skill drafts, change

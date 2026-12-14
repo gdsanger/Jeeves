@@ -74,11 +74,12 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0068](0068-skills-written-in-the-studio.md) | Skills are written in the Studio, in a conversation with Jeeves | Accepted |
 | [0069](0069-requests-become-jeeves-todos.md) | Requests become Jeeves todos, not KiGis tasks; the triage keeps newsletters to advertising | Accepted |
 | [0070](0070-second-instance-pulls-the-proven-revision.md) | A second instance pulls the revision the primary instance runs | Accepted |
+| [0081](0081-jeeves-reports-its-own-health.md) | Jeeves reports its own health | Proposed |
 | [0078](0078-working-in-the-support-area.md) | Working in the support area: cases without a source, follow-ups, answer as mail | Proposed |
 | [0076](0076-new-mails-suggested-to-matters-by-topic.md) | New mails are suggested to matters by topic; the dashboard shows what is new on matters | Proposed |
 | [0075](0075-ways-forward-from-an-unclear-proposal.md) | Ways forward from an unclear proposal | Proposed |
 | [0074](0074-mail-from-the-chat-sent-through-jeeves.md) | Mail from the chat is sent through Jeeves, from the right mailbox, after approval | Proposed |
-| [0075](0075-quick-actions-and-new-mail-in-the-app.md) | The quick actions tile offers fixed shortcuts; a new mail can be written in the app | Proposed |
+| [0077](0077-quick-actions-and-new-mail-in-the-app.md) | The quick actions tile offers fixed shortcuts; a new mail can be written in the app | Proposed |
 | [0073](0073-mail-bodies-edited-as-html-before-approval.md) | Mail bodies are edited as HTML before approval; a refused proposal can be proposed again | Accepted |
 | [0072](0072-advertising-spam-and-routine-notices-stay-out-of-the-context.md) | Advertising, spam and routine notices stay out of the context | Accepted |
 | [0071](0071-mail-files-in-the-context.md) | Uploaded mail files (.eml, .msg) are read into the context by code | Accepted |

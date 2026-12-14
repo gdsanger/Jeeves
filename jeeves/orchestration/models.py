@@ -684,3 +684,36 @@ class SkillChat(models.Model):
     @property
     def is_open(self) -> bool:
         return self.status in self.OPEN
+
+
+class HealthCheck(models.Model):
+    """Last result of one health check of Jeeves itself (ADR 0081).
+
+    Written only by ``jeeves.orchestration.health`` in the worker, read by the dashboard and
+    the control room, so a page view never probes a host. One row per check key (a mailbox, a
+    connection, a schedule); a check that is no longer reported is removed. Text is built by
+    code from codes and counts, never from content.
+    """
+
+    class State(models.TextChoices):
+        OK = "ok", _("In Ordnung")
+        WARN = "warn", _("Hinweis")
+        ERROR = "error", _("Störung")
+
+    key = models.CharField(max_length=120, unique=True)
+    label = models.CharField(_("Prüfung"), max_length=120)
+    state = models.CharField(_("Zustand"), max_length=5, choices=State.choices)
+    reason = models.CharField(_("Befund"), max_length=200, blank=True)
+    detail = models.CharField(_("Details"), max_length=300, blank=True)
+    url = models.CharField(_("Link"), max_length=500, blank=True)
+    # When the check entered its current state; ``checked_at`` is the last run.
+    since = models.DateTimeField()
+    checked_at = models.DateTimeField()
+
+    class Meta:
+        verbose_name = _("Gesundheitsprüfung")
+        verbose_name_plural = _("Gesundheitsprüfungen")
+        ordering = ["key"]
+
+    def __str__(self) -> str:
+        return f"{self.label}: {self.state}"

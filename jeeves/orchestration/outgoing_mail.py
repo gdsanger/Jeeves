@@ -1,5 +1,5 @@
 """Mails Christian asks for in a chat, or writes in the app, sent through Jeeves from the right
-mailbox (ADR 0074, ADR 0075).
+mailbox (ADR 0074, ADR 0077).
 
 Claude (chat) can connect to only one Microsoft 365 app registration, but Christian writes from
 several mailboxes in several tenants (private, Perculasoft, GDS). The Jeeves MCP server
@@ -25,7 +25,7 @@ approves that proposal in the app; then Jeeves sends it, once.
 - The same open proposal is not created twice: a second identical call returns the first one.
 - **From the app** (``origin="app"``, "Neue Mail" on the dashboard): the same proposal, the
   mailbox picked by the person from ``senders()`` and passed as a named sender, the recipient
-  typed by the person (ADR 0075).
+  typed by the person (ADR 0077).
 """
 
 from __future__ import annotations

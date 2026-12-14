@@ -86,7 +86,7 @@ chat can already propose a mail with `propose_mail`.
 
 ## Consequences
 
-- Migration `jeeves_orchestration.0017`: `SupportCase.origin`, `request_text`, `upload_urns`,
+- Migration `jeeves_orchestration.0018`: `SupportCase.origin`, `request_text`, `upload_urns`,
   `matter_urn`, `agira_item`, `source_urn` may be empty; new model `SupportCaseMessage`.
 - The skill `support-case` gets a larger token and cost cap (8000 tokens, 0.40 €) because a
   follow-up carries the drafts.

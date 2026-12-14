@@ -437,7 +437,7 @@ def _mail_label(row) -> str:
 
 
 class NewMailForm(forms.Form):
-    """A new mail written in the app ("Neue Mail", ADR 0075). The person picks the mailbox and
+    """A new mail written in the app ("Neue Mail", ADR 0077). The person picks the mailbox and
     types the one recipient; nothing is sent before the proposal is approved."""
 
     sender = forms.ChoiceField(label=_("Von"))

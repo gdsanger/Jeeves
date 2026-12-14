@@ -218,7 +218,7 @@ class SendAfterApprovalTests(Base):
 
 
 class NewMailInTheAppTests(Base):
-    """ "Neue Mail" on the dashboard (ADR 0075): the same proposal as from the chat."""
+    """ "Neue Mail" on the dashboard (ADR 0077): the same proposal as from the chat."""
 
     def setUp(self):
         super().setUp()
