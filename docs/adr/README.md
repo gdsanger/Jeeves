@@ -70,3 +70,4 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0064](0064-search-relevance-per-hit.md) | The search page shows a relevance per hit | Accepted |
 | [0065](0065-matters-hold-what-belongs-to-one-topic.md) | Matters hold what belongs to one topic | Accepted |
 | [0068](0068-skills-written-in-the-studio.md) | Skills are written in the Studio, in a conversation with Jeeves | Accepted |
+| [0070](0070-second-instance-pulls-the-proven-revision.md) | A second instance pulls the revision the primary instance runs | Accepted |
