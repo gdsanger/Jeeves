@@ -5,8 +5,10 @@ no routing step, only its Outlook label. Some of these still matter (a filter re
 pump chamber), so the dashboard lists them:
 
 - **Built from the triage, read only.** An item is the latest successful triage run of a mail
-  from the last ``JEEVES_INFO_DAYS`` days whose kind is ``info``. Nothing is copied: summary,
-  suggested step and the possible need for action (``action_hint``) come from the run's result.
+  from the last ``JEEVES_INFO_DAYS`` days whose kind is ``info`` or ``support`` (a request:
+  the butler no longer hands it to KiGis as a task, ADR 0066; its suggested step is the
+  hint). Nothing is copied: summary, suggested step and the possible need for action
+  (``action_hint``) come from the run's result.
   A mail a person already handled another way ("Falsch eingeordnet?", ADR 0060) drops out.
 - **Not "Braucht dich".** Info never counts as a case that needs the person; it is a list to
   look over, not a queue that blocks.
@@ -41,6 +43,9 @@ from .models import InfoAcknowledgement, Task
 from .service import OfferError
 
 INFO_KIND = "info"
+# Requests are listed too: Christian decides here whether one becomes a todo (ADR 0066).
+REQUEST_KIND = "support"
+LISTED_KINDS = (INFO_KIND, REQUEST_KIND)
 HINT_MAX = 300
 # Upper bound of triage runs read for one list; far above a fortnight of mail.
 RUNS_READ = 1000
@@ -54,6 +59,7 @@ class InfoItem:
     summary: str
     suggested_step: str
     hint: str
+    kind: str = INFO_KIND
     proposal: Proposal | None = None
     acknowledgement: InfoAcknowledgement | None = None
     corrected: bool = False
@@ -134,7 +140,7 @@ def _items(user, latest: dict[str, SkillRun]) -> list[InfoItem]:
     runs = {
         urn: run
         for urn, run in latest.items()
-        if isinstance(run.result, dict) and run.result.get("kind") == INFO_KIND
+        if isinstance(run.result, dict) and run.result.get("kind") in LISTED_KINDS
     }
     pks = {urn: _mail_pk(urn) for urn in runs}
     mails = MailMessage.objects.select_related("mailbox").in_bulk(
@@ -150,13 +156,19 @@ def _items(user, latest: dict[str, SkillRun]) -> list[InfoItem]:
     items = []
     for urn in urns:
         result = runs[urn].result
+        kind = result.get("kind")
+        hint = _text(result.get("action_hint"), HINT_MAX)
+        if kind == REQUEST_KIND and not hint:
+            # A request always asks something of Christian; its next step is the hint.
+            hint = _text(result.get("suggested_step"), HINT_MAX)
         items.append(
             InfoItem(
                 mail=mails[pks[urn]],
                 run=runs[urn],
                 summary=_text(result.get("summary"), 600),
                 suggested_step=_text(result.get("suggested_step"), HINT_MAX),
-                hint=_text(result.get("action_hint"), HINT_MAX),
+                hint=hint,
+                kind=kind,
                 proposal=proposals.get(urn),
                 acknowledgement=acks.get(urn),
                 corrected=urn in corrected,

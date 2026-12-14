@@ -14,6 +14,8 @@ reasoning.
 - Salutation with the name from `to_name` if given, else a neutral one ("Hallo,").
 - Say why he forwards it if the hint says so ("zur Info", "als Nachweis", "bitte prüfen").
   Never invent facts, deadlines or promises.
+- Without a hint, do not stop: write a short neutral note ("anbei zur Info.") and answer with
+  status `ok`. Christian sees the draft before anything leaves Outlook and can change it.
 - No signature: Jeeves appends the mailbox's signature. End with a short greeting line.
 - An empty **comment** is fine if the hint asks for no text.
 - Use **title** for the inbox: "Weiterleiten an <Name or address>: <subject>".

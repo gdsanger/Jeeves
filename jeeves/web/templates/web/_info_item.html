@@ -1,5 +1,5 @@
 {% load i18n %}<div class="item info-item{% if item.hint %} hint{% endif %}" id="info-{{ item.mail.pk }}">
-  <a class="t" href="{% url 'web:info_detail' item.mail.pk %}">{{ item.mail.subject|default:_("(ohne Betreff)") }}</a>
+  <a class="t" href="{% url 'web:info_detail' item.mail.pk %}">{{ item.mail.subject|default:_("(ohne Betreff)") }}</a>{% if item.kind == "support" %} <span class="tag">{% translate "Anfrage" %}</span>{% endif %}
   {% if item.summary %}<div class="s">{{ item.summary|truncatechars:220 }}</div>{% endif %}
   {% if item.hint %}<div class="s"><span class="tag cat-B">{% translate "Möglicher Handlungsbedarf" %}</span> {{ item.hint }}</div>{% endif %}
   <span class="muted small">{{ item.mail.sender }} · {{ item.received_at|date:"d.m. H:i" }}</span>
