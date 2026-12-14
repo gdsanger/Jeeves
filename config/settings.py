@@ -360,6 +360,31 @@ JEEVES_BRIEFING_CRON = env("JEEVES_BRIEFING_CRON", default="0 8 * * 1-5")
 JEEVES_BRIEFING_MAILBOX = env("JEEVES_BRIEFING_MAILBOX", default="")
 JEEVES_BRIEFING_MAIL_TO = env("JEEVES_BRIEFING_MAIL_TO", default="")
 
+# Web push to the PWA (ADR 0082), schedule ``jeeves:push``. Off without a VAPID key pair;
+# ``manage.py vapid_keys`` prints a new pair. The private key lives only in the environment.
+JEEVES_VAPID_PUBLIC_KEY = env("JEEVES_VAPID_PUBLIC_KEY", default="")
+JEEVES_VAPID_PRIVATE_KEY = env("JEEVES_VAPID_PRIVATE_KEY", default="")
+# Contact the push services may use (RFC 8292 ``sub``), e.g. ``mailto:jeeves@example.org``.
+JEEVES_VAPID_SUBJECT = env("JEEVES_VAPID_SUBJECT", default="")
+JEEVES_PUSH_INTERVAL_MINUTES = 2
+# Push services a subscription may point to; the endpoint comes from a browser, so anything
+# else is refused (no requests to arbitrary hosts). A leading dot matches subdomains.
+JEEVES_PUSH_HOSTS = env.list(
+    "JEEVES_PUSH_HOSTS",
+    default=[
+        "fcm.googleapis.com",
+        ".push.apple.com",
+        ".push.services.mozilla.com",
+        ".notify.windows.com",
+    ],
+)
+# One push is one HTTP call per device and kind, never retried. Devices x 3 kinds x timeout
+# stay below Q_CLUSTER["timeout"] (contract test).
+JEEVES_PUSH_HTTP_TIMEOUT = 3
+JEEVES_PUSH_MAX_DEVICES = 10
+# How long a push service keeps a message for a device that is offline.
+JEEVES_PUSH_TTL_SECONDS = 60 * 60 * 12
+
 # Error reporting (ADR 0039). Off without a DSN; the DSN lives only in /etc/jeeves/jeeves.env.
 # Tracing is off by default: spans carry outgoing URLs (mailbox addresses, delta tokens).
 SENTRY_DSN = env("SENTRY_DSN", default="")

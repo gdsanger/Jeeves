@@ -55,6 +55,15 @@ SYSTEM = {
         "cron": None,
         "args": None,
     },
+    # Web push to the person's devices (ADR 0082): no model call, one short HTTP call per
+    # device and push, the short cluster timeout applies.
+    "jeeves:push": {
+        "func": "jeeves.orchestration.jobs.send_pushes",
+        "schedule_type": Schedule.MINUTES,
+        "minutes": settings.JEEVES_PUSH_INTERVAL_MINUTES,
+        "cron": None,
+        "args": None,
+    },
     "jeeves:calendar": {
         "func": "jeeves.orchestration.jobs.sync_calendars",
         "schedule_type": Schedule.MINUTES,

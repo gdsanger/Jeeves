@@ -467,3 +467,22 @@ class NewMailForm(forms.Form):
         if len(choices) != 1:
             choices = [("", _("— Postfach wählen —"))] + choices
         self.fields["sender"].choices = choices
+
+
+class PushSettingsForm(forms.Form):
+    """What is pushed and the quiet hours (ADR 0082). Both times empty: no quiet hours."""
+
+    needs = forms.BooleanField(label=_("Neu unter „Braucht dich“"), required=False)
+    health = forms.BooleanField(label=_("Störungen von Jeeves selbst"), required=False)
+    due = forms.BooleanField(label=_("Fällige Wiedervorlagen und Nachfassen"), required=False)
+    show_titles = forms.BooleanField(
+        label=_("Titel fälliger Aufgaben in der Nachricht zeigen"), required=False
+    )
+    quiet_from = forms.TimeField(label=_("Ruhezeit von"), required=False)
+    quiet_until = forms.TimeField(label=_("bis"), required=False)
+
+    def clean(self):
+        data = super().clean()
+        if bool(data.get("quiet_from")) != bool(data.get("quiet_until")):
+            raise forms.ValidationError(_("Für die Ruhezeit beide Uhrzeiten angeben oder keine."))
+        return data

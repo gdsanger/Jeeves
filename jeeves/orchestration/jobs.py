@@ -27,6 +27,7 @@ from . import (
     matters,
     noise,
     notices,
+    push,
     reconcile,
     service,
     skill_authoring,
@@ -272,3 +273,7 @@ def record_sent(sent_id: int) -> None:
 
 def draft_follow_ups() -> None:
     follow_ups.draft_due()
+
+
+def send_pushes() -> None:
+    push.run()
