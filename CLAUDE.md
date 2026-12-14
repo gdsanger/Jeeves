@@ -176,11 +176,15 @@ Contract tests that guard these rules are named after the rule
     same thread is attached by code, a mail from the same sender only suggested; a dismissed or
     removed item never comes back by a rule. Skills on a matter come from `suggest_for: [matter]`,
     inputs built by code, the matter in its own `<matter>` section (ADR 0065).
-  - Support cases live only in `jeeves.orchestration.support`: a click on a source starts the
-    skill `support-case`, which writes nothing; code applies its result and never over the
-    person's edit. Issue and answer leave Jeeves only as category C proposals built from the
+  - Support cases live only in `jeeves.orchestration.support`: a click on a source, a request
+    typed in the support area or `create_support_case` over MCP starts the skill
+    `support-case`, which writes nothing; references (files, matter, Agira item) are the
+    person's and reach it as sections built by code. Code applies its result and never over the
+    person's edit; a follow-up (`ask`) revises the drafts as they stood when asked, and its
+    reply is stored on the case (ADR 0078). Issue and answer leave Jeeves only as category C proposals built from the
     case as the person left it (`create_item` with project/type from rules, `draft_mail` to the
-    mail's sender). The code research (`jeeves.agents.code_research`, the one Agent SDK runtime)
+    mail's sender, or for a case without a mail a new mail through `outgoing_mail` to the
+    address the person typed). The code research (`jeeves.agents.code_research`, the one Agent SDK runtime)
     only reads: `Read`/`Grep`/`Glob` inside a fresh shallow clone, a `PreToolUse` guard on every
     call, no repository settings; the repository comes from a rule (`github_repo`), the GitHub
     token is read-only. Price and budget are checked before, the session is capped and booked

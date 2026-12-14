@@ -4,8 +4,10 @@ answer only through approvals."""
 import json
 from datetime import timedelta
 from decimal import Decimal
+from pathlib import Path
 from unittest import mock
 
+import yaml
 from cryptography.fernet import Fernet
 from django.contrib.auth import get_user_model
 from django.test import override_settings
@@ -26,11 +28,10 @@ from jeeves.orchestration.test_suggestions import offering_skill
 from jeeves.orchestration.tests import Jobs
 from jeeves.rules.models import Rule
 
-SOURCE_INPUT = {
-    "type": "object",
-    "properties": {"source_urn": {"type": "string"}, "title": {"type": "string"}},
-    "required": ["source_urn"],
-}
+# The real input schema: what code builds for a case must pass the skill's own check.
+REAL_INPUT = yaml.safe_load(
+    (Path(__file__).resolve().parents[2] / "skills" / "support-case" / "jeeves.yaml").read_text()
+)["input_schema"]
 
 GOOD = {
     "assessment": "bug",
@@ -57,7 +58,7 @@ def envelope(result, status="ok"):
     JEEVES_SUGGESTION_SKILL="",
     ANTHROPIC_API_KEY="sk-test",
 )
-class SupportCaseTests(TempDefinitions):
+class SupportBase(TempDefinitions):
     def setUp(self):
         super().setUp()
         self.user = get_user_model().objects.create_user("christian")
@@ -69,7 +70,7 @@ class SupportCaseTests(TempDefinitions):
             input_per_mtok=1,
             output_per_mtok=1,
         )
-        offering_skill(self.root / "skills", "support", "Support", input_schema=SOURCE_INPUT)
+        offering_skill(self.root / "skills", "support", "Support", input_schema=REAL_INPUT)
         m365 = Connection.objects.create(name="M365", slug="m365ca", kind=Connection.Kind.M365)
         self.mailbox = Mailbox.objects.create(connection=m365, address="ca@example.org")
         self.mail = MailMessage.objects.create(
@@ -122,6 +123,8 @@ class SupportCaseTests(TempDefinitions):
         connection.set_secret("ghp_readonly")
         connection.save()
 
+
+class SupportCaseTests(SupportBase):
     # Start and analysis
 
     def test_start_queues_the_skill_once_per_source(self):

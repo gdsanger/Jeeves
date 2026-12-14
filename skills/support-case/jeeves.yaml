@@ -1,15 +1,46 @@
 category: C
 model: {provider: anthropic, model: claude-sonnet-5-5, effort: medium}
-max_tokens: 6000
-cost_limit_eur: 0.30
+max_tokens: 8000
+cost_limit_eur: 0.40
 label: Support ausarbeiten
-context_sources: [agira_similar, search, agira_projects]
+context_sources: [agira_item, agira_similar, search, agira_projects]
 input_schema:
   type: object
   properties:
-    source_urn: {type: string, pattern: "^jeeves:[a-z][a-z0-9_-]*:\\S+$", maxLength: 200}
+    source_urn: {type: string, pattern: "^[a-z][a-z0-9_-]*:[a-z][a-z0-9_-]*:\\S+$", maxLength: 200}
     title: {type: string, maxLength: 300}
-  required: [source_urn]
+    request: {type: string, maxLength: 12000}
+    product: {type: string, maxLength: 100}
+    upload_urns:
+      type: array
+      maxItems: 5
+      items: {type: string, pattern: "^jeeves:upload:[0-9]+$"}
+    matter_urn: {type: string, pattern: "^jeeves:matter:[0-9]+$"}
+    agira_item: {type: integer, minimum: 1}
+    follow_up: {type: string, maxLength: 4000}
+    conversation:
+      type: array
+      maxItems: 12
+      items:
+        type: object
+        properties:
+          role: {type: string, enum: [person, jeeves]}
+          text: {type: string, maxLength: 4000}
+        required: [role, text]
+        additionalProperties: false
+    drafts:
+      type: object
+      properties:
+        summary: {type: string}
+        answer: {type: string}
+        issue_title: {type: string}
+        issue_description: {type: string}
+        code_question: {type: string}
+        code_research: {type: string}
+      additionalProperties: false
+  anyOf:
+    - required: [source_urn]
+    - required: [request]
   additionalProperties: false
 result_schema:
   type: object
@@ -23,5 +54,6 @@ result_schema:
     issue_description: {type: string}
     needs_code_research: {type: boolean}
     code_question: {type: string}
-  required: [assessment, product, summary, related, answer, issue_title, issue_description, needs_code_research, code_question]
+    reply: {type: string}
+  required: [assessment, product, summary, related, answer, issue_title, issue_description, needs_code_research, code_question, reply]
   additionalProperties: false

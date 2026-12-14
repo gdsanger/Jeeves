@@ -88,7 +88,10 @@ from .forms import (
     SkillChatForm,
     SourceMailForm,
     SourceSearchForm,
+    SupportAnswerMailForm,
+    SupportAskForm,
     SupportCaseForm,
+    SupportNewForm,
     TodoCaptureForm,
     TodoForm,
     ToolClassifyForm,
@@ -1755,16 +1758,57 @@ def _support_rule_url(case: SupportCase) -> str:
 SUPPORT_BACK = ("web:mail", "web:support_cases", "web:context", "web:home")
 
 
+def _support_new_form(request, data=None, files=None):
+    return SupportNewForm(data, files, matters=matter_service.open_matters(request.user))
+
+
 @login_required
 def support_cases(request):
-    cases = SupportCase.objects.filter(on_behalf_of=request.user)
+    """The support area (ADR 0078): start a case directly, and the cases as a work list."""
+    if request.method == "POST":
+        form = _support_new_form(request, request.POST, request.FILES)
+        if form.is_valid():
+            data = form.cleaned_data
+            try:
+                case = support.create(
+                    data["text"],
+                    by_user=request.user,
+                    product=data["product"],
+                    files=data["files"],
+                    matter_urn=data["matter"],
+                    agira_item=data["agira_item"],
+                )
+            except orchestration.OfferError as exc:
+                _support_problem(request, exc)
+            else:
+                messages.success(request, _("Sehr wohl, ich arbeite den Fall aus."))
+                return redirect("web:support_case", pk=case.pk)
+    else:
+        form = _support_new_form(request)
+    cases = list(SupportCase.objects.filter(on_behalf_of=request.user)[:200])
+    open_cases = [c for c in cases if c.is_open]
+    closed = [c for c in cases if not c.is_open][:30]
+    totals = support.costs_by_case(open_cases + closed)
+    for case in open_cases + closed:
+        case.cost_total = totals.get(case.pk)
+    busy = [
+        c
+        for c in open_cases
+        if c.status == SupportCase.Status.ANALYSING or c.research == SupportCase.Research.RUNNING
+    ]
+    waiting = [c for c in open_cases if c not in busy]
     return render(
         request,
         "web/support_cases.html",
         {
             "nav": "support",
-            "open": [c for c in cases if c.is_open],
-            "closed": [c for c in cases if not c.is_open][:30],
+            "form": form,
+            "products": support.known_products(),
+            "waiting": waiting,
+            "busy": busy,
+            "open": open_cases,
+            "closed": closed,
+            "open_costs": sum((c.cost_total or 0 for c in open_cases), 0),
         },
     )
 
@@ -1797,6 +1841,7 @@ def support_case(request, pk: int):
     else:
         form = SupportCaseForm(instance=case)
     missing = support.missing_rule(case) if case.status == SupportCase.Status.READY else []
+    mailboxes = [] if case.is_mail else outgoing_mail.senders()
     return render(
         request,
         "web/support_case.html",
@@ -1804,6 +1849,20 @@ def support_case(request, pk: int):
             "nav": "support",
             "case": case,
             "form": form,
+            "ask_form": SupportAskForm(),
+            "answer_mail_form": SupportAnswerMailForm(
+                mailboxes=mailboxes, initial={"subject": case.title}
+            ),
+            "has_mailboxes": bool(mailboxes),
+            "conversation": list(case.messages.all()),
+            "files": support.files(case),
+            "matter": (
+                matter_service.get(
+                    int(case.matter_urn.removeprefix("jeeves:matter:")), request.user
+                )
+                if case.matter_urn.removeprefix("jeeves:matter:").isdigit()
+                else None
+            ),
             "costs": support.costs(case),
             "research_task": support.research_task(case),
             "research_ready": bool(case.code_question.strip()) and "github_repo" not in missing,
@@ -1824,6 +1883,48 @@ def _source_link(source_urn: str) -> str:
         return reverse("web:source", args=[source_urn])
     except NoReverseMatch:  # an URN the route does not accept gets no link
         return ""
+
+
+@login_required
+@require_POST
+def support_ask(request, pk: int):
+    """A follow-up question on the case (ADR 0078)."""
+    case = get_object_or_404(SupportCase, pk=pk, on_behalf_of=request.user)
+    form = SupportAskForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, _("Die Rückfrage ist leer oder zu lang."))
+    else:
+        try:
+            support.ask(case, form.cleaned_data["text"], by_user=request.user)
+        except orchestration.OfferError as exc:
+            _support_problem(request, exc)
+        else:
+            messages.success(request, _("Sehr wohl, ich sehe es mir an."))
+    return redirect(reverse("web:support_case", args=[case.pk]) + "#gespraech")
+
+
+@login_required
+@require_POST
+def support_answer_mail(request, pk: int):
+    """The answer of a case without a mail as a new mail, sent after approval (ADR 0074)."""
+    case = get_object_or_404(SupportCase, pk=pk, on_behalf_of=request.user)
+    form = SupportAnswerMailForm(request.POST, mailboxes=outgoing_mail.senders())
+    if not form.is_valid():
+        messages.error(request, _("Bitte Postfach, Empfänger und Betreff angeben."))
+        return redirect("web:support_case", pk=case.pk)
+    try:
+        proposal = support.propose_answer_mail(
+            case,
+            by_user=request.user,
+            to=form.cleaned_data["to"],
+            subject=form.cleaned_data["subject"],
+            sender=form.cleaned_data["sender"],
+        )
+    except orchestration.OfferError as exc:
+        _support_problem(request, exc)
+        return redirect("web:support_case", pk=case.pk)
+    messages.success(request, _("Die Antwort liegt zur Freigabe im Eingang."))
+    return redirect("web:proposal", pk=proposal.pk)
 
 
 SUPPORT_ACTIONS = {
