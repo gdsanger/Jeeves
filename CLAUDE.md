@@ -79,6 +79,10 @@ Contract tests that guard these rules are named after the rule
     never by a model: one table per sheet, formulas with their saved value (nothing evaluates
     a formula), cut with a note in the text. Uploads stored without text before a format became
     readable are re-extracted by `reextract_uploads` in the deploy (ADR 0066).
+  - Uploaded mail files (.eml, .msg) are read by code in `jeeves.context.mailfiles`, never by a
+    model: header, body and each attachment through the same extractors, all in the file's one
+    source (attachments are not stored separately). An uploaded mail is file text in `<file>`,
+    never a `mail.received` event (ADR 0071).
   - Images and PDFs reach a model only as gateway attachments, prepared by
     `jeeves.context.visual` (images scaled down, JPEG). Images and scans without a text layer are
     read once by the skill `JEEVES_VISION_SKILL` (category A, writes nothing); code indexes its

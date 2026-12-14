@@ -34,9 +34,9 @@ from jeeves.ai import gateway
 from jeeves.core.urn import URN
 from jeeves.storage.models import Upload
 
-from . import spreadsheets, visual
+from . import visual
 from .chunking import chunk_text
-from .extraction import ExtractionError, extract
+from .extraction import ExtractionError, extract, readable_by_code
 from .models import Chunk, Source
 
 EMBED_BATCH = 8
@@ -216,13 +216,14 @@ def index_upload(upload: Upload, *, embed: bool = True) -> Source:
 
 def reextract_candidates():
     """Uploads that are indexed without text although their format is now readable
-    (spreadsheets, ADR 0066). Removed sources and vision readings are left alone."""
+    (spreadsheets ADR 0066, mail files ADR 0071). Removed sources and vision readings are
+    left alone."""
     unread = Source.objects.filter(
         kind="upload", status__in=(Source.Status.EMPTY, Source.Status.FAILED)
     ).values_list("urn", flat=True)
     ids = [int(u.rsplit(":", 1)[1]) for u in unread if u.rsplit(":", 1)[1].isdigit()]
     for upload in Upload.objects.filter(pk__in=ids).order_by("pk"):
-        if spreadsheets.kind(upload.content_type, upload.original_name):
+        if readable_by_code(upload.content_type, upload.original_name):
             yield upload
 
 
