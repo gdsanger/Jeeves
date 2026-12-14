@@ -175,8 +175,11 @@ Contract tests that guard these rules are named after the rule
   - Matters ("Vorgänge") are a relation in the context: items by URN, never copied, read through
     `jeeves.context.matters`, written only through `jeeves.orchestration.matters`. A mail of the
     same thread is attached by code, a mail from the same sender only suggested; a dismissed or
-    removed item never comes back by a rule. Skills on a matter come from `suggest_for: [matter]`,
-    inputs built by code, the matter in its own `<matter>` section (ADR 0065).
+    removed item never comes back by a rule. A new mail no open matter holds is compared once
+    with the matters' items by embedding similarity (code, no model) and only suggested to the
+    closest ones above a threshold, never attached (ADR 0076). Skills on a matter come from
+    `suggest_for: [matter]`, inputs built by code, the matter in its own `<matter>` section
+    (ADR 0065).
   - Support cases live only in `jeeves.orchestration.support`: a click on a source starts the
     skill `support-case`, which writes nothing; code applies its result and never over the
     person's edit. Issue and answer leave Jeeves only as category C proposals built from the
@@ -197,10 +200,11 @@ Contract tests that guard these rules are named after the rule
   - Audit entries only through `jeeves.audit.service.record()`.
   - Work starts only through `jeeves.orchestration.service` (submit, accept_event, schedules).
     Every skill or agent run carries the URN of its task (ADR 0026).
-  - A mail Christian asks for in a chat goes only through `jeeves.orchestration.outgoing_mail`
-    (MCP `propose_mail`): code picks the mailbox from the mail, a named sender or the context
-    labels and asks when it is unclear, never guesses; the proposal is category C, fixed, and is
-    sent once after approval in the app (ADR 0074).
+  - A mail Christian asks for in a chat (MCP `propose_mail`) or writes in the app ("Neue Mail")
+    goes only through `jeeves.orchestration.outgoing_mail`: code picks the mailbox from the mail,
+    a named sender or the context labels and asks when it is unclear, never guesses; the
+    proposal is category C, fixed, and is sent once after approval in the app (ADR 0074,
+    ADR 0075).
   - The morning briefing is built only by `jeeves.orchestration.briefing`, by code from the
     dashboard's snapshots, no model, once a day. Its mail is the one write without approval:
     mailbox and recipient from settings only, the recipient must be one of Jeeves' own mailboxes,
@@ -252,6 +256,11 @@ Contract tests that guard these rules are named after the rule
 - An unclear proposal closes by a person's click as "Erledigt" (`dismissed`) or "Verwerfen"
   (`rejected`). An agent that ends not ok carries its case: unclear proposals of its steps are
   folded into its proposal by code, pending ones stay (ADR 0051).
+- Ways forward from an unclear proposal come only from `jeeves.orchestration.unclear`, built by
+  code from what the run read: run again with the same inputs and the person's hint (only a
+  declared `hint`/`instruction` input, never a target), or a todo; the existing follow-ups
+  (reclassify, matter, support, source actions) are shown, not rebuilt. Nothing runs before a
+  click (ADR 0075).
 - Every executed action has exactly one `ActionExecution` row (unique per
   proposal and index); a failed action is never retried, it needs a new proposal.
 

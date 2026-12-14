@@ -52,6 +52,7 @@ from jeeves.orchestration import info as info_mails
 from jeeves.orchestration import mail as mail_intake
 from jeeves.orchestration import matters as matter_service
 from jeeves.orchestration import service as orchestration
+from jeeves.orchestration import unclear as unclear_proposals
 from jeeves.orchestration import uploads as upload_hand_on
 from jeeves.orchestration.models import (
     Autonomy,
@@ -86,6 +87,7 @@ from .forms import (
     MatterForm,
     MatterReferenceForm,
     MatterSkillForm,
+    NewMailForm,
     ReminderForm,
     SkillChatForm,
     SourceMailForm,
@@ -161,6 +163,7 @@ def home(request):
             "agenda": dashboard.agenda(request.user),
             "briefing": morning.today_for(request.user),
             "info": info_mails.board(request.user),
+            "matters_board": _matters_board(request.user),
             "systems": dashboard.systems(),
             "quick_actions": orchestration.quick_actions(),
             "suggestions": suggestions,
@@ -268,6 +271,19 @@ def live_info(request):
     return render(request, "web/_info.html", {"info": info_mails.board(request.user)})
 
 
+def _matters_board(user) -> dict:
+    """The dashboard card "Vorgänge" (ADR 0076): suggestions to decide, mails attached by thread."""
+    board = matter_service.board(user)
+    for row in board["suggested"] + board["attached"]:
+        row["href"] = _item_href(row)
+    return board
+
+
+@login_required
+def live_matters(request):
+    return render(request, "web/_matters_board.html", {"board": _matters_board(request.user)})
+
+
 @login_required
 def live_running(request):
     return render(request, "web/_running.html", {"running": dashboard.running(request.user)})
@@ -339,8 +355,73 @@ def proposal_detail(request, pk: int):
             and proposal.run_urn.removeprefix("jeeves:support:").isdigit()
             else None,
             **_missing_rule(proposal),
+            **_unclear_context(request, proposal),
         },
     )
+
+
+def _unclear_context(request, proposal) -> dict:
+    """ "Wie weiter?" for an unclear proposal (ADR 0075): built from what it is about."""
+    if not unclear_proposals.is_open(proposal):
+        return {}
+    subject = unclear_proposals.subject_of(proposal)
+    source = subject.source if subject is not None else None
+    usable = source is not None and source.status != Source.Status.REMOVED
+    return {
+        "unclear": True,
+        "unclear_subject": subject,
+        "unclear_source": source if usable else None,
+        "unclear_offers": usable and "offers" in sources.options(source),
+        "unclear_support": usable and source.kind in ("mail", "upload"),
+        "unclear_todo_text": unclear_proposals.todo_text(proposal),
+        "unclear_retry": unclear_proposals.retry_plan(proposal),
+        "unclear_matter_panel": matter_panel(request, subject.urn) if usable else None,
+    }
+
+
+@login_required
+@require_POST
+def proposal_unclear_todo(request, pk: int):
+    """Unclear proposal → todo; the proposal closes as "Erledigt" (ADR 0075)."""
+    proposal = get_object_or_404(_own_proposals(request), pk=pk)
+    try:
+        todo = unclear_proposals.to_todo(
+            proposal, request.POST.get("text", ""), by_user=request.user
+        )
+    except todos.TodoError as exc:
+        messages.error(request, TODO_PROBLEMS.get(exc.reason, str(exc)))
+        return redirect("web:proposal", pk=pk)
+    except approvals.ProposalError as exc:
+        _report(request, exc)
+        return redirect("web:proposal", pk=pk)
+    messages.success(
+        request,
+        _("Aufgabe angelegt: %(title)s. Ich qualifiziere sie gleich.") % {"title": todo.title},
+    )
+    return redirect("web:todo", pk=todo.pk)
+
+
+@login_required
+@require_POST
+def proposal_unclear_retry(request, pk: int):
+    """Run the unclear proposal's skill or agent again, with the person's hint (ADR 0075)."""
+    proposal = get_object_or_404(_own_proposals(request), pk=pk)
+    try:
+        unclear_proposals.retry(proposal, hint=request.POST.get("hint", ""), by_user=request.user)
+    except orchestration.OfferError as exc:
+        if exc.reason == "already_running":
+            messages.error(request, _("Das läuft schon. Einen Moment bitte."))
+        else:
+            _offer_problem(request, exc)
+        return redirect("web:proposal", pk=pk)
+    except approvals.ProposalError as exc:
+        _report(request, exc)
+        return redirect("web:proposal", pk=pk)
+    messages.success(
+        request,
+        _("Sehr wohl, ich versuche es noch einmal. Der neue Vorschlag kommt in den Eingang."),
+    )
+    return redirect("web:inbox")
 
 
 def _report(request, exc: approvals.ProposalError) -> None:
@@ -1172,6 +1253,53 @@ def mail_page(request):
             "mailboxes": Mailbox.objects.select_related("connection"),
             "rows": mail_intake.overview(),
         },
+    )
+
+
+NEW_MAIL_PROBLEMS = {
+    "unknown_sender": gettext_lazy("Dieses Postfach gibt es nicht (mehr). Bitte neu wählen."),
+    "no_sender": gettext_lazy("Bitte ein Postfach wählen."),
+    "recipient": gettext_lazy("Bitte genau eine gültige E-Mail-Adresse angeben."),
+    "subject": gettext_lazy("Eine neue Mail braucht einen Betreff."),
+    "empty": gettext_lazy("Der Text ist leer."),
+    "too_long": gettext_lazy("Der Text ist zu lang."),
+    "unknown_tool": gettext_lazy(
+        "Für dieses Postfach ist das Senden noch nicht eingerichtet: unter Verbindungen die "
+        "Werkzeuge abrufen und „send_mail“ als schreibend einstufen."
+    ),
+}
+
+
+@login_required
+def mail_new(request):
+    """Write a new mail in the app ("Neue Mail", ADR 0075). It becomes the same category C
+    proposal as a mail from the chat; Jeeves sends it only after approval."""
+    mailboxes = outgoing_mail.senders()
+    form = NewMailForm(request.POST or None, mailboxes=mailboxes)
+    if request.method == "POST" and form.is_valid():
+        data = form.cleaned_data
+        try:
+            proposal = outgoing_mail.propose(
+                by_user=request.user,
+                kind="new",
+                sender=data["sender"],
+                to=data["to"],
+                subject=data["subject"],
+                text=data["text"],
+                origin="app",
+            )
+        except outgoing_mail.OutgoingError as exc:
+            form.add_error(None, NEW_MAIL_PROBLEMS.get(exc.reason, exc.message))
+        else:
+            messages.success(
+                request, _("Noch nicht gesendet: bitte prüfen und freigeben, dann sende ich sie.")
+            )
+            return redirect("web:proposal", pk=proposal.pk)
+    return render(
+        request,
+        "web/mail_new.html",
+        {"nav": "mail", "form": form, "mailboxes": mailboxes},
+        status=400 if form.errors else 200,
     )
 
 
@@ -2200,6 +2328,10 @@ def matter_action(request, pk: int, action: str):
             matter_service.detach(matter, _item_id(post), by_user=user)
         elif action in ("annehmen", "ablehnen"):
             matter_service.decide(matter, _item_id(post), accept=action == "annehmen", by_user=user)
+            back = post.get("next", "")
+            if back == "home":  # decided on the dashboard card: stay there (ADR 0076)
+                messages.success(request, MATTER_DONE[action])
+                return redirect("web:home")
         elif action == "skill":
             form = MatterSkillForm(post, mails=matter_service.mails(matter))
             data = form.cleaned_data if form.is_valid() else {}
@@ -2230,11 +2362,14 @@ def matter_panel(request, urn: str) -> dict:
     return {
         "urn": urn,
         "holding": context_matters.matters_with(urn).filter(on_behalf_of=request.user),
-        "suggested": MatterItem.objects.filter(
-            urn=urn,
-            state=MatterItem.State.SUGGESTED,
-            matter__in=matters,
-        ).select_related("matter"),
+        "suggested": [
+            {"item": item, "matter": item.matter, "percent": matter_service.percent(item)}
+            for item in MatterItem.objects.filter(
+                urn=urn,
+                state=MatterItem.State.SUGGESTED,
+                matter__in=matters,
+            ).select_related("matter")
+        ],
         "form": MatterAttachForm(matters=matters),
     }
 

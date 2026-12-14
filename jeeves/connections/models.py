@@ -242,6 +242,9 @@ class MailMessage(models.Model):
     error_type = models.CharField(max_length=100, blank=True)
     attachments = models.JSONField(_("Anhänge"), default=list, blank=True)
     event_urn = models.CharField(max_length=200, blank=True)
+    # When the mail was compared with the open matters by topic (ADR 0076); set once, also when
+    # nothing matched, so a mail is checked only once.
+    topic_checked_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

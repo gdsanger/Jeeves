@@ -412,6 +412,7 @@ class OrchestrationTests(TempDefinitions):
                 "jeeves:agira-merges",
                 "jeeves:mail",
                 "jeeves:reindex",
+                "jeeves:matter-topics",
                 "jeeves:sync-sources",
                 "jeeves:experience",
                 "jeeves:expire-proposals",
