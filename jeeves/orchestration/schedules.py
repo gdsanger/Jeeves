@@ -122,8 +122,20 @@ def _backup() -> dict:
     }
 
 
+def _briefing() -> dict:
+    """The morning briefing (ADR 0080), weekdays at 8 in Europe/Berlin by default. No model
+    call and at most one Graph write: the short cluster timeout applies."""
+    return {
+        "func": "jeeves.orchestration.jobs.run_briefing",
+        "schedule_type": Schedule.CRON,
+        "minutes": None,
+        "cron": settings.JEEVES_BRIEFING_CRON,
+        "args": None,
+    }
+
+
 def wanted() -> dict[str, dict]:
-    schedules = {**SYSTEM, "jeeves:backup": _backup()}
+    schedules = {**SYSTEM, "jeeves:backup": _backup(), "jeeves:briefing": _briefing()}
     for agent in valid_agents():
         if agent.schedule:
             schedules[f"{PREFIX}agent:{agent.name}"] = {

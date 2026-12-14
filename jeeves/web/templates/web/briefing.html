@@ -1,0 +1,26 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{% translate "Morgen-Briefing" %} · Jeeves{% endblock %}
+{% block content %}
+<section class="card agenda">
+  {% if briefing %}
+  <h2>{% translate "Morgen-Briefing" %} <span class="muted small">· {{ briefing.day|date:"l, d.m.Y" }} · {% blocktranslate with t=briefing.created_at|date:"H:i" %}Stand {{ t }}{% endblocktranslate %}</span></h2>
+  {% include "web/_briefing_body.html" with briefing=briefing only %}
+  <p class="muted small">
+    {% if briefing.mail_status == "sent" %}{% blocktranslate with t=briefing.mailed_at|date:"H:i" a=briefing.mail_from %}Um {{ t }} als Mail an dich geschickt (von {{ a }}).{% endblocktranslate %}
+    {% elif briefing.mail_status == "failed" %}{% blocktranslate with e=briefing.mail_error %}Die Mail an dich ist fehlgeschlagen ({{ e }}). Ich versuche es nicht noch einmal.{% endblocktranslate %}
+    {% elif briefing.mail_status == "paused" %}{% translate "Keine Mail: der Not-Aus war an." %}
+    {% elif briefing.mail_status == "off" and briefing.mail_error %}{% blocktranslate with e=briefing.mail_error %}Keine Mail: Postfach oder Empfänger passen nicht ({{ e }}).{% endblocktranslate %}
+    {% elif not mail_configured %}{% translate "Nur in der App: für die Mail an dich JEEVES_BRIEFING_MAILBOX setzen." %}{% endif %}
+  </p>
+  {% else %}
+  <h2>{% translate "Morgen-Briefing" %}</h2>
+  <p class="muted">{% translate "Heute gibt es noch kein Briefing. Werktags stelle ich es morgens selbst zusammen." %}</p>
+  {% endif %}
+  {% if today or not briefing %}<form method="post" action="{% url 'web:briefing_refresh' %}" class="btns">{% csrf_token %}<button class="btn">{% if briefing %}{% translate "Neu zusammenstellen" %}{% else %}{% translate "Jetzt zusammenstellen" %}{% endif %}</button></form>
+  <p class="muted small">{% translate "Neu zusammenstellen schickt keine zweite Mail." %}</p>{% endif %}
+</section>
+{% if recent %}<section class="card">
+  <h2>{% translate "Frühere Briefings" %}</h2>
+  {% for b in recent %}<div class="item"><a class="t" href="{% url 'web:briefing_day' b.pk %}">{{ b.day|date:"l, d.m.Y" }}</a><div class="s muted small">{{ b.content.headline }}</div></div>{% endfor %}
+</section>{% endif %}
+{% endblock %}

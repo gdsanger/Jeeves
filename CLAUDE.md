@@ -44,8 +44,9 @@ Contract tests that guard these rules are named after the rule
     the mail's thread (`createReply`).
     Nothing is ever hard-deleted or moved elsewhere; a skill's draft is sent by Christian in
     Outlook. Besides that reply only a chat mail is sent (`send_mail`, `send_forward`, one
-    recipient each, ADR 0074) and a follow-up in the thread of a sent mail to its one recipient
-    (`send_follow_up`, ADR 0079); calendars are only read (ADR 0049). All are
+    recipient each, ADR 0074), a follow-up in the thread of a sent mail to its one recipient
+    (`send_follow_up`, ADR 0079) and the morning briefing to Christian himself (ADR 0080);
+    calendars are only read (ADR 0049). All are
     built-in tools behind the tool gate (`jeeves.connections.m365_tools`); the recipient comes
     from the mail or, for a draft or forward, from what the person typed, never from a model.
     Their skills name no connection slug: the action goes to the connection of the mail's (or
@@ -222,6 +223,11 @@ Contract tests that guard these rules are named after the rule
     out-of-office reply does not. A due mail gets one reminder draft (category C) whose
     mailbox, mail and recipient come from the stored sent mail; a reminder whose mail was
     answered meanwhile expires and its tool refuses (ADR 0079).
+  - The morning briefing is built only by `jeeves.orchestration.briefing`, by code from the
+    dashboard's snapshots, no model, once a day. Its mail is the one write without approval:
+    mailbox and recipient from settings only, the recipient must be one of Jeeves' own mailboxes,
+    plain text through the tool gate (`send_mail`), at most once a day, never retried, never
+    while paused; the intake does not triage it (ADR 0080).
 - `api`, `mcp_server` and `web` contain no business logic; they call services.
 - The Jeeves MCP server (`/mcp`) needs an OAuth token of Jeeves' own authorization server; the
   token's user is the principal. It offers no tool to approve, accept skill drafts, change

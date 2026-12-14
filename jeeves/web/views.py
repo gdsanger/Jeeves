@@ -49,6 +49,7 @@ from jeeves.orchestration import (
     todos,
 )
 from jeeves.orchestration import autonomy as autonomy_degree
+from jeeves.orchestration import briefing as morning
 from jeeves.orchestration import info as info_mails
 from jeeves.orchestration import mail as mail_intake
 from jeeves.orchestration import matters as matter_service
@@ -57,6 +58,7 @@ from jeeves.orchestration import unclear as unclear_proposals
 from jeeves.orchestration import uploads as upload_hand_on
 from jeeves.orchestration.models import (
     Autonomy,
+    Briefing,
     Notice,
     SkillChat,
     Suggestion,
@@ -164,6 +166,7 @@ def home(request):
             "kigis": dashboard.kigis(request.user),
             "agira": dashboard.agira(request.user),
             "agenda": dashboard.agenda(request.user),
+            "briefing": morning.today_for(request.user),
             "info": info_mails.board(request.user),
             "matters_board": _matters_board(request.user),
             "systems": dashboard.systems(),
@@ -228,6 +231,44 @@ def live_agira(request):
 @login_required
 def live_agenda(request):
     return render(request, "web/_agenda.html", {"agenda": dashboard.agenda(request.user)})
+
+
+# Morning briefing (ADR 0080)
+
+
+@login_required
+def briefing_page(request, pk: int | None = None):
+    own = Briefing.objects.filter(on_behalf_of=request.user)
+    briefing = get_object_or_404(own, pk=pk) if pk else morning.today_for(request.user)
+    if briefing is not None:
+        morning.mark_read(briefing)
+    return render(
+        request,
+        "web/briefing.html",
+        {
+            "nav": "home",
+            "briefing": briefing,
+            "today": briefing is not None and briefing.day == timezone.localdate(),
+            "recent": list(own.exclude(pk=briefing.pk if briefing else None)[:10]),
+            "mail_configured": bool(settings.JEEVES_BRIEFING_MAILBOX),
+        },
+    )
+
+
+@login_required
+@require_POST
+def briefing_refresh(request):
+    morning.create(request.user, refresh=True)
+    messages.success(request, _("Briefing neu zusammengestellt."))
+    return redirect("web:briefing")
+
+
+@login_required
+@require_POST
+def briefing_read(request, pk: int):
+    briefing = get_object_or_404(Briefing, pk=pk, on_behalf_of=request.user)
+    morning.mark_read(briefing)
+    return redirect("web:home")
 
 
 @login_required
@@ -1866,7 +1907,13 @@ def manifest(request):
                 "short_name": str(_("Aufgabe")),
                 "url": todos_url,
                 "icons": icons[:1],
-            }
+            },
+            {
+                "name": str(_("Morgen-Briefing")),
+                "short_name": str(_("Briefing")),
+                "url": reverse("web:briefing"),
+                "icons": icons[:1],
+            },
         ],
         "share_target": {
             "action": todos_url,
