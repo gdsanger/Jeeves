@@ -208,6 +208,10 @@ Contract tests that guard these rules are named after the rule
   come from the task's own inputs (ADR 0025).
 - Suggestions come from declarations (`suggest_for`); a model only ranks them, never adds
   one, and their inputs are built by code. Nothing runs before the person clicks (ADR 0027).
+  `suggest_for` is the filter of where a skill may be offered; one ranking skill
+  (`JEEVES_SUGGESTION_SKILL`) judges for uploads, mails and todos how well each candidate fits
+  (`fit`), code hides `unlikely` ones from the dock. The person's words are optional: a chosen
+  skill runs without them, and without a skill they only guide the ranking (ADR 0067).
 - Emergency stop: while paused, autonomous tasks are held and category A is not approved by
   rule. Only the app switches it.
 - Rules: most restrictive matching category wins; a run that is not `ok` is

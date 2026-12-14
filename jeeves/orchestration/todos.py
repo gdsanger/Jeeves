@@ -34,7 +34,6 @@ from django.utils import timezone
 from jeeves.audit import service as audit
 from jeeves.connections.models import Connection, Mailbox, MailMessage
 from jeeves.context import service as context
-from jeeves.skills.definition import valid_skills
 from jeeves.skills.models import SkillRun
 
 from . import service
@@ -52,7 +51,7 @@ class TodoError(Exception):
 
 
 def handover_candidates() -> list:
-    return [s for s in valid_skills() if "todo" in s.suggest_for]
+    return service.candidates_for("todo")
 
 
 def _first_line(text: str) -> str:
@@ -101,7 +100,7 @@ def capture(text: str, *, by_user) -> Todo:
             str(todo.urn),
             handover_candidates(),
             inputs={"todo_urn": str(todo.urn)},
-            ranking_inputs=None,
+            ranking_inputs={"kind": "todo", "todo_urn": str(todo.urn)},
             instruction=False,
             by_user=by_user,
         )
@@ -361,7 +360,7 @@ def reopen(todo: Todo, *, by_user) -> Todo:
             str(todo.urn),
             handover_candidates(),
             inputs={"todo_urn": str(todo.urn)},
-            ranking_inputs=None,
+            ranking_inputs={"kind": "todo", "todo_urn": str(todo.urn)},
             instruction=False,
             by_user=by_user,
         )

@@ -230,12 +230,21 @@ class WebTests(TestCase):
         self.assertIn("timeout", kwargs)
         self.assertTrue(Event.objects.filter(type="upload.received").exists())
 
-    def test_skill_without_instruction_is_refused(self):
+    def test_skill_without_instruction_runs_with_its_label(self):
+        # ADR 0067: a chosen skill needs no words; its label stands in for them.
         (Path(self.tmp.name) / "skills" / "ablage").mkdir(parents=True)
         f = SimpleUploadedFile("brief.txt", b"Hallo", "text/plain")
-        self.client.post(reverse("web:upload"), {"file": f, "skill": "ablage"})
-        self.assertFalse(Task.objects.exists())
-        self.assertFalse(Upload.objects.exists())
+        with mock.patch("jeeves.web.views._skill_label", return_value="Ablegen"):
+            self.client.post(reverse("web:upload"), {"file": f, "skill": "ablage"})
+        task = Task.objects.get(name="ablage")
+        self.assertEqual(task.inputs["instruction"], "Ablegen")
+        self.assertTrue(Upload.objects.exists())
+
+    def test_instruction_without_skill_guides_the_offers(self):
+        f = SimpleUploadedFile("brief.txt", b"Hallo", "text/plain")
+        with mock.patch("jeeves.orchestration.service.offer_for_upload", return_value=[]) as offer:
+            self.client.post(reverse("web:upload"), {"file": f, "instruction": "archivieren"})
+        self.assertEqual(offer.call_args.kwargs["instruction"], "archivieren")
 
     @override_settings(JEEVES_UPLOAD_MAX_BYTES=3)
     def test_too_large_upload_is_refused(self):
