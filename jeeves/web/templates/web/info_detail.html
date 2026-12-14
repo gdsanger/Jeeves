@@ -32,7 +32,7 @@
   </form>
 </section>
 
-{% include "web/_matter_panel.html" with panel=matter_panel next=request.get_full_path only %}
+{% include "web/_matter_panel.html" with panel=matter_panel next=request.get_full_path csrf_token=csrf_token only %}
 
 {% if item.options %}
 <section class="card">

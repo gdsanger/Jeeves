@@ -20,7 +20,7 @@
     </div>
     {% if row.summary %}<div class="s">{{ row.summary }}</div>{% endif %}
     {% if row.mail.attachments %}<div class="s small">{% for a in row.mail.attachments %}<span class="tag">{{ a.name }}</span> {% endfor %}</div>{% endif %}
-    {% if row.mail.status == 'ingested' %}<div class="btns">{% include "web/_support_button.html" with source_urn=row.mail.urn next="web:mail" only %}</div>{% endif %}
+    {% if row.mail.status == 'ingested' %}<div class="btns">{% include "web/_support_button.html" with source_urn=row.mail.urn next="web:mail" csrf_token=csrf_token only %}</div>{% endif %}
     {% for p in row.proposals %}<div class="s small"><a href="{% url 'web:proposal' p.pk %}">{{ p.title }}</a> <span class="tag">{{ p.category }}</span> <span class="muted">{{ p.get_status_display }}</span></div>{% endfor %}
   </div>
   {% empty %}<p class="muted">{% translate "Noch keine Mail eingegangen." %}</p>{% endfor %}

@@ -1,3 +1,4 @@
+import re
 import tempfile
 from pathlib import Path
 from unittest import mock
@@ -5,7 +6,7 @@ from unittest import mock
 from cryptography.fernet import Fernet
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
 from jeeves.approvals import service
@@ -691,3 +692,25 @@ class ConnectionSyncErrorTests(TestCase):
             )
         self.assertContains(response, "Abgleich fehlgeschlagen (HTTP 421).")
         self.assertContains(response, "erlaubten Hosts")
+
+
+class IsolatedIncludesKeepTheCsrfTokenContract(SimpleTestCase):
+    """`{% include ... only %}` drops context-processor values, `csrf_token` among them.
+
+    A partial with a POST form included that way renders an empty token and every click on
+    it ends in "CSRF-Verifizierung fehlgeschlagen". The include must hand the token through.
+    """
+
+    INCLUDE = re.compile(r'{%\s*include\s+"([^"]+)"([^%]*?)\bonly\s*%}')
+
+    def test_includes_with_only_pass_the_token_to_partials_with_a_form(self):
+        templates = Path(__file__).parent / "templates"
+        offenders = []
+        for page in templates.rglob("*.html"):
+            for match in self.INCLUDE.finditer(page.read_text()):
+                partial = templates / match.group(1)
+                if not partial.exists() or "csrf_token" not in partial.read_text():
+                    continue
+                if "csrf_token=csrf_token" not in match.group(2):
+                    offenders.append(f"{page.relative_to(templates)} -> {match.group(1)}")
+        self.assertEqual(offenders, [])
