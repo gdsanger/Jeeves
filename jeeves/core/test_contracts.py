@@ -95,3 +95,19 @@ class CodeResearchTimeoutNestingContract(SimpleTestCase):
         steps = settings.JEEVES_CODE_RESEARCH_CLONE_TIMEOUT + settings.JEEVES_CODE_RESEARCH_TIMEOUT
         self.assertLess(steps, settings.LLM_TASK_TIMEOUT_MAX)
         self.assertLess(settings.LLM_TASK_TIMEOUT_MAX, settings.Q_CLUSTER["retry"])
+
+
+class SuggestionRankingOnlyJudgesDeclaredCandidatesContract(SimpleTestCase):
+    """A model only ranks the skills declared for an element and says how well each fits; it
+    never adds a skill, sets inputs or starts one (ADR 0027, ADR 0067)."""
+
+    def test_the_suggestion_skill_writes_nothing_and_returns_only_a_ranking(self):
+        import yaml
+
+        path = settings.BASE_DIR / "skills" / settings.JEEVES_SUGGESTION_SKILL / "jeeves.yaml"
+        meta = yaml.safe_load(path.read_text())
+        self.assertFalse(meta.get("actions"))
+        entry = meta["result_schema"]["properties"]["ranking"]["items"]
+        self.assertEqual(set(entry["properties"]), {"skill", "fit", "reason"})
+        self.assertIs(entry["additionalProperties"], False)
+        self.assertEqual(entry["properties"]["fit"]["enum"], ["good", "possible", "unlikely"])

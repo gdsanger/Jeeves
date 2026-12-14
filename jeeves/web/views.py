@@ -53,7 +53,14 @@ from jeeves.orchestration import uploads as upload_hand_on
 from jeeves.orchestration.models import Autonomy, Notice, Suggestion, SupportCase, Task, Todo
 from jeeves.rules.models import Rule
 from jeeves.skills import drafts as skill_drafts
-from jeeves.skills.definition import all_skill_folders, is_disabled, lint, skill_folder
+from jeeves.skills.definition import (
+    SkillInvalid,
+    all_skill_folders,
+    is_disabled,
+    lint,
+    skill_folder,
+)
+from jeeves.skills.definition import load as load_skill
 from jeeves.skills.models import SkillDraft, SkillRun
 from jeeves.storage import service as storage
 from jeeves.storage.models import Upload
@@ -506,6 +513,14 @@ def studio(request):
     )
 
 
+def _skill_label(name: str) -> str:
+    """A chosen skill without the person's words runs with its label as instruction (ADR 0067)."""
+    try:
+        return load_skill(name).label or name
+    except SkillInvalid:
+        return name
+
+
 @login_required
 @require_POST
 def upload(request):
@@ -536,9 +551,10 @@ def upload(request):
         payload={"filename": stored.original_name, "content_type": stored.content_type},
     )
     skill = form.cleaned_data.get("skill")
+    instruction = form.cleaned_data.get("instruction", "")
     if skill:
         inputs = {
-            "instruction": form.cleaned_data["instruction"],
+            "instruction": instruction or _skill_label(skill),
             "upload_urn": str(stored.urn),
             "filename": stored.original_name,
             "content_type": stored.content_type,
@@ -553,7 +569,9 @@ def upload(request):
         )
         messages.success(request, _("Datei abgelegt, %(skill)s läuft.") % {"skill": skill})
     else:
-        offered = orchestration.offer_for_upload(stored, by_user=request.user)
+        offered = orchestration.offer_for_upload(
+            stored, instruction=instruction, by_user=request.user
+        )
         if offered:
             messages.success(request, _("Datei abgelegt. Darf ich vorschlagen …"))
         elif created:
@@ -846,6 +864,11 @@ def _source_page(request, source, *, forms_in=None, status=200):
     mailboxes = todos.reminder_mailboxes()
     offered = sources.options(source)
     mail = sources.mail_of(source)
+    suggestions = list(
+        Suggestion.objects.filter(
+            source_urn=source.urn, on_behalf_of=request.user, status=Suggestion.Status.OFFERED
+        )
+    )
     return render(
         request,
         "web/source.html",
@@ -863,11 +886,8 @@ def _source_page(request, source, *, forms_in=None, status=200):
             "advice": sources.advice(source),
             "letters": sources.letters(source),
             "runs": sources.runs(source),
-            "suggestions": Suggestion.objects.filter(
-                source_urn=source.urn,
-                on_behalf_of=request.user,
-                status=Suggestion.Status.OFFERED,
-            ),
+            "suggestions": suggestions,
+            "unlikely_suggestions": [s for s in suggestions if s.fit == Suggestion.Fit.UNLIKELY],
             "has_original": source.kind in ("mail", "upload", "todo")
             or str((source.metadata or {}).get("url") or "").startswith("https://"),
             "reply_form": forms_in.get("reply") or HintForm(prefix="reply"),
@@ -994,7 +1014,7 @@ def source_action(request, urn: str, action: str):
             messages.success(request, SOURCE_DONE[action])
             return redirect("web:todo", pk=todo.pk)
         elif action == "skills":
-            sources.offer_skills(source, by_user=user)
+            sources.offer_skills(source, instruction=post.get("instruction", ""), by_user=user)
         elif action == "neu-analysieren":
             sources.reanalyse(source, by_user=user)
         elif action == "entfernen":
