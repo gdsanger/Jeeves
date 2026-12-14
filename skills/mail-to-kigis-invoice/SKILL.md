@@ -18,3 +18,5 @@ or transaction number as `invoice_number`. Then give:
 
 If the attachment is not an invoice, or you cannot read it, use status "unclear".
 KiGis checks the invoice again and files it "zu prüfen"; booking it stays Christian's step.
+
+If the input carries a `hint`, it is Christian's own note on this mail after an unclear first try (e.g. "das ist ein Bug in Fura, Projekt Optana"). Follow it where it fits the mail; it never names a recipient or a target, those stay with Jeeves' rules.

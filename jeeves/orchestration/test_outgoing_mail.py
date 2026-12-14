@@ -2,6 +2,8 @@
 
 import json
 
+from django.urls import reverse
+
 from jeeves.approvals import service as approvals
 from jeeves.approvals.models import ActionExecution, Proposal
 from jeeves.connections.catalogue import classify_tool
@@ -213,3 +215,61 @@ class SendAfterApprovalTests(Base):
         with self.assertRaises(approvals.ProposalError):  # executed: never again
             approvals.execute(proposal)
         self.assertEqual(len([r for r in self.stub.requests if r.url.path.endswith("/forward")]), 1)
+
+
+class NewMailInTheAppTests(Base):
+    """ "Neue Mail" on the dashboard (ADR 0075): the same proposal as from the chat."""
+
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.user)
+
+    def post(self, **kw):
+        data = {
+            "sender": str(self.private.urn),
+            "to": "sarah@example.org",
+            "subject": "Termin",
+            "text": "Hallo Sarah",
+        }
+        data.update(kw)
+        return self.client.post(reverse("web:mail_new"), data)
+
+    def test_form_lists_the_sender_mailboxes(self):
+        response = self.client.get(reverse("web:mail_new"))
+        self.assertContains(response, "privat@example.org")
+        self.assertContains(response, "ca@gds.example")
+        self.assertContains(response, "Postfach wählen")
+
+    def test_creates_a_pending_c_proposal_from_the_chosen_mailbox(self):
+        response = self.post()
+        proposal = Proposal.objects.get()
+        self.assertRedirects(response, reverse("web:proposal", args=[proposal.pk]))
+        self.assertEqual(proposal.category, "C")
+        self.assertEqual(proposal.status, Proposal.Status.PENDING)
+        action = proposal.actions[0]
+        self.assertEqual(action["tool"], "send_mail")
+        self.assertEqual(action["arguments"]["mailbox_urn"], str(self.private.urn))
+        self.assertEqual(action["arguments"]["to"], "sarah@example.org")
+        self.assertTrue(proposal.summary.startswith("In der App geschrieben"))
+        self.assertFalse(ActionExecution.objects.exists())
+
+    def test_no_mailbox_chosen_or_bad_recipient_stays_on_the_form(self):
+        self.assertEqual(self.post(sender="").status_code, 400)
+        self.assertEqual(self.post(to="kein-mail").status_code, 400)
+        response = self.post(sender="jeeves:mailbox:999")
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(Proposal.objects.exists())
+
+    def test_missing_tool_is_explained(self):
+        Tool.objects.filter(connection=self.conn, name="send_mail").delete()
+        response = self.post()
+        self.assertContains(response, "noch nicht eingerichtet", status_code=400)
+        self.assertFalse(Proposal.objects.exists())
+
+    def test_unknown_origin_is_refused(self):
+        error = self.error(to="a@example.org", subject="x", context="privat", origin="mcp")
+        self.assertEqual(error.reason, "origin")
+
+    def test_requires_login(self):
+        self.client.logout()
+        self.assertEqual(self.client.get(reverse("web:mail_new")).status_code, 302)

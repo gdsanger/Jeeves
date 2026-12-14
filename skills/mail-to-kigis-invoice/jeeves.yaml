@@ -8,6 +8,7 @@ input_schema:
   properties:
     mail_urn: {type: string, pattern: "^jeeves:mail:[0-9]+$"}
     attachment_urn: {type: string, pattern: "^jeeves:upload:[0-9]+$"}
+    hint: {type: string, maxLength: 1000}
   required: [mail_urn, attachment_urn]
 result_schema:
   type: object
