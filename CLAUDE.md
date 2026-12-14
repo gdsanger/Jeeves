@@ -178,7 +178,10 @@ Contract tests that guard these rules are named after the rule
     same thread is attached by code, a mail from the same sender only suggested; a dismissed or
     removed item never comes back by a rule. A new mail no open matter holds is compared once
     with the matters' items by embedding similarity (code, no model) and only suggested to the
-    closest ones above a threshold, never attached (ADR 0076). Skills on a matter come from
+    closest ones above a threshold, never attached (ADR 0076). Files uploaded on a matter go the
+    usual upload way (store, index, event) and are attached, with no skill offer; an Agira
+    project is picked from Agira's list (read tool, loaded only when the picker opens) and is
+    context, never a target (ADR 0084). Skills on a matter come from
     `suggest_for: [matter]`, inputs built by code, the matter in its own `<matter>` section
     (ADR 0065).
   - Support cases live only in `jeeves.orchestration.support`: a click on a source, a request

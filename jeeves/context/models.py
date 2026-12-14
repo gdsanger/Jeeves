@@ -132,6 +132,10 @@ class Matter(models.Model):
         _("Status"), max_length=10, choices=Status.choices, default=Status.OPEN, db_index=True
     )
     contexts = models.JSONField(_("Kontexte"), default=list, blank=True)
+    # The Agira project the matter is about, picked by the person from Agira's project list
+    # (ADR 0084). The name is kept as it was when picked, so the page needs no Agira call.
+    agira_project = models.PositiveIntegerField(_("Agira-Projekt"), null=True, blank=True)
+    agira_project_name = models.CharField(_("Agira-Projektname"), max_length=200, blank=True)
     on_behalf_of = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
     )

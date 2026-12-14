@@ -20,6 +20,14 @@ writes matters (``jeeves.context.matters`` reads them):
   (``check_topics``, a scheduled job). The closest matters above a threshold get it as a
   suggestion with the measured similarity; a topic is never attached by itself, because similar
   is not the same.
+- **Files on the matter** (ADR 0084): the person uploads files right on the matter. Each one
+  is stored and indexed like any other upload (``jeeves.storage.service.store``, the index job,
+  the ``upload.received`` event) and attached at once; no skill is offered for it, because the
+  person already said where it belongs. A file Jeeves already holds is only attached.
+- **Agira project** (ADR 0084): the person picks the Agira project the matter is about from
+  Agira's project list (read tool ``list_projects``); the pick is checked against that list and
+  kept with its name. Skills read it in the ``<matter>`` section. It is not a target: where an
+  issue goes is still decided by the rules.
 - **Skills on the matter**: skills that declare ``suggest_for: [matter]`` are offered on the
   matter page; inputs are built here (the matter, a mail of the matter the person picks, the
   options a recommendation may choose from), never by a model. They read the matter in its own
@@ -47,11 +55,14 @@ from jeeves.context import service as context
 from jeeves.context.models import Matter, MatterItem, Source
 from jeeves.skills.definition import SkillInvalid, load, valid_skills
 from jeeves.skills.models import SkillRun
+from jeeves.skills.sources import agira_project_list
+from jeeves.storage import service as storage
 
 from . import service, todos
 from .models import Task
 
 TITLE_MAX = 200
+FILES_MAX = 10
 NOTES_MAX = 8000
 HINT_MAX = 1000
 LABELS_MAX = 10
@@ -280,6 +291,75 @@ def attach_many(matter: Matter, urns: list[str], *, by_user) -> int:
         attach(matter, urn, by_user=by_user)
         count += 1
     return count
+
+
+def add_files(matter: Matter, files, *, by_user) -> dict:
+    """Store, index and attach files the person uploads on the matter. Returns what happened:
+    ``added`` (new to Jeeves), ``known`` (Jeeves held them already, now attached), ``removed``
+    (attached, but the person once removed them from the context; they stay out of it until
+    restored on the source page) and ``refused`` as ``(name, reason)``."""
+    outcome = {"added": [], "known": [], "removed": [], "refused": []}
+    for uploaded in list(files)[:FILES_MAX]:
+        name = (getattr(uploaded, "name", "") or "datei").rsplit("/", 1)[-1]
+        try:
+            upload, created = storage.store(uploaded, uploaded_by=by_user)
+        except storage.UploadRejected as exc:
+            outcome["refused"].append((name, exc.reason))
+            continue
+        urn = str(upload.urn)
+        source = Source.objects.filter(urn=urn).first()
+        if source is not None and source.status == Source.Status.REMOVED:
+            outcome["removed"].append(upload.original_name)
+        else:
+            service.index_upload(upload)
+            outcome["added" if created else "known"].append(upload.original_name)
+        if created:
+            service.accept_event(
+                source="upload",
+                external_id=f"{upload.sha256}:{timezone.now().isoformat()}",
+                type="upload.received",
+                on_behalf_of=by_user,
+                object_urn=urn,
+                payload={
+                    "filename": upload.original_name,
+                    "content_type": upload.content_type,
+                    "matter": str(matter.urn),
+                },
+                contexts=list(matter.contexts or []),
+            )
+        attach(matter, urn, by_user=by_user)
+    return outcome
+
+
+def agira_projects(by_user) -> list[dict] | str:
+    """Agira's projects to pick from, or a German reason why there are none."""
+    return agira_project_list(by_user)
+
+
+def set_agira_project(matter: Matter, project_id: int | None, *, by_user) -> Matter:
+    """Set the matter's Agira project (checked against Agira's list) or clear it (``None``)."""
+    name = ""
+    if project_id is not None:
+        projects = agira_project_list(by_user)
+        if isinstance(projects, str):
+            raise MatterError(f"Agira projects {projects}.", reason="agira_unavailable")
+        found = next((p for p in projects if p["id"] == project_id), None)
+        if found is None:
+            raise MatterError("Unknown Agira project.", reason="agira_project")
+        name = found["name"]
+    with transaction.atomic():
+        matter = Matter.objects.select_for_update().get(pk=matter.pk)
+        if matter.agira_project == project_id and matter.agira_project_name == name:
+            return matter
+        matter.agira_project, matter.agira_project_name = project_id, name
+        matter.save(update_fields=["agira_project", "agira_project_name", "updated_at"])
+        _record(
+            "matter_agira_project_set",
+            matter,
+            by_user=by_user,
+            details={"agira_project": project_id},
+        )
+    return matter
 
 
 def _item(matter: Matter, item_id: int) -> MatterItem:

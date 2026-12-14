@@ -88,6 +88,7 @@ from .forms import (
     HintForm,
     LetterForm,
     MatterAttachForm,
+    MatterFilesForm,
     MatterForm,
     MatterReferenceForm,
     MatterSkillForm,
@@ -2443,6 +2444,14 @@ MATTER_PROBLEMS = {
     "mail": gettext_lazy("Diese Mail gehört nicht zum Vorgang."),
     "no_mail": gettext_lazy("Am Vorgang hängt noch keine Mail, auf die ich antworten könnte."),
     "running": gettext_lazy("Das läuft schon für diesen Vorgang. Einen Moment bitte."),
+    "agira_project": gettext_lazy("Dieses Agira-Projekt kenne ich nicht."),
+    "agira_unavailable": gettext_lazy(
+        "Agira ist gerade nicht erreichbar oder „list_projects“ ist nicht als lesend eingestuft."
+    ),
+}
+UPLOAD_PROBLEMS = {
+    "too_large": gettext_lazy("zu groß"),
+    "empty": gettext_lazy("leer"),
 }
 MATTER_DONE = {
     "bearbeiten": gettext_lazy("Gespeichert."),
@@ -2457,6 +2466,8 @@ MATTER_DONE = {
         "geht, liegt vorher im Eingang zur Freigabe."
     ),
     "aufgabe": gettext_lazy("Aufgabe angelegt und dem Vorgang zugeordnet; ich qualifiziere sie."),
+    "dateien": gettext_lazy("Dateien abgelegt."),
+    "agira": gettext_lazy("Agira-Projekt gespeichert."),
 }
 MATTER_ITEMS_FOUND = 15
 
@@ -2553,6 +2564,7 @@ def _matter_page(request, matter, *, forms_in=None, status=200):
                 }
             ),
             "reference_form": forms_in.get("reference") or MatterReferenceForm(),
+            "files_form": forms_in.get("files") or MatterFilesForm(),
             "statuses": Matter.Status.choices,
             "kind_labels": KIND_LABELS,
         },
@@ -2634,6 +2646,20 @@ def matter_action(request, pk: int, action: str):
                 hint=data.get("hint") or "",
                 by_user=user,
             )
+        elif action == "dateien":
+            form = MatterFilesForm(post, request.FILES)
+            if not form.is_valid():
+                return _matter_page(request, matter, forms_in={"files": form}, status=400)
+            _files_messages(
+                request, matter_service.add_files(matter, form.cleaned_data["files"], by_user=user)
+            )
+            return redirect("web:matter", pk=matter.pk)
+        elif action == "agira":
+            raw = post.get("agira_project", "").strip()
+            project_id = int(raw) if raw.isdigit() else None
+            if raw and project_id is None:
+                raise matter_service.MatterError("Bad project.", reason="agira_project")
+            matter_service.set_agira_project(matter, project_id, by_user=user)
         elif action == "aufgabe":
             todo = matter_service.to_todo(matter, by_user=user)
             messages.success(request, MATTER_DONE[action])
@@ -2645,6 +2671,48 @@ def matter_action(request, pk: int, action: str):
     else:
         messages.success(request, MATTER_DONE[action])
     return redirect("web:matter", pk=matter.pk)
+
+
+def _files_messages(request, outcome: dict) -> None:
+    stored = outcome["added"] + outcome["known"]
+    if stored:
+        messages.success(
+            request,
+            _("Am Vorgang und im Kontext: %(names)s. Ich lese den Inhalt gleich ein.")
+            % {"names": ", ".join(stored)},
+        )
+    if outcome["removed"]:
+        messages.warning(
+            request,
+            _(
+                "Am Vorgang, aber aus dem Kontext entfernt: %(names)s. Auf der Seite der Quelle "
+                "kannst du sie wiederherstellen."
+            )
+            % {"names": ", ".join(outcome["removed"])},
+        )
+    for name, reason in outcome["refused"]:
+        messages.error(
+            request,
+            _("%(name)s nicht abgelegt: %(why)s.")
+            % {"name": name, "why": UPLOAD_PROBLEMS.get(reason, reason)},
+        )
+
+
+@login_required
+def matter_agira_projects(request, pk: int):
+    """The Agira project picker, loaded only when the person opens it: a page view never
+    calls Agira (ADR 0084)."""
+    matter = _matter_or_404(request, pk)
+    projects = matter_service.agira_projects(request.user)
+    return render(
+        request,
+        "web/_matter_agira.html",
+        {
+            "matter": matter,
+            "projects": projects if isinstance(projects, list) else [],
+            "problem": projects if isinstance(projects, str) else "",
+        },
+    )
 
 
 def matter_panel(request, urn: str) -> dict:

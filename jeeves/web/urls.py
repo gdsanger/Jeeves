@@ -82,6 +82,11 @@ urlpatterns = [
     path("vorgaenge/neu/", views.matter_create, name="matter_create"),
     path("vorgaenge/zuordnen/", views.matter_attach_source, name="matter_attach_source"),
     path("vorgaenge/<int:pk>/", views.matter_detail, name="matter"),
+    path(
+        "vorgaenge/<int:pk>/agira-projekte/",
+        views.matter_agira_projects,
+        name="matter_agira_projects",
+    ),
     path("vorgaenge/<int:pk>/<str:action>/", views.matter_action, name="matter_action"),
     path("kontext/quelle/<str:urn>/", views.source_detail, name="source"),
     path("kontext/quelle/<str:urn>/original/", views.source_original, name="source_original"),

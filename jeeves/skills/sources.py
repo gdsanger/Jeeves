@@ -229,6 +229,27 @@ def _project_line(project: dict) -> str:
     return f"#{project_id} {' '.join(name.split())[:120]}" + (f" [{status}]" if status else "")
 
 
+def agira_project_list(on_behalf_of) -> list[dict] | str:
+    """Agira's projects as ``[{"id", "name", "status"}]`` through the *read* tool
+    ``list_projects``, or a short German reason why there are none. Used where a person picks a
+    project (a matter's Agira project, ADR 0084); the person's pick is checked against it."""
+    answer = _call(AGIRA_CONNECTION, AGIRA_PROJECTS_TOOL, {}, on_behalf_of)
+    if isinstance(answer, str):
+        return answer
+    projects = []
+    for project in _items(answer):
+        if not isinstance(project, dict):
+            continue
+        project_id, name = project.get("id"), project.get("name") or project.get("title")
+        if not isinstance(project_id, int) or isinstance(project_id, bool):
+            continue
+        if not isinstance(name, str) or not name.strip():
+            continue
+        status = project.get("status") if isinstance(project.get("status"), str) else ""
+        projects.append({"id": project_id, "name": " ".join(name.split())[:200], "status": status})
+    return projects[:AGIRA_MAX_PROJECTS]
+
+
 def agira_projects(inputs: dict, *, on_behalf_of, contexts=(), skill: str = "") -> str:
     answer = _call(AGIRA_CONNECTION, AGIRA_PROJECTS_TOOL, {}, on_behalf_of)
     if isinstance(answer, str):
