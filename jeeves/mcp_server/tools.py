@@ -7,6 +7,7 @@ rules or classify tools. Those happen only in the app.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -17,7 +18,7 @@ from jeeves.approvals.models import Proposal
 from jeeves.context import matters as context_matters
 from jeeves.context import service as context
 from jeeves.memory import service as memory
-from jeeves.orchestration import matters, todos
+from jeeves.orchestration import matters, outgoing_mail, todos
 from jeeves.orchestration import service as orchestration
 from jeeves.orchestration.models import Task
 from jeeves.skills import drafts
@@ -458,3 +459,82 @@ def add_to_matter(user, matter_id: int, urns: list[str], title: str = "", url: s
             ) from exc
         added.append(urn)
     return {"matter_id": matter.pk, "added": added, "url": _matter_url(matter)}
+
+
+OUTGOING_HINTS = {
+    "no_sender": "Christian fragen, aus welchem Postfach oder Kontext (siehe `candidates`).",
+    "ambiguous": "Christian fragen, welches der Postfächer in `candidates` gemeint ist.",
+    "no_match": "Christian fragen, welches Postfach aus `candidates` passt.",
+    "unknown_sender": "Ein Postfach aus `candidates` (Adresse oder URN) nehmen.",
+    "conflict": "Antwort und Weiterleitung gehen aus dem Postfach der Mail; Angabe weglassen.",
+    "unknown_tool": "Das Werkzeug in der App unter Verbindungen abrufen und einstufen lassen.",
+    "unknown_mail": "Die URN der Mail aus `search_context` nehmen (jeeves:mail:<id>).",
+    "recipient": "Genau eine E-Mail-Adresse angeben, die Christian genannt hat.",
+    "reply_recipient": "Eine Antwort geht an den Absender; für andere `forward` oder `new`.",
+}
+
+
+@tool(
+    "list_mail_senders",
+    "Absender-Postfächer",
+    """The mailboxes Jeeves can send from, with their context labels (e.g. "privat",
+"perculasoft", "gds"), the connection (one per Microsoft 365 tenant) and whether a signature is
+set. Use it to see which `context` or `sender` fits before `propose_mail`.""",
+    read_only=True,
+)
+def list_mail_senders(user):
+    return [outgoing_mail.describe(m) for m in outgoing_mail.senders()]
+
+
+@tool(
+    "propose_mail",
+    "Mail über Jeeves senden",
+    """Send a mail through Jeeves from the right mailbox (private, Perculasoft, GDS …), for
+when Christian asks you to send one. `kind`: "new" (needs `to` and `subject`), "reply" (to the
+sender of a mail Jeeves received, `mail_urn` from `search_context`) or "forward" (`mail_urn` and
+`to`). `text` is the plain-text body you wrote with Christian, without signature (Jeeves adds the
+mailbox's). The mailbox: a reply or forward goes out from the mail's mailbox; otherwise give
+`context` (a label from `list_mail_senders`), `sender` (mailbox address) or `matter_id`. Never
+guess a recipient or a mailbox: if Jeeves answers that the mailbox is unclear, ask Christian.
+Nothing is sent yet: Jeeves creates a proposal, Christian checks (and may edit) it in the app,
+and Jeeves sends it once he approves. Share the returned `review_url` with him.""",
+    read_only=False,
+)
+def propose_mail(
+    user,
+    kind: str,
+    text: str,
+    to: str = "",
+    subject: str = "",
+    context: str = "",
+    sender: str = "",
+    mail_urn: str = "",
+    matter_id: int | None = None,
+):
+    try:
+        proposal = outgoing_mail.propose(
+            by_user=user,
+            kind=kind,
+            text=text,
+            to=to,
+            subject=subject,
+            context=context,
+            sender=sender,
+            mail_urn=mail_urn,
+            matter_id=matter_id,
+        )
+    except outgoing_mail.OutgoingError as exc:
+        error = ToolError(exc.message, OUTGOING_HINTS.get(exc.reason, ""))
+        if exc.candidates:
+            error.hint += "\ncandidates: " + json.dumps(exc.candidates, ensure_ascii=False)
+        raise error from exc
+    view = outgoing_mail.send_view(proposal)
+    return {
+        "proposal_id": proposal.pk,
+        "status": proposal.status,
+        "from": view["from"],
+        "to": view["to"],
+        "subject": view["subject"],
+        "review_url": _app_url(f"/eingang/{proposal.pk}/"),
+        "note": "Noch nicht gesendet. Jeeves sendet erst nach Christians Freigabe in der App.",
+    }

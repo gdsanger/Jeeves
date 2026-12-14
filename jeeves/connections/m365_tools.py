@@ -16,6 +16,11 @@ stored file attached (the file argument is resolved to its bytes only when the a
 a forward of a received mail with its attachments to one recipient, and a reply to its
 sender in the mail's thread, each saved in Drafts.
 
+``send_mail`` and ``send_forward`` (ADR 0074) send at once what ``draft_mail`` and
+``forward_mail`` would save as drafts: a new mail to one recipient, a forward to one recipient.
+They exist for mails Christian asks for in a chat (``jeeves.orchestration.outgoing_mail``) and
+run only as an action of a category C proposal a person approved in the app.
+
 ``list_calendar_events`` is the one reading tool (ADR 0049): the occurrences of a few days in
 one calendar of the tenant. It is meant to be classified as *read*; the calendars it may read
 are fixed by the connection (``calendar_addresses``), not by the caller.
@@ -50,6 +55,8 @@ TARGET_ARGS = {
     "draft_mail_with_file": ["mailbox_urn", "to"],
     "forward_mail": ["mail_urn", "to"],
     "draft_reply": ["mail_urn"],
+    "send_mail": ["mailbox_urn", "to"],
+    "send_forward": ["mail_urn", "to"],
     "list_calendar_events": [],
 }
 CALENDAR_DAYS_MAX = 14
@@ -78,6 +85,8 @@ MAIL_BODY_ARGS = {
     "forward_mail": "comment",
     "draft_mail": "text",
     "draft_mail_with_file": "text",
+    "send_mail": "text",
+    "send_forward": "comment",
 }
 MAILBOX_URN = {"type": "string", "pattern": "^jeeves:mailbox:[0-9]+$"}
 SUBJECT_MAX = 255
@@ -212,6 +221,47 @@ TOOLS = [
         annotations={"readOnlyHint": False, "destructiveHint": False},
     ),
     ToolSpec(
+        name="send_mail",
+        description=(
+            "Send a new mail to one recipient from one of this tenant's mailboxes, with the "
+            "mailbox's signature; a copy stays in Sent Items. Sending cannot be undone: only "
+            "for a proposal Christian approved in the app."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "mailbox_urn": MAILBOX_URN,
+                "to": {"type": "string", "format": "email"},
+                "subject": {"type": "string", "minLength": 1, "maxLength": SUBJECT_MAX},
+                "text": {"type": "string", "minLength": 1},
+                "html": HTML_BODY,
+            },
+            "required": ["mailbox_urn", "to", "subject", "text"],
+            "additionalProperties": False,
+        },
+        annotations={"readOnlyHint": False, "destructiveHint": False},
+    ),
+    ToolSpec(
+        name="send_forward",
+        description=(
+            "Forward a mail Jeeves received (with its attachments) to one recipient from the "
+            "mailbox it arrived in, with a comment and the mailbox's signature. Sending cannot "
+            "be undone: only for a proposal Christian approved in the app."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "mail_urn": MAIL_URN,
+                "to": {"type": "string", "format": "email"},
+                "comment": {"type": "string"},
+                "html": HTML_BODY,
+            },
+            "required": ["mail_urn", "to", "comment"],
+            "additionalProperties": False,
+        },
+        annotations={"readOnlyHint": False, "destructiveHint": False},
+    ),
+    ToolSpec(
         name="list_calendar_events",
         description=(
             "List the appointments in one calendar of this tenant for a few days: subject, "
@@ -279,7 +329,7 @@ class M365Tools:
             pk=int(parsed.id), connection=self.connection, enabled=True
         ).first()
 
-    def _draft(self, arguments: dict, *, with_file: bool = False) -> ToolResult:
+    def _draft(self, arguments: dict, *, with_file: bool = False, send: bool = False) -> ToolResult:
         mailbox = self._mailbox(arguments.get("mailbox_urn"))
         if mailbox is None:
             return _error("Mailbox not found in this connection.")
@@ -299,6 +349,14 @@ class M365Tools:
             if isinstance(attachment, ToolResult):
                 return attachment
         graph = self.graph or m365.GraphClient(self.connection)
+        if send:
+            try:
+                m365.send_mail(
+                    mailbox, to, subject, text, html=_edited_html(arguments), client=graph
+                )
+            except m365.GraphError as exc:
+                return _error(f"Graph error {exc.status or exc.code}.")
+            return _ok({"mailbox": mailbox.address, "to": to, "sent": True})
         try:
             draft = m365.create_draft(
                 mailbox,
@@ -372,6 +430,8 @@ class M365Tools:
             return self._draft(arguments)
         if name == "draft_mail_with_file":
             return self._draft(arguments, with_file=True)
+        if name == "send_mail":
+            return self._draft(arguments, send=True)
         mail = self._mail(arguments.get("mail_urn"))
         if mail is None:
             return _error("Mail not found in this connection.")
@@ -397,7 +457,7 @@ class M365Tools:
                 body = mail_html.body(arguments, "text")
                 draft = m365.create_reply_draft(mail.mailbox, mail.graph_id, body, client=graph)
                 return _ok({"mail_urn": str(mail.urn), "draft": True, **draft})
-            if name == "forward_mail":
+            if name in ("forward_mail", "send_forward"):
                 to, comment = arguments.get("to"), arguments.get("comment")
                 try:
                     validate_email(to)
@@ -406,6 +466,9 @@ class M365Tools:
                 if not isinstance(comment, str):
                     return _error("Invalid comment.")
                 body = mail_html.body(arguments, "comment")
+                if name == "send_forward":
+                    m365.send_forward(mail.mailbox, mail.graph_id, to, body, client=graph)
+                    return _ok({"mail_urn": str(mail.urn), "to": to, "sent": True})
                 draft = m365.create_forward(mail.mailbox, mail.graph_id, to, body, client=graph)
                 return _ok({"mail_urn": str(mail.urn), "to": to, "draft": True, **draft})
             if name == "trash_mail":

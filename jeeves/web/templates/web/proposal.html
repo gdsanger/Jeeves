@@ -51,6 +51,16 @@
 </section>
 {% endif %}
 
+{% if chat_mail %}
+<section class="card {% if proposal.status == 'pending' %}needs{% endif %}">
+  <h2>{% if chat_mail.tool == "reply_to_mail" %}{% translate "Antwort aus dem Chat" %}{% elif chat_mail.tool == "send_forward" %}{% translate "Weiterleitung aus dem Chat" %}{% else %}{% translate "Mail aus dem Chat" %}{% endif %}</h2>
+  <div class="field"><span class="label">{% translate "Von" %}</span> <span class="value">{{ chat_mail.from }}</span></div>
+  <div class="field"><span class="label">{% translate "An" %}</span> <span class="value">{{ chat_mail.to }}</span></div>
+  <div class="field"><span class="label">{% translate "Betreff" %}</span> <span class="value">{{ chat_mail.subject|default:"–" }}</span></div>
+  {% if proposal.status == "pending" %}<p class="muted small">{% translate "Jeeves sendet diese Mail nach der Freigabe sofort aus diesem Postfach, mit dessen Signatur. Senden lässt sich nicht rückgängig machen. Den Text kannst du unten vorher bearbeiten." %}</p>{% endif %}
+</section>
+{% endif %}
+
 {% if step_proposals %}
 <section class="card">
   <h2>{% translate "Aus den Schritten des Agenten" %}</h2>

@@ -202,8 +202,9 @@ class IndexTests(Base):
 
 
 class AllowListContract(SimpleTestCase):
-    """Forward and reply are drafts (createForward/createReply); /forward and /reply-all, which
-    send, stay refused. A new draft carries at most one file (ADR 0056)."""
+    """Forward and reply are drafts (createForward/createReply); /reply-all stays refused, and
+    /forward sends only to exactly one recipient, for an approved chat mail (ADR 0074). A new
+    draft carries at most one file (ADR 0056)."""
 
     def allowed(self, method, path, body):
         return any(
@@ -243,7 +244,16 @@ class AllowListContract(SimpleTestCase):
 
     def test_sending_or_more_than_one_is_refused(self):
         refused = [
-            ("POST", "/users/a/messages/1/forward", {"comment": "", "toRecipients": self.to("a")}),
+            (
+                "POST",
+                "/users/a/messages/1/forward",
+                {"comment": "", "toRecipients": self.to("a", "b")},
+            ),
+            (
+                "POST",
+                "/users/a/messages/1/forward",
+                {"comment": "", "toRecipients": self.to("a"), "ccRecipients": self.to("b")},
+            ),
             (
                 "POST",
                 "/users/a/messages/1/createForward",
