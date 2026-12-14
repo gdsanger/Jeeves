@@ -11,6 +11,7 @@
   </div>
   {% include "web/_agenda.html" with agenda=agenda only %}
   {% include "web/_info.html" with info=info csrf_token=csrf_token only %}
+  {% include "web/_matters_board.html" with board=matters_board csrf_token=csrf_token only %}
 </section>
 
 <section class="col">

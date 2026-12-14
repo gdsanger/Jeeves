@@ -169,6 +169,7 @@ class MatterItem(models.Model):
         PERSON = "person", _("Von dir zugeordnet")
         THREAD = "thread", _("Gleicher Mailverlauf")
         SENDER = "sender", _("Gleicher Absender")
+        TOPIC = "topic", _("Ähnliches Thema")
         MCP = "mcp", _("Über Claude (MCP)")
 
     matter = models.ForeignKey(Matter, on_delete=models.CASCADE, related_name="items")
@@ -184,6 +185,9 @@ class MatterItem(models.Model):
     occurred_at = models.DateTimeField(_("Zeitpunkt"), null=True, blank=True)
     added_at = models.DateTimeField(auto_now_add=True)
     decided_at = models.DateTimeField(null=True, blank=True)
+    # For a suggestion by topic: how similar the mail is to the matter's closest item (cosine
+    # similarity, measured by code), shown so the person can judge it (ADR 0076).
+    similarity = models.FloatField(_("Ähnlichkeit"), null=True, blank=True)
 
     class Meta:
         verbose_name = _("Element eines Vorgangs")

@@ -7,7 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("jeeves_connections", "0007_github_kind"),
+        ("jeeves_connections", "0008_mail_topic_checked"),
     ]
 
     operations = [
