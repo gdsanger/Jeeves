@@ -289,7 +289,7 @@ class ToolTests(Base):
         (write,) = stub.writes()
         self.assertTrue(write.url.path.endswith("/messages/m1/createForward"))
         body = json.loads(write.content)
-        self.assertEqual(body["comment"], "Zur Info.\n\nChristian")
+        self.assertEqual(body["comment"], "Zur Info.<br>\n<br>\nChristian")
         self.assertEqual(body["toRecipients"], [{"emailAddress": {"address": "sarah@example.org"}}])
 
     def test_reply_is_a_draft_in_the_thread(self):
@@ -300,7 +300,7 @@ class ToolTests(Base):
         self.assertFalse(result.is_error, result.texts)
         (write,) = stub.writes()
         self.assertTrue(write.url.path.endswith("/messages/m1/createReply"))
-        self.assertEqual(json.loads(write.content), {"comment": "Danke!\n\nChristian"})
+        self.assertEqual(json.loads(write.content), {"comment": "Danke!<br>\n<br>\nChristian"})
 
     def test_draft_with_one_file(self):
         stub = Graph()
