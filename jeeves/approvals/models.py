@@ -57,6 +57,15 @@ class Proposal(models.Model):
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
     decision_note = models.TextField(_("Notiz zur Entscheidung"), blank=True)
+    retry_of = models.OneToOneField(
+        "self",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="retried_by",
+        verbose_name=_("Erneut vorgeschlagen aus"),
+        help_text=_("Ein abgewiesener Vorschlag, der hiermit erneut zur Freigabe kommt."),
+    )
 
     class Meta:
         verbose_name = _("Vorschlag")

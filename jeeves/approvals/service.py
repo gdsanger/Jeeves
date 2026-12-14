@@ -18,6 +18,8 @@ from django.utils import timezone
 
 from jeeves.audit import service as audit
 from jeeves.audit.models import AuditEntry
+from jeeves.connections import mail_html
+from jeeves.connections.m365_tools import MAIL_BODY_ARGS
 from jeeves.connections.mcp_client import McpError
 from jeeves.connections.models import Connection
 from jeeves.connections.tools import ToolRefused, call_tool
@@ -217,16 +219,31 @@ def fold(proposals, *, into: Proposal) -> int:
     return folded
 
 
-def correct(proposal: Proposal, *, by_user, action_index: int, arguments: dict) -> Proposal:
+def correct(
+    proposal: Proposal,
+    *,
+    by_user,
+    action_index: int,
+    arguments: dict,
+    expected_fingerprint: str | None = None,
+) -> Proposal:
     """A person changes arguments of a pending action. The fingerprint changes with it, so a
-    view that still shows the old version can no longer approve."""
+    view that still shows the old version can no longer approve. With ``expected_fingerprint``
+    the change applies only to the version the person saw."""
     with transaction.atomic():
         proposal = Proposal.objects.select_for_update().get(pk=proposal.pk)
         if proposal.status != Proposal.Status.PENDING:
             raise ProposalError("Proposal is not pending.", reason="not_pending")
+        if expected_fingerprint is not None and expected_fingerprint != proposal.fingerprint:
+            raise ProposalError("Proposal changed since it was shown.", reason="stale")
         actions = list(proposal.actions)
         action = dict(actions[action_index])
-        action["arguments"] = {**action["arguments"], **arguments}
+        merged = {**action["arguments"], **arguments}
+        key = mail_body_key(action)
+        if key and key in arguments and "html" not in arguments:
+            # The plain body was corrected by hand: an older edited HTML would win over it.
+            merged.pop("html", None)
+        action["arguments"] = merged
         actions[action_index] = action
         proposal.actions = actions
         proposal.fingerprint = fingerprint(proposal.category, actions)
@@ -240,6 +257,116 @@ def correct(proposal: Proposal, *, by_user, action_index: int, arguments: dict) 
         details={"action_index": action_index, "arguments": sorted(arguments)},
     )
     return proposal
+
+
+def mail_body_key(action: dict) -> str:
+    """The argument that holds the plain body of a mail action of a Microsoft 365 connection
+    (reply, reply draft, forward, new draft), or "" for any other action (ADR 0073)."""
+    key = MAIL_BODY_ARGS.get(action.get("tool", ""), "")
+    if not key or not isinstance(action.get("connection"), str):
+        return ""
+    kind = (
+        Connection.objects.filter(slug=action["connection"]).values_list("kind", flat=True).first()
+    )
+    return key if kind == Connection.Kind.M365 else ""
+
+
+def mail_body_html(action: dict) -> str:
+    """The body of a mail action as the editor shows it: the person's sanitized HTML, else the
+    skill's plain text as HTML."""
+    key = mail_body_key(action)
+    return mail_html.body(action.get("arguments") or {}, key) if key else ""
+
+
+def correct_mail_body(
+    proposal: Proposal, *, by_user, action_index: int, html: str, expected_fingerprint: str
+) -> Proposal:
+    """A person edits the body of a pending mail action in the HTML editor (ADR 0073). Code
+    sanitizes the HTML and stores it as ``html``, with its plain version as the body argument;
+    exactly this is sent once the person approves. Targets (mail, mailbox, recipient) are not
+    touched here. The edit applies only to the version the person saw; like ``correct``, the
+    fingerprint changes."""
+    current = Proposal.objects.get(pk=proposal.pk)
+    if current.status != Proposal.Status.PENDING:
+        raise ProposalError("Proposal is not pending.", reason="not_pending")
+    if expected_fingerprint != current.fingerprint:
+        raise ProposalError("Proposal changed since it was shown.", reason="stale")
+    actions = current.actions
+    action = actions[action_index] if 0 <= action_index < len(actions) else {}
+    key = mail_body_key(action)
+    if not key:
+        raise ProposalError("Action has no mail body.", reason="not_mail")
+    cleaned = mail_html.sanitize(html)
+    if len(cleaned) > mail_html.HTML_MAX_CHARS:
+        raise ProposalError("Mail body too long.", reason="mail_too_long")
+    text = mail_html.to_text(cleaned)
+    if not text and key != "comment":
+        raise ProposalError("Mail body is empty.", reason="mail_empty")
+    return correct(
+        proposal,
+        by_user=by_user,
+        action_index=action_index,
+        arguments={key: text, "html": cleaned},
+        expected_fingerprint=expected_fingerprint,
+    )
+
+
+# Refusals that stop an action before it leaves Jeeves: nothing was written anywhere, so a new
+# proposal with the same actions cannot do anything twice.
+NOT_SENT = {
+    "daily_write_limit",
+    "connection_disabled",
+    "unknown_tool",
+    "unclassified",
+    "blocked",
+    "removed",
+}
+
+
+def can_repropose(proposal: Proposal) -> bool:
+    """A failed proposal whose actions never ran: the first one was refused by the tool gate
+    (e.g. the daily write limit), the rest skipped. Anything that may have written rules it
+    out; then the case needs a fresh run."""
+    if proposal.status != Proposal.Status.FAILED or not proposal.actions:
+        return False
+    executions = list(proposal.executions.all())
+    if ActionExecution.wrote([proposal.pk]) or not executions:
+        return False
+    refused = [e for e in executions if e.status == ActionExecution.Status.REFUSED]
+    return len(refused) == 1 and refused[0].index == 0 and refused[0].error_type in NOT_SENT
+
+
+def repropose(proposal: Proposal, *, by_user) -> Proposal:
+    """A person asks to try a refused proposal again (ADR 0073). The failed proposal stays as it
+    is; a new pending proposal with the same category and actions waits for a new approval.
+    Only once per proposal."""
+    with transaction.atomic():
+        proposal = Proposal.objects.select_for_update().get(pk=proposal.pk)
+        if not can_repropose(proposal):
+            raise ProposalError("Proposal cannot be proposed again.", reason="not_reproposable")
+        if Proposal.objects.filter(retry_of=proposal).exists():
+            raise ProposalError("Proposal was already proposed again.", reason="already_reproposed")
+        fresh = create(
+            skill=proposal.skill,
+            run_urn=proposal.run_urn,
+            category=proposal.category,
+            title=proposal.title,
+            summary=proposal.summary,
+            actions=list(proposal.actions),
+            contexts=proposal.contexts,
+            on_behalf_of=proposal.on_behalf_of,
+        )
+        fresh.retry_of = proposal
+        fresh.save(update_fields=["retry_of"])
+    audit.record(
+        action="approvals.reproposed",
+        actor_user=by_user,
+        on_behalf_of=by_user,
+        object_urn=fresh.urn,
+        skill=proposal.skill,
+        details={"from": str(proposal.urn)},
+    )
+    return fresh
 
 
 def expire_due(now=None) -> int:

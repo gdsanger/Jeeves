@@ -95,8 +95,8 @@ class Base(TestCase):
 
 
 class DraftAllowListContract(TestCase):
-    """A draft is a new plain-text mail to exactly one recipient, saved in Drafts; nothing in
-    the allow-list sends it (ADR 0055)."""
+    """A draft is a new mail to exactly one recipient, saved in Drafts; nothing in the
+    allow-list sends it (ADR 0055). Plain text, or HTML a person edited (ADR 0073)."""
 
     def allowed(self, method, path, body):
         return any(
@@ -116,6 +116,10 @@ class DraftAllowListContract(TestCase):
     def test_draft_to_one_recipient_is_allowed(self):
         self.assertTrue(self.allowed("POST", "/users/a/messages", self.body()))
 
+    def test_html_draft_to_one_recipient_is_allowed(self):
+        html = self.body(body={"contentType": "HTML", "content": "<p>Hallo</p>"})
+        self.assertTrue(self.allowed("POST", "/users/a/messages", html))
+
     def test_anything_more_than_one_plain_draft_is_refused(self):
         two = [{"emailAddress": {"address": f"{n}@example.org"}} for n in ("a", "b")]
         refused = [
@@ -125,7 +129,7 @@ class DraftAllowListContract(TestCase):
             ("POST", "/users/a/messages", {**self.body(), "bccRecipients": two[:1]}),
             ("POST", "/users/a/messages", {**self.body(), "attachments": []}),
             ("POST", "/users/a/messages", {**self.body(), "isDraft": False}),
-            ("POST", "/users/a/messages", self.body(body={"contentType": "HTML", "content": "x"})),
+            ("POST", "/users/a/messages", self.body(body={"contentType": "Rtf", "content": "x"})),
             (
                 "POST",
                 "/users/a/messages",

@@ -24,7 +24,6 @@ a time window, with a field list that leaves out the body and the attendees.
 from __future__ import annotations
 
 import base64
-import html
 import logging
 import re
 import time
@@ -40,6 +39,7 @@ from django.utils.dateparse import parse_datetime
 
 from jeeves.audit import service as audit
 
+from . import mail_html
 from .models import Connection, Mailbox
 
 GRAPH_BASE = "https://graph.microsoft.com/v1.0"
@@ -118,9 +118,9 @@ def _one_file(attachments) -> bool:
 
 
 def _draft_to_one(body: dict) -> bool:
-    """A new plain-text mail to exactly one recipient. ``POST /users/{id}/messages`` only saves
-    it in Drafts; no copy, no Bcc, no send flag (ADR 0055). At most one file attached
-    (ADR 0056)."""
+    """A new mail to exactly one recipient, plain text or (edited by a person, sanitized) HTML
+    (ADR 0073). ``POST /users/{id}/messages`` only saves it in Drafts; no copy, no Bcc, no send
+    flag (ADR 0055). At most one file attached (ADR 0056)."""
     recipients = body.get("toRecipients")
     content = body.get("body")
     keys = {"subject", "body", "toRecipients"}
@@ -132,7 +132,7 @@ def _draft_to_one(body: dict) -> bool:
         return False
     if not isinstance(content, dict) or set(content) != {"contentType", "content"}:
         return False
-    if content["contentType"] != "Text" or not isinstance(content["content"], str):
+    if content["contentType"] not in {"Text", "HTML"} or not isinstance(content["content"], str):
         return False
     return _one_recipient(recipients)
 
@@ -495,22 +495,24 @@ def move_to_trash(mailbox: Mailbox, graph_id: str, *, client: GraphClient | None
     return moved.get("id") or graph_id
 
 
-def _comment_html(text: str) -> str:
-    """Graph puts ``comment`` into the HTML body of a reply or forward, where plain line breaks
-    collapse into one paragraph (2026-12-14). Escape the text and keep each line break as
-    ``<br>``."""
-    return html.escape(text).replace("\r\n", "\n").replace("\n", "<br>\n")
+def _with_signature(mailbox: Mailbox, html: str) -> str:
+    """The body as Graph gets it: the (sanitized) HTML, then the mailbox's plain-text signature,
+    escaped. Graph puts ``comment`` into the HTML body of a reply or forward, where plain line
+    breaks would collapse into one paragraph (2026-12-14)."""
+    signature = mailbox.signature.strip()
+    if not signature:
+        return html
+    return (html + "<br>\n<br>\n" if html else "") + mail_html.from_text(signature)
 
 
-def reply(mailbox: Mailbox, graph_id: str, text: str, *, client: GraphClient | None = None):
+def reply(mailbox: Mailbox, graph_id: str, html: str, *, client: GraphClient | None = None):
     """Reply to the sender of a mail from its mailbox. Graph picks the recipient from the mail;
-    the mailbox's signature is appended by code."""
+    the mailbox's signature is appended by code. ``html`` comes from ``mail_html.body``."""
     client = client or GraphClient(mailbox.connection)
-    body = text.strip()
-    if mailbox.signature.strip():
-        body += "\n\n" + mailbox.signature.strip()
     client.write(
-        "POST", _message_path(mailbox, graph_id) + "/reply", {"comment": _comment_html(body)}
+        "POST",
+        _message_path(mailbox, graph_id) + "/reply",
+        {"comment": _with_signature(mailbox, mail_html.sanitize(html))},
     )
 
 
@@ -520,19 +522,28 @@ def create_draft(
     subject: str,
     text: str,
     *,
+    html: str = "",
     attachment: Attachment | None = None,
     client: GraphClient | None = None,
 ) -> dict:
     """Save a new mail to one recipient in the mailbox's Drafts folder, with the mailbox's
-    signature (ADR 0055) and at most one file (ADR 0056). Never sent: Christian sends it from
-    Outlook. Returns Graph's id and web link of the draft."""
+    signature (ADR 0055) and at most one file (ADR 0056). Plain text, unless a person edited
+    the body as HTML (ADR 0073). Never sent: Christian sends it from Outlook. Returns Graph's
+    id and web link of the draft."""
     client = client or GraphClient(mailbox.connection)
-    body = text.strip()
-    if mailbox.signature.strip():
-        body += "\n\n" + mailbox.signature.strip()
+    if html.strip():
+        content = {
+            "contentType": "HTML",
+            "content": _with_signature(mailbox, mail_html.sanitize(html)),
+        }
+    else:
+        body = text.strip()
+        if mailbox.signature.strip():
+            body += "\n\n" + mailbox.signature.strip()
+        content = {"contentType": "Text", "content": body}
     payload = {
         "subject": subject.strip(),
-        "body": {"contentType": "Text", "content": body},
+        "body": content,
         "toRecipients": [{"emailAddress": {"address": to}}],
     }
     if attachment is not None:
@@ -549,33 +560,32 @@ def create_draft(
 
 
 def create_forward(
-    mailbox: Mailbox, graph_id: str, to: str, comment: str, *, client: GraphClient | None = None
+    mailbox: Mailbox, graph_id: str, to: str, html: str, *, client: GraphClient | None = None
 ) -> dict:
     """Save a forward of a mail (with its attachments) to one recipient in the mailbox's Drafts
     folder, with the mailbox's signature after the comment (ADR 0056). Never sent."""
     client = client or GraphClient(mailbox.connection)
-    text = (comment or "").strip()
-    if mailbox.signature.strip():
-        text = (text + "\n\n" if text else "") + mailbox.signature.strip()
     created = client.write(
         "POST",
         _message_path(mailbox, graph_id) + "/createForward",
-        {"comment": _comment_html(text), "toRecipients": [{"emailAddress": {"address": to}}]},
+        {
+            "comment": _with_signature(mailbox, mail_html.sanitize(html)),
+            "toRecipients": [{"emailAddress": {"address": to}}],
+        },
     )
     return {"id": created.get("id", ""), "web_link": created.get("webLink", "")}
 
 
 def create_reply_draft(
-    mailbox: Mailbox, graph_id: str, text: str, *, client: GraphClient | None = None
+    mailbox: Mailbox, graph_id: str, html: str, *, client: GraphClient | None = None
 ) -> dict:
     """Save a reply to the sender of a mail as a draft in its thread (``createReply``, ADR
     0056), with the mailbox's signature. Never sent: Christian sends it from Outlook."""
     client = client or GraphClient(mailbox.connection)
-    body = text.strip()
-    if mailbox.signature.strip():
-        body += "\n\n" + mailbox.signature.strip()
     created = client.write(
-        "POST", _message_path(mailbox, graph_id) + "/createReply", {"comment": _comment_html(body)}
+        "POST",
+        _message_path(mailbox, graph_id) + "/createReply",
+        {"comment": _with_signature(mailbox, mail_html.sanitize(html))},
     )
     return {"id": created.get("id", ""), "web_link": created.get("webLink", "")}
 

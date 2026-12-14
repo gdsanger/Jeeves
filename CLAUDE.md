@@ -39,8 +39,8 @@ Contract tests that guard these rules are named after the rule
   - Microsoft 365 is read, plus an allow-list of writes (`GraphClient.write`, ADR 0035,
     ADR 0043, ADR 0055, ADR 0056): Jeeves' categories on a mail (and its own entries in the master
     category list), a reply to the sender, moving a mail to Deleted Items, and three kinds of
-    draft: a new plain-text mail to one recipient (with at most one stored file), a forward of a
-    mail to one recipient (`createForward`) and a reply in the mail's thread (`createReply`).
+    draft: a new mail to one recipient (plain text, or HTML a person edited, ADR 0073; with at
+    most one stored file), a forward of a mail to one recipient (`createForward`) and a reply in the mail's thread (`createReply`).
     Nothing is ever hard-deleted, moved elsewhere or sent except that reply; a draft is sent by
     Christian in Outlook; calendars are only read (ADR 0049). All are
     built-in tools behind the tool gate (`jeeves.connections.m365_tools`); the recipient comes
@@ -152,6 +152,13 @@ Contract tests that guard these rules are named after the rule
     source resolves the case (ADR 0041).
   - Model-written text is shown escaped; Markdown is rendered only by
     `jeeves.web.templatetags.jeeves_text`, which escapes first (ADR 0041).
+  - A mail body is edited as HTML only by a person, before approval, through
+    `approvals.correct_mail_body` (action argument `html`, never mapped from a model). HTML is
+    sanitized by `jeeves.connections.mail_html` (allow-list) when saved, before Graph and when
+    shown; exactly the edited body plus the signature is sent. A proposal refused by the tool
+    gate before any action ran can be proposed again once (`approvals.repropose`, a new
+    proposal and a new approval); the daily write limit is a setting, never raised by code
+    (ADR 0073).
   - Material a skill needs besides its inputs is declared as `context_sources` and gathered by
     code (`jeeves.skills.sources`) through *read* tools and `jeeves.context`, each source in its
     own section, as data. A skill never fetches anything itself (ADR 0040).

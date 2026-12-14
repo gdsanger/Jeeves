@@ -27,6 +27,8 @@ dependencies = [
     "olefile>=0.47",
     # Photos and screenshots for vision: orientation, downscaling, JPEG (ADR 0047).
     "pillow>=11",
+    # Sanitizes HTML mail bodies a person edited before approval (ADR 0073).
+    "nh3>=0.2",
     "whitenoise>=6.8",
     "django-oauth-toolkit>=3.4,<4",
     # 3.x: data collection is configured per category (config/sentry.py, ADR 0039).
