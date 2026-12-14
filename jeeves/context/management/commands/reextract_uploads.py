@@ -9,7 +9,8 @@ from jeeves.context.models import Source
 class Command(BaseCommand):
     help = (
         "Extracts the text of uploads that are indexed without text although their format is "
-        "readable now (spreadsheets, ADR 0066). Embeddings follow with the reindex job. "
+        "readable now (spreadsheets ADR 0066, mail files ADR 0071). Embeddings follow with "
+        "the reindex job. "
         "Runs with every deploy; a run without candidates reads nothing."
     )
 

@@ -23,6 +23,8 @@ dependencies = [
     "openpyxl>=3.1",
     "xlrd>=2.0",
     "defusedxml>=0.7",
+    # Outlook .msg uploads are OLE compound files; read-only access to their streams (ADR 0071).
+    "olefile>=0.47",
     # Photos and screenshots for vision: orientation, downscaling, JPEG (ADR 0047).
     "pillow>=11",
     "whitenoise>=6.8",

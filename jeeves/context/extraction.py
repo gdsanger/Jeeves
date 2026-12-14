@@ -1,5 +1,5 @@
-"""Plain text from uploaded files: PDF text layer, spreadsheets (ADR 0066) and text formats.
-Images and scans are read by vision (ADR 0047), not here."""
+"""Plain text from uploaded files: PDF text layer, spreadsheets (ADR 0066), mail files (.eml,
+.msg, ADR 0071) and text formats. Images and scans are read by vision (ADR 0047), not here."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import io
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
-from . import spreadsheets
+from . import mailfiles, spreadsheets
 
 TEXT_TYPES = {
     "application/json",
@@ -25,13 +25,27 @@ class ExtractionError(Exception):
         self.reason = reason
 
 
-def extract(data: bytes, content_type: str, filename: str = "") -> str:
+def readable_by_code(content_type: str, filename: str) -> bool:
+    """Whether code reads this format although Jeeves stored it without text before: the
+    formats ``reextract_uploads`` reads again (spreadsheets ADR 0066, mail files ADR 0071)."""
+    return bool(spreadsheets.kind(content_type, filename) or mailfiles.kind(content_type, filename))
+
+
+def extract(data: bytes, content_type: str, filename: str = "", depth: int = 0) -> str:
     """Return the text of a file, or ``""`` if the format carries none we can read. The file
-    name counts case-insensitively (``.XLSX``)."""
+    name counts case-insensitively (``.XLSX``). ``depth`` counts mails inside mails."""
     content_type = (content_type or "").split(";")[0].strip().lower()
-    name = filename.lower()
+    name = (filename or "").lower()
     if content_type == "application/pdf" or name.endswith(".pdf"):
         return _pdf(data)
+    mail_kind = mailfiles.kind(content_type, name)
+    if mail_kind:
+        if depth > mailfiles.MAX_DEPTH:
+            return ""
+        try:
+            return mailfiles.extract(data, mail_kind, extract, depth)
+        except mailfiles.MailFileError as exc:
+            raise ExtractionError(str(exc), reason="mail_unreadable") from exc
     sheet_kind = spreadsheets.kind(content_type, name)
     if sheet_kind:
         try:
