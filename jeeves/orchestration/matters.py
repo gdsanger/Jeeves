@@ -1,0 +1,576 @@
+"""Matters ("Vorgänge"): one topic and everything that belongs to it (ADR 0065).
+
+A matter holds mails, files, todos, Outline documents and references to business applications
+by URN; nothing is copied, everything stays where it lives. This module is the only place that
+writes matters (``jeeves.context.matters`` reads them):
+
+- **Create and edit**: title, status (open, waiting, done), context labels and notes, only by
+  the person (in the app or through the Jeeves MCP server).
+- **Attach**: the person attaches a source (from its page, from the search on the matter, from
+  a todo, through MCP) or a reference to another application (URN, title, https link).
+- **Follow a mail** (code, no model): attaching a mail also attaches the other mails Jeeves has
+  of the *same thread* and suggests earlier mails from the *same sender*. When a new mail
+  arrives, it is attached to every open matter that already holds a mail of its thread and
+  suggested to every open matter that holds a mail from its sender. A thread is unambiguous, a
+  sender is not: someone writes about several topics, so that stays a suggestion the person
+  accepts or dismisses. Mails from Christian's own mailboxes are never matched by sender. A
+  dismissed suggestion or a removed item never comes back by itself.
+- **Skills on the matter**: skills that declare ``suggest_for: [matter]`` are offered on the
+  matter page; inputs are built here (the matter, a mail of the matter the person picks, the
+  options a recommendation may choose from), never by a model. They read the matter in its own
+  ``<matter>`` section. A skill writes nothing; its result stays at the matter (its runs carry
+  the matter as origin), and a write such as a reply draft is a proposal (category C) like every
+  other write.
+"""
+
+from __future__ import annotations
+
+from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.core.validators import URLValidator
+from django.db import transaction
+from django.utils import timezone
+
+from jeeves.approvals.models import Proposal
+from jeeves.audit import service as audit
+from jeeves.connections.models import Mailbox, MailMessage
+from jeeves.context import matters as reading
+from jeeves.context.models import Matter, MatterItem
+from jeeves.skills.definition import SkillInvalid, load, valid_skills
+from jeeves.skills.models import SkillRun
+
+from . import service, todos
+from .models import Task
+
+TITLE_MAX = 200
+NOTES_MAX = 8000
+HINT_MAX = 1000
+LABELS_MAX = 10
+RESULTS_SHOWN = 20
+ADVICE_OPTIONS_MAX = 3
+
+# Every option a recommendation on a matter may choose from: key -> (label, description).
+# Which of them a matter offers is decided by ``advice_options``; the model never adds one.
+OPTIONS = {
+    "summary": ("Stand zusammenfassen", "Den aktuellen Stand aus allen Elementen zusammenfassen."),
+    "reply": (
+        "Antwort mit Kontext entwerfen",
+        "Auf eine Mail des Vorgangs antworten, mit allem, was am Vorgang hängt.",
+    ),
+    "todo": ("Aufgabe anlegen", "Eine Aufgabe zum Vorgang anlegen und qualifizieren lassen."),
+    "waiting": ("Auf Antwort warten", "Den Vorgang auf „Wartet“ setzen, bis sich etwas tut."),
+    "close": ("Abschließen", "Der Vorgang ist erledigt."),
+    "nothing": ("Nichts tun", "Im Moment ist nichts zu tun."),
+}
+
+
+class MatterError(Exception):
+    def __init__(self, message: str, *, reason: str):
+        super().__init__(message)
+        self.reason = reason
+
+
+def _title(value: str) -> str:
+    title = " ".join((value or "").split())[:TITLE_MAX]
+    if not title:
+        raise MatterError("A matter needs a title.", reason="title")
+    return title
+
+
+def _labels(values) -> list[str]:
+    labels = []
+    for value in values or []:
+        label = " ".join(str(value).split()).lower()[:40]
+        if label and label not in labels:
+            labels.append(label)
+    return labels[:LABELS_MAX]
+
+
+def _record(action: str, matter: Matter, *, by_user=None, details: dict | None = None) -> None:
+    audit.record(
+        action=f"orchestration.{action}",
+        on_behalf_of=matter.on_behalf_of,
+        actor_user=by_user,
+        object_urn=matter.urn,
+        contexts=list(matter.contexts or []),
+        details=details or {},
+    )
+
+
+def get(pk: int, user) -> Matter | None:
+    return Matter.objects.filter(pk=pk, on_behalf_of=user).first()
+
+
+# Creating and editing --------------------------------------------------------------------
+
+
+def create(title: str, *, by_user, notes: str = "", contexts=(), first_urn: str = "") -> Matter:
+    """A new open matter; with ``first_urn`` the source it was started from is attached."""
+    with transaction.atomic():
+        matter = Matter.objects.create(
+            title=_title(title),
+            notes=(notes or "").strip()[:NOTES_MAX],
+            contexts=_labels(contexts),
+            on_behalf_of=by_user,
+        )
+        _record("matter_created", matter, by_user=by_user)
+        if first_urn:
+            attach(matter, first_urn, by_user=by_user)
+    return matter
+
+
+def update(matter: Matter, *, by_user, title=None, notes=None, contexts=None) -> Matter:
+    with transaction.atomic():
+        matter = Matter.objects.select_for_update().get(pk=matter.pk)
+        changed = []
+        if title is not None:
+            matter.title = _title(title)
+            changed.append("title")
+        if notes is not None:
+            matter.notes = (notes or "").strip()[:NOTES_MAX]
+            changed.append("notes")
+        if contexts is not None:
+            matter.contexts = _labels(contexts)
+            changed.append("contexts")
+        matter.save()
+        _record("matter_edited", matter, by_user=by_user, details={"fields": changed})
+    return matter
+
+
+def set_status(matter: Matter, status: str, *, by_user) -> Matter:
+    if status not in Matter.Status.values:
+        raise MatterError("Unknown status.", reason="status")
+    with transaction.atomic():
+        matter = Matter.objects.select_for_update().get(pk=matter.pk)
+        matter.status = status
+        matter.closed_at = timezone.now() if status == Matter.Status.DONE else None
+        matter.save()
+        _record("matter_status_set", matter, by_user=by_user, details={"status": status})
+    return matter
+
+
+# Items ------------------------------------------------------------------------------------
+
+
+def _parse(urn: str) -> str:
+    urn = (urn or "").strip()
+    if reading.parse(urn) is None:
+        raise MatterError("Invalid URN.", reason="urn")
+    return urn
+
+
+def _put(matter: Matter, urn: str, *, state: str, via: str, title: str = "", url: str = ""):
+    """Create the item or, for a person's attach, attach it again. Returns ``(item, changed)``.
+
+    Automatic rules (``thread``, ``sender``) never touch an item that exists in any state: a
+    dismissed suggestion or a removed item stays so."""
+    info = reading.describe(urn, title=title)
+    item = MatterItem.objects.select_for_update().filter(matter=matter, urn=urn).first()
+    if item is None:
+        item = MatterItem.objects.create(
+            matter=matter,
+            urn=urn,
+            kind=info.kind,
+            title="" if info.known else title[:300],
+            url=url if not info.known else "",
+            state=state,
+            via=via,
+            occurred_at=info.occurred_at or timezone.now(),
+            decided_at=timezone.now() if state == MatterItem.State.ATTACHED else None,
+        )
+        return item, True
+    if via in (MatterItem.Via.THREAD, MatterItem.Via.SENDER):
+        return item, False
+    if item.state == MatterItem.State.ATTACHED:
+        return item, False
+    item.state, item.via, item.decided_at = state, via, timezone.now()
+    if not info.known:
+        item.title, item.url = title[:300] or item.title, url or item.url
+    item.save()
+    return item, True
+
+
+def _own_addresses() -> set[str]:
+    return {a.lower() for a in Mailbox.objects.values_list("address", flat=True) if a}
+
+
+def _follow_mail(matter: Matter, mail: MailMessage) -> tuple[int, int]:
+    """Attach the mail's thread, suggest earlier mails from its sender (code rules above)."""
+    attached = suggested = 0
+    if mail.conversation_id:
+        siblings = MailMessage.objects.filter(conversation_id=mail.conversation_id).exclude(
+            pk=mail.pk
+        )
+        for sibling in siblings:
+            _, changed = _put(
+                matter, str(sibling.urn), state=MatterItem.State.ATTACHED, via="thread"
+            )
+            attached += changed
+    sender = (mail.sender or "").strip().lower()
+    if sender and sender not in _own_addresses():
+        earlier = (
+            MailMessage.objects.filter(sender__iexact=sender)
+            .exclude(pk=mail.pk)
+            .order_by("-received_at")[: settings.JEEVES_MATTER_SENDER_SUGGESTIONS]
+        )
+        for other in earlier:
+            _, changed = _put(
+                matter, str(other.urn), state=MatterItem.State.SUGGESTED, via="sender"
+            )
+            suggested += changed
+    return attached, suggested
+
+
+def attach(
+    matter: Matter, urn: str, *, by_user, title: str = "", url: str = "", via: str = "person"
+) -> MatterItem:
+    """The person attaches a source Jeeves knows, or a reference to another application (then
+    with a title and optionally an https link). A mail brings its thread along and suggests
+    earlier mails from its sender."""
+    urn = _parse(urn)
+    info = reading.describe(urn, title=title)
+    if not info.known:
+        title = " ".join((title or "").split())[:300]
+        if not title:
+            raise MatterError("A reference needs a title.", reason="reference_title")
+        url = (url or "").strip()
+        if url:
+            try:
+                URLValidator(schemes=["https"])(url)
+            except ValidationError as exc:
+                raise MatterError("Only https links.", reason="url") from exc
+    with transaction.atomic():
+        matter = Matter.objects.select_for_update().get(pk=matter.pk)
+        item, changed = _put(
+            matter, urn, state=MatterItem.State.ATTACHED, via=via, title=title, url=url
+        )
+        followed = (0, 0)
+        if info.kind == "mail":
+            mail = reading.mail_of(urn)
+            if mail is not None:
+                followed = _follow_mail(matter, mail)
+        Matter.objects.filter(pk=matter.pk).update(updated_at=timezone.now())
+        if changed:
+            _record(
+                "matter_item_attached",
+                matter,
+                by_user=by_user,
+                details={
+                    "urn": urn,
+                    "via": via,
+                    "thread": followed[0],
+                    "suggested": followed[1],
+                },
+            )
+    return item
+
+
+def attach_many(matter: Matter, urns: list[str], *, by_user) -> int:
+    count = 0
+    for urn in urns:
+        attach(matter, urn, by_user=by_user)
+        count += 1
+    return count
+
+
+def _item(matter: Matter, item_id: int) -> MatterItem:
+    item = MatterItem.objects.select_for_update().filter(matter=matter, pk=item_id).first()
+    if item is None:
+        raise MatterError("Unknown item.", reason="item")
+    return item
+
+
+def detach(matter: Matter, item_id: int, *, by_user) -> None:
+    """Take an item off the matter. It stays dismissed, so no rule attaches it again."""
+    with transaction.atomic():
+        item = _item(matter, item_id)
+        item.state, item.decided_at = MatterItem.State.DISMISSED, timezone.now()
+        item.save(update_fields=["state", "decided_at"])
+        _record("matter_item_removed", matter, by_user=by_user, details={"urn": item.urn})
+
+
+def decide(matter: Matter, item_id: int, *, accept: bool, by_user) -> MatterItem:
+    """Accept or dismiss a suggested item."""
+    with transaction.atomic():
+        item = _item(matter, item_id)
+        if item.state != MatterItem.State.SUGGESTED:
+            raise MatterError("Not a suggestion.", reason="not_suggested")
+        item.state = MatterItem.State.ATTACHED if accept else MatterItem.State.DISMISSED
+        item.decided_at = timezone.now()
+        item.save(update_fields=["state", "decided_at"])
+        _record(
+            "matter_suggestion_accepted" if accept else "matter_suggestion_dismissed",
+            matter,
+            by_user=by_user,
+            details={"urn": item.urn, "via": item.via},
+        )
+    if accept and item.kind == "mail":
+        attach(matter, item.urn, by_user=by_user, via=item.via)
+    return item
+
+
+def mail_arrived(mail: MailMessage) -> tuple[int, int]:
+    """A new mail: attach it to open matters holding a mail of its thread, suggest it to open
+    matters holding a mail from its sender. Code only, no model. Returns (attached, suggested)."""
+    urn = str(mail.urn)
+    attached = suggested = 0
+    by_thread: set[int] = set()
+    if mail.conversation_id:
+        thread = [
+            str(m.urn)
+            for m in MailMessage.objects.filter(conversation_id=mail.conversation_id).exclude(
+                pk=mail.pk
+            )
+        ]
+        for matter in _open_with(thread):
+            with transaction.atomic():
+                _, changed = _put(matter, urn, state=MatterItem.State.ATTACHED, via="thread")
+            by_thread.add(matter.pk)
+            if changed:
+                attached += 1
+                Matter.objects.filter(pk=matter.pk).update(updated_at=timezone.now())
+                _record("matter_item_attached", matter, details={"urn": urn, "via": "thread"})
+    sender = (mail.sender or "").strip().lower()
+    if sender and sender not in _own_addresses():
+        others = [
+            str(m.urn)
+            for m in MailMessage.objects.filter(sender__iexact=sender).exclude(pk=mail.pk)
+        ]
+        for matter in _open_with(others):
+            if matter.pk in by_thread:
+                continue
+            with transaction.atomic():
+                _, changed = _put(matter, urn, state=MatterItem.State.SUGGESTED, via="sender")
+            if changed:
+                suggested += 1
+                _record("matter_item_suggested", matter, details={"urn": urn, "via": "sender"})
+    return attached, suggested
+
+
+def _open_with(urns: list[str]):
+    if not urns:
+        return Matter.objects.none()
+    return Matter.objects.filter(
+        status__in=Matter.OPEN,
+        items__urn__in=urns,
+        items__state=MatterItem.State.ATTACHED,
+    ).distinct()
+
+
+# Reading for the app ----------------------------------------------------------------------
+
+
+def rows(matter: Matter, state: str = MatterItem.State.ATTACHED) -> list[dict]:
+    """Items in ``state`` with what they are now, newest first."""
+    result = []
+    for item in matter.items.filter(state=state):
+        info = reading.describe(item.urn, title=item.title)
+        result.append({"item": item, "info": info, "at": info.occurred_at or item.occurred_at})
+    result.sort(key=lambda r: r["at"] or r["item"].added_at, reverse=True)
+    return result
+
+
+def mails(matter: Matter) -> list[dict]:
+    """The matter's mails, newest first (for the reply's mail choice)."""
+    return [r for r in rows(matter) if r["info"].kind == "mail" and r["info"].known]
+
+
+def overview(user, *, done: bool = False) -> list[dict]:
+    """Matters with their counts, open ones (or done ones) most recently changed first."""
+    qs = Matter.objects.filter(on_behalf_of=user)
+    qs = qs.filter(status=Matter.Status.DONE) if done else qs.filter(status__in=Matter.OPEN)
+    result = []
+    for matter in qs:
+        items = list(matter.items.values_list("state", "kind"))
+        attached = [k for s, k in items if s == MatterItem.State.ATTACHED]
+        result.append(
+            {
+                "matter": matter,
+                "count": len(attached),
+                "kinds": {k: attached.count(k) for k in dict.fromkeys(attached)},
+                "suggested": sum(1 for s, _ in items if s == MatterItem.State.SUGGESTED),
+            }
+        )
+    return result
+
+
+def open_matters(user):
+    return Matter.objects.filter(on_behalf_of=user, status__in=Matter.OPEN)
+
+
+def suggestion_count(user) -> int:
+    return MatterItem.objects.filter(
+        matter__on_behalf_of=user,
+        matter__status__in=Matter.OPEN,
+        state=MatterItem.State.SUGGESTED,
+    ).count()
+
+
+# Skills on the matter ---------------------------------------------------------------------
+
+
+def candidates() -> list:
+    """Skills offered on a matter, from their declarations (``suggest_for: [matter]``)."""
+    return sorted(
+        (s for s in valid_skills() if "matter" in s.suggest_for), key=lambda s: s.label.lower()
+    )
+
+
+def advice_options(matter: Matter) -> list[str]:
+    keys = ["summary", "reply", "todo", "waiting", "close", "nothing"]
+    if not mails(matter):
+        keys.remove("reply")
+    if matter.status == Matter.Status.WAITING:
+        keys.remove("waiting")
+    return keys
+
+
+def _properties(skill) -> dict:
+    return (skill.input_schema or {}).get("properties") or {}
+
+
+def needs_mail(skill) -> bool:
+    return "mail_urn" in ((skill.input_schema or {}).get("required") or [])
+
+
+def skill_inputs(matter: Matter, skill, *, mail_urn: str = "", hint: str = "") -> dict:
+    """Inputs for a matter skill, built by code: the matter, its title, a mail of the matter
+    (the person's pick or the newest), the options for a recommendation and a hint."""
+    properties = _properties(skill)
+    inputs = {"matter_urn": str(matter.urn)}
+    if "title" in properties:
+        inputs["title"] = matter.title[:300]
+    if "mail_urn" in properties:
+        mail_urns = [r["item"].urn for r in mails(matter)]
+        if mail_urn:
+            if mail_urn not in mail_urns:
+                raise MatterError("The mail is not part of the matter.", reason="mail")
+            inputs["mail_urn"] = mail_urn
+        elif needs_mail(skill):
+            if not mail_urns:
+                raise MatterError("The matter has no mail.", reason="no_mail")
+            inputs["mail_urn"] = mail_urns[0]
+    if "options" in properties:
+        inputs["options"] = [
+            {"key": k, "label": OPTIONS[k][0], "description": OPTIONS[k][1]}
+            for k in advice_options(matter)
+        ]
+    hint = (hint or "").strip()
+    if hint and "hint" in properties:
+        inputs["hint"] = hint[:HINT_MAX]
+    return inputs
+
+
+def start_skill(matter: Matter, name: str, *, by_user, mail_urn: str = "", hint: str = "") -> Task:
+    """Start a skill offered on matters. Only declared skills; one run per skill at a time."""
+    try:
+        skill = load(name)
+    except SkillInvalid as exc:
+        raise MatterError("Unknown skill.", reason="skill") from exc
+    if "matter" not in skill.suggest_for:
+        raise MatterError("Not offered for matters.", reason="skill")
+    inputs = skill_inputs(matter, skill, mail_urn=mail_urn, hint=hint)
+    with transaction.atomic():
+        if Task.objects.filter(
+            kind=Task.Kind.SKILL, name=name, origin_urn=str(matter.urn), status__in=Task.OPEN
+        ).exists():
+            raise MatterError("This already runs for the matter.", reason="running")
+        task = service.submit(
+            Task.Kind.SKILL,
+            name,
+            inputs,
+            on_behalf_of=by_user,
+            origin=Task.Origin.USER,
+            origin_urn=str(matter.urn),
+            contexts=list(matter.contexts or []),
+        )
+        _record(
+            "matter_skill_requested",
+            matter,
+            by_user=by_user,
+            details={"skill": name, "task": str(task.urn)},
+        )
+    return task
+
+
+def _proposals(runs) -> dict:
+    ids = []
+    for run in runs:
+        parsed = reading.parse(run.proposal_urn) if run.proposal_urn else None
+        if parsed is not None and parsed.id.isdigit():
+            ids.append(int(parsed.id))
+    return {str(p.urn): p for p in Proposal.objects.filter(pk__in=ids)}
+
+
+def results(matter: Matter, limit: int = RESULTS_SHOWN) -> list[dict]:
+    """What skills did on this matter, newest first: task, run, proposal and the result's
+    parts the page shows (summary, open points, options, text)."""
+    tasks = list(
+        Task.objects.filter(origin_urn=str(matter.urn), kind=Task.Kind.SKILL).order_by(
+            "-created_at"
+        )[:limit]
+    )
+    runs = {
+        r.task_urn: r for r in SkillRun.objects.filter(task_urn__in=[str(t.urn) for t in tasks])
+    }
+    proposals = _proposals(runs.values())
+    labels = {s.name: s.label for s in candidates()}
+    offered = advice_options(matter)
+    rows_ = []
+    for task in tasks:
+        run = runs.get(str(task.urn))
+        result = run.result if run is not None and isinstance(run.result, dict) else {}
+        options = []
+        for entry in result.get("options") or []:
+            key = entry.get("key") if isinstance(entry, dict) else None
+            if key in offered and key not in [o["key"] for o in options]:
+                options.append(
+                    {
+                        "key": key,
+                        "label": OPTIONS[key][0],
+                        "reason": str(entry.get("reason") or "")[:200],
+                    }
+                )
+            if len(options) >= ADVICE_OPTIONS_MAX:
+                break
+        rows_.append(
+            {
+                "task": task,
+                "run": run,
+                "label": labels.get(task.name, task.name),
+                "at": (run.started_at if run else None) or task.created_at,
+                "proposal": proposals.get(run.proposal_urn) if run and run.proposal_urn else None,
+                "summary": str(result.get("summary") or ""),
+                "open_points": [str(p) for p in result.get("open_points") or [] if p][:10],
+                "options": options,
+                "text": str(result.get("text") or ""),
+            }
+        )
+    return rows_
+
+
+def latest_summary(matter: Matter, results_: list[dict]) -> dict | None:
+    """The newest successful result with a summary (the matter's current "Stand"), and how many
+    items were attached after it."""
+    for row in results_:
+        run = row["run"]
+        if run is not None and run.status == SkillRun.Status.OK and row["summary"]:
+            newer = reading.attached(matter).filter(decided_at__gt=row["at"]).count()
+            return {**row, "newer": newer}
+    return None
+
+
+def timeline(item_rows: list[dict], results_: list[dict]) -> list[dict]:
+    """Items and skill results in one list, newest first."""
+    entries = [{"type": "item", "at": r["at"], **r} for r in item_rows]
+    entries += [{"type": "result", **r} for r in results_ if r["run"] is not None]
+    entries.sort(key=lambda e: e["at"] or timezone.now(), reverse=True)
+    return entries
+
+
+def to_todo(matter: Matter, *, by_user):
+    """A todo about the matter, attached to it; the qualification finds the matter's sources."""
+    text = f"{matter.title}\n\nVorgang: {matter.urn}"
+    todo = todos.capture(text, by_user=by_user)
+    attach(matter, str(todo.urn), by_user=by_user)
+    return todo

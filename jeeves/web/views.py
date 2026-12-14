@@ -28,8 +28,9 @@ from jeeves.connections import catalogue, oauth
 from jeeves.connections.mcp_client import McpError
 from jeeves.connections.models import Connection, Mailbox, Tool
 from jeeves.connections.tools import sync_connection_tools
+from jeeves.context import matters as context_matters
 from jeeves.context import service as context
-from jeeves.context.models import SyncState
+from jeeves.context.models import Matter, MatterItem, Source, SyncState
 from jeeves.memory import service as memory
 from jeeves.memory.models import Experience, Fact
 from jeeves.orchestration import (
@@ -47,6 +48,7 @@ from jeeves.orchestration import (
 from jeeves.orchestration import autonomy as autonomy_degree
 from jeeves.orchestration import info as info_mails
 from jeeves.orchestration import mail as mail_intake
+from jeeves.orchestration import matters as matter_service
 from jeeves.orchestration import service as orchestration
 from jeeves.orchestration import uploads as upload_hand_on
 from jeeves.orchestration.models import (
@@ -70,6 +72,10 @@ from .forms import (
     ForwardForm,
     HintForm,
     LetterForm,
+    MatterAttachForm,
+    MatterForm,
+    MatterReferenceForm,
+    MatterSkillForm,
     ReminderForm,
     SkillChatForm,
     SourceMailForm,
@@ -892,6 +898,7 @@ def _source_page(request, source, *, forms_in=None, status=200):
             "letter_form": forms_in.get("letter") or LetterForm(prefix="letter"),
             "mailboxes": mailboxes,
             "known_addresses": todos.known_addresses(),
+            "matter_panel": matter_panel(request, source.urn),
         },
         status=status,
     )
@@ -1457,6 +1464,7 @@ def _todo_page(request, todo, *, form=None, reminder_form=None, status=200):
             "reminder_ready": bool(mailboxes) and bool(settings.JEEVES_TODO_REMINDER_SKILL),
             "known_addresses": todos.known_addresses() if mailboxes else [],
             "follow_up_days": FOLLOW_UP_DAYS,
+            "matter_panel": matter_panel(request, str(todo.urn)),
         },
         status=status,
     )
@@ -1856,3 +1864,257 @@ def info_action(request, pk: int, action: str):
     else:
         raise Http404
     return _info_next(request, item)
+
+
+# Matters ("Vorgänge", ADR 0065) ----------------------------------------------------------
+
+MATTER_PROBLEMS = {
+    "title": gettext_lazy("Ein Vorgang braucht einen Titel."),
+    "urn": gettext_lazy("Die Kennung ist keine gültige URN (z. B. kigis:beleg:R-2026-0042)."),
+    "reference_title": gettext_lazy("Ein Verweis braucht einen Titel."),
+    "url": gettext_lazy("Als Link geht nur eine https-Adresse."),
+    "item": gettext_lazy("Dieses Element gehört nicht zum Vorgang."),
+    "not_suggested": gettext_lazy("Der Vorschlag ist schon entschieden."),
+    "status": gettext_lazy("Unbekannter Status."),
+    "skill": gettext_lazy("Dieser Skill wird für Vorgänge nicht angeboten."),
+    "mail": gettext_lazy("Diese Mail gehört nicht zum Vorgang."),
+    "no_mail": gettext_lazy("Am Vorgang hängt noch keine Mail, auf die ich antworten könnte."),
+    "running": gettext_lazy("Das läuft schon für diesen Vorgang. Einen Moment bitte."),
+}
+MATTER_DONE = {
+    "bearbeiten": gettext_lazy("Gespeichert."),
+    "status": gettext_lazy("Status gesetzt."),
+    "zuordnen": gettext_lazy("Zugeordnet."),
+    "verweis": gettext_lazy("Verweis hinzugefügt."),
+    "entfernen": gettext_lazy("Vom Vorgang genommen. Die Quelle selbst bleibt unverändert."),
+    "annehmen": gettext_lazy("Zugeordnet."),
+    "ablehnen": gettext_lazy("Abgelehnt; ich schlage es diesem Vorgang nicht wieder vor."),
+    "skill": gettext_lazy(
+        "Sehr wohl, ich sehe mir den Vorgang an. Das Ergebnis steht gleich hier; was nach außen "
+        "geht, liegt vorher im Eingang zur Freigabe."
+    ),
+    "aufgabe": gettext_lazy("Aufgabe angelegt und dem Vorgang zugeordnet; ich qualifiziere sie."),
+}
+MATTER_ITEMS_FOUND = 15
+
+
+def _matter_or_404(request, pk: int):
+    matter = matter_service.get(pk, request.user)
+    if matter is None:
+        raise Http404
+    return matter
+
+
+@login_required
+def matters_page(request):
+    done = request.GET.get("erledigt") == "1"
+    rows = matter_service.overview(request.user, done=done)
+    for row in rows:
+        row["kind_list"] = [(KIND_LABELS.get(k, k), n) for k, n in row["kinds"].items()]
+    return render(
+        request,
+        "web/matters.html",
+        {
+            "nav": "matters",
+            "rows": rows,
+            "done": done,
+            "form": MatterForm(),
+            "kind_labels": KIND_LABELS,
+        },
+    )
+
+
+@login_required
+@require_POST
+def matter_create(request):
+    form = MatterForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, MATTER_PROBLEMS["title"])
+        return redirect("web:matters")
+    data = form.cleaned_data
+    matter = matter_service.create(
+        data["title"], notes=data["notes"], contexts=data["contexts"], by_user=request.user
+    )
+    return redirect("web:matter", pk=matter.pk)
+
+
+def _matter_page(request, matter, *, forms_in=None, status=200):
+    forms_in = forms_in or {}
+    items = matter_service.rows(matter)
+    suggested = matter_service.rows(matter, MatterItem.State.SUGGESTED)
+    for row in items + suggested:
+        row["href"] = _item_href(row)
+    results = matter_service.results(matter)
+    mails = matter_service.mails(matter)
+    query = (request.GET.get("q") or "").strip()[:500]
+    find = (request.GET.get("finden") or "").strip()[:500]
+    found = []
+    if find:
+        here = set(context_matters.source_urns(matter))
+        found = [
+            hit
+            for hit in context.search_sources(find, limit=MATTER_ITEMS_FOUND + len(here))
+            if hit.source.urn not in here
+        ][:MATTER_ITEMS_FOUND]
+    skills = sorted(
+        (
+            {"skill": s, "needs_mail": "mail_urn" in (s.input_schema.get("properties") or {})}
+            for s in matter_service.candidates()
+        ),
+        key=lambda entry: (entry["needs_mail"], entry["skill"].label.lower()),
+    )
+    return render(
+        request,
+        "web/matter.html",
+        {
+            "nav": "matters",
+            "matter": matter,
+            "items": items,
+            "suggested": suggested,
+            "timeline": matter_service.timeline(items, results),
+            "stand": matter_service.latest_summary(matter, results),
+            "running": [r for r in results if r["task"].status in Task.OPEN],
+            "skills": skills,
+            "mails": mails,
+            "skill_form": MatterSkillForm(mails=mails),
+            "query": query,
+            "hits": context_matters.search(matter, query) if query else [],
+            "find": find,
+            "found": found,
+            "form": forms_in.get("edit")
+            or MatterForm(
+                initial={
+                    "title": matter.title,
+                    "notes": matter.notes,
+                    "contexts": ", ".join(matter.contexts or []),
+                }
+            ),
+            "reference_form": forms_in.get("reference") or MatterReferenceForm(),
+            "statuses": Matter.Status.choices,
+            "kind_labels": KIND_LABELS,
+        },
+        status=status,
+    )
+
+
+def _item_href(row) -> str:
+    """Where an item opens: a todo's page, a source's page in the context, a reference's link."""
+    info, item = row["info"], row["item"]
+    if info.kind == "todo":
+        parsed = context_matters.parse(item.urn)
+        if parsed is not None and parsed.id.isdigit():
+            return reverse("web:todo", args=[int(parsed.id)])
+    if info.known and Source.objects.filter(urn=item.urn).exists():
+        return reverse("web:source", args=[item.urn])
+    return item.url
+
+
+@login_required
+def matter_detail(request, pk: int):
+    """One matter: all its items, a timeline, a search only within it and skills on it."""
+    return _matter_page(request, _matter_or_404(request, pk))
+
+
+def _item_id(post) -> int:
+    value = post.get("item", "")
+    return int(value) if value.isdigit() else 0
+
+
+@login_required
+@require_POST
+def matter_action(request, pk: int, action: str):
+    matter = _matter_or_404(request, pk)
+    if action not in MATTER_DONE:
+        raise Http404
+    user, post = request.user, request.POST
+    try:
+        if action == "bearbeiten":
+            form = MatterForm(post)
+            if not form.is_valid():
+                return _matter_page(request, matter, forms_in={"edit": form}, status=400)
+            data = form.cleaned_data
+            matter_service.update(
+                matter,
+                title=data["title"],
+                notes=data["notes"],
+                contexts=data["contexts"],
+                by_user=user,
+            )
+        elif action == "status":
+            matter_service.set_status(matter, post.get("status", ""), by_user=user)
+        elif action == "zuordnen":
+            urns = [u for u in post.getlist("urn") if u][:MATTER_ITEMS_FOUND]
+            matter_service.attach_many(matter, urns, by_user=user)
+        elif action == "verweis":
+            form = MatterReferenceForm(post)
+            if not form.is_valid():
+                return _matter_page(request, matter, forms_in={"reference": form}, status=400)
+            data = form.cleaned_data
+            matter_service.attach(
+                matter, data["urn"], title=data["title"], url=data["url"], by_user=user
+            )
+        elif action == "entfernen":
+            matter_service.detach(matter, _item_id(post), by_user=user)
+        elif action in ("annehmen", "ablehnen"):
+            matter_service.decide(matter, _item_id(post), accept=action == "annehmen", by_user=user)
+        elif action == "skill":
+            form = MatterSkillForm(post, mails=matter_service.mails(matter))
+            data = form.cleaned_data if form.is_valid() else {}
+            matter_service.start_skill(
+                matter,
+                post.get("skill", ""),
+                mail_urn=data.get("mail") or "",
+                hint=data.get("hint") or "",
+                by_user=user,
+            )
+        elif action == "aufgabe":
+            todo = matter_service.to_todo(matter, by_user=user)
+            messages.success(request, MATTER_DONE[action])
+            return redirect("web:todo", pk=todo.pk)
+    except matter_service.MatterError as exc:
+        messages.error(request, MATTER_PROBLEMS.get(exc.reason, str(exc)))
+    except todos.TodoError as exc:
+        messages.error(request, TODO_PROBLEMS.get(exc.reason, str(exc)))
+    else:
+        messages.success(request, MATTER_DONE[action])
+    return redirect("web:matter", pk=matter.pk)
+
+
+def matter_panel(request, urn: str) -> dict:
+    """What the source and todo pages show about matters: the matters holding ``urn``, the
+    open matters it is suggested to and the form to attach it."""
+    matters = matter_service.open_matters(request.user)
+    return {
+        "urn": urn,
+        "holding": context_matters.matters_with(urn).filter(on_behalf_of=request.user),
+        "suggested": MatterItem.objects.filter(
+            urn=urn,
+            state=MatterItem.State.SUGGESTED,
+            matter__in=matters,
+        ).select_related("matter"),
+        "form": MatterAttachForm(matters=matters),
+    }
+
+
+@login_required
+@require_POST
+def matter_attach_source(request):
+    """Attach a source (from its page or a todo's page) to an open matter or a new one."""
+    urn = request.POST.get("urn", "")
+    back = request.POST.get("next", "")
+    form = MatterAttachForm(request.POST, matters=matter_service.open_matters(request.user))
+    if not form.is_valid():
+        messages.error(request, _("Wähl einen Vorgang oder gib einen neuen Titel ein."))
+        return redirect(back if back.startswith("/") and not back.startswith("//") else "/")
+    data = form.cleaned_data
+    try:
+        if data["matter"] is not None:
+            matter = data["matter"]
+            matter_service.attach(matter, urn, by_user=request.user)
+        else:
+            matter = matter_service.create(data["new_title"], first_urn=urn, by_user=request.user)
+    except matter_service.MatterError as exc:
+        messages.error(request, MATTER_PROBLEMS.get(exc.reason, str(exc)))
+        return redirect(back if back.startswith("/") and not back.startswith("//") else "/")
+    messages.success(request, _("Dem Vorgang „%(t)s“ zugeordnet.") % {"t": matter.title})
+    return redirect("web:matter", pk=matter.pk)

@@ -1,5 +1,6 @@
 from django import forms
 from django.conf import settings
+from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from jeeves.orchestration.models import SupportCase, Todo
@@ -15,7 +16,7 @@ def skill_choices():
         settings.JEEVES_VISION_SKILL,
         settings.JEEVES_SKILL_AUTHOR_SKILL,
     }
-    hidden |= {s.name for s in valid_skills() if "todo" in s.suggest_for}
+    hidden |= {s.name for s in valid_skills() if {"todo", "matter"} & set(s.suggest_for)}
     hidden |= disabled_skills()
     return [("", _("— Vorschläge —"))] + [
         (f.name, f.name) for f in all_skill_folders() if f.name not in hidden
@@ -176,6 +177,7 @@ KIND_LABELS = {
     "upload": _("Datei"),
     "outline": _("Outline"),
     "todo": _("Aufgabe"),
+    "reference": _("Verweis"),
 }
 
 
@@ -239,3 +241,101 @@ class LetterForm(HintForm):
         choices=[("privat", _("Privat")), ("perculasoft", _("Perculasoft e.K."))],
     )
     field_order = ["sender", "hint"]
+
+
+def _split_labels(raw: str) -> list[str]:
+    return [p.strip() for p in (raw or "").replace(";", ",").split(",") if p.strip()]
+
+
+class MatterForm(forms.Form):
+    """A matter's title, context labels and notes (ADR 0065)."""
+
+    title = forms.CharField(
+        label=_("Titel"),
+        max_length=200,
+        widget=forms.TextInput(attrs={"placeholder": _("z. B. „Verrechnung Gotschall“")}),
+    )
+    contexts = forms.CharField(
+        label=_("Kontext-Etiketten (mit Komma getrennt)"),
+        max_length=300,
+        required=False,
+        widget=forms.TextInput(attrs={"placeholder": _("z. B. privat, perculasoft")}),
+    )
+    notes = forms.CharField(
+        label=_("Notizen"),
+        max_length=8000,
+        required=False,
+        widget=forms.Textarea(
+            attrs={
+                "rows": 5,
+                "placeholder": _(
+                    "Was du dazu weißt und nirgends steht. Skills lesen das als neuesten Stand."
+                ),
+            }
+        ),
+    )
+
+    def clean_contexts(self):
+        return _split_labels(self.cleaned_data.get("contexts", ""))
+
+
+class MatterAttachForm(forms.Form):
+    """Attach a source to an open matter or to a new one."""
+
+    matter = forms.ChoiceField(label=_("Vorgang"), required=False)
+    new_title = forms.CharField(
+        label=_("oder neuer Vorgang"),
+        max_length=200,
+        required=False,
+        widget=forms.TextInput(attrs={"placeholder": _("Titel des neuen Vorgangs")}),
+    )
+
+    def __init__(self, *args, matters=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        self.matters = {str(m.pk): m for m in matters}
+        self.fields["matter"].choices = [("", _("— Vorgang wählen —"))] + [
+            (str(m.pk), m.title) for m in matters
+        ]
+
+    def clean(self):
+        data = super().clean()
+        chosen, title = data.get("matter"), (data.get("new_title") or "").strip()
+        if not chosen and not title:
+            raise forms.ValidationError(_("Wähl einen Vorgang oder gib einen neuen Titel ein."))
+        data["matter"] = self.matters.get(chosen) if chosen else None
+        return data
+
+
+class MatterReferenceForm(forms.Form):
+    """A reference to something in another application (a KiGis document, an Agira item)."""
+
+    urn = forms.CharField(
+        label=_("Kennung (URN)"),
+        max_length=200,
+        widget=forms.TextInput(attrs={"placeholder": "kigis:beleg:R-2026-0042"}),
+    )
+    title = forms.CharField(label=_("Titel"), max_length=300)
+    url = forms.URLField(label=_("Link (optional, https)"), max_length=500, required=False)
+
+
+class MatterSkillForm(forms.Form):
+    """Run a skill on a matter: which mail (for a reply) and a hint, both optional."""
+
+    mail = forms.ChoiceField(label=_("Auf welche Mail?"), required=False)
+    hint = forms.CharField(
+        label=_("Was soll drinstehen? (optional)"),
+        max_length=1000,
+        required=False,
+        widget=forms.Textarea(attrs={"rows": 2}),
+    )
+
+    def __init__(self, *args, mails=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["mail"].choices = [("", _("— neueste Mail —"))] + [
+            (r["item"].urn, _mail_label(r)) for r in mails
+        ]
+
+
+def _mail_label(row) -> str:
+    when = f"{timezone.localtime(row['at']):%d.%m.} " if row["at"] else ""
+    return f"{when}{row['info'].sender}: {row['info'].title}"[:120]

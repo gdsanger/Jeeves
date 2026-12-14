@@ -45,7 +45,10 @@ CONTEXT_SOURCES = (
     "agira_similar",
     "skill_catalogue",
 )
-SUGGEST_FOR = ("upload", "todo", "mail")
+SUGGEST_FOR = ("upload", "todo", "mail", "matter")
+# Inputs code can build for a skill offered on a matter (ADR 0065): the matter itself, a mail of
+# the matter the person picks, and the options a recommendation may choose from.
+MATTER_INPUTS = ("matter_urn", "mail_urn", "options")
 LABEL_MAX = 80
 REQUIRED_YAML_KEYS = {"category", "model", "input_schema", "result_schema"}
 
@@ -182,6 +185,14 @@ def lint_offer(meta: dict, problems: list[str], *, allow_suggest: bool = True) -
         if "mail_urn" not in properties or set(required) - {"mail_urn"}:
             problems.append(
                 "a skill offered for mails must accept mail_urn and require nothing else."
+            )
+    if isinstance(suggest_for, list) and "matter" in suggest_for:
+        properties = (meta.get("input_schema") or {}).get("properties") or {}
+        required = (meta.get("input_schema") or {}).get("required") or []
+        if "matter_urn" not in properties or set(required) - set(MATTER_INPUTS):
+            problems.append(
+                "a skill offered for matters must accept matter_urn and require nothing but "
+                f"{', '.join(MATTER_INPUTS)}."
             )
     quick = meta.get("quick_action", False)
     if not isinstance(quick, bool):

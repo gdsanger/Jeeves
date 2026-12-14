@@ -1,0 +1,29 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{% translate "Vorgänge" %} · Jeeves{% endblock %}
+{% block content %}
+<div class="matter-layout">
+<section class="card">
+  <h2>{% if done %}{% translate "Erledigte Vorgänge" %}{% else %}{% translate "Offene Vorgänge" %}{% endif %}<span class="count quiet">{{ rows|length }}</span></h2>
+  <p class="muted small">{% translate "Ein Vorgang hält zusammen, was zu einem Thema gehört: Mails, Dateien, Aufgaben, Outline-Seiten und Verweise auf KiGis oder Agira. Kopiert wird nichts, alles bleibt, wo es ist." %}</p>
+  {% for r in rows %}
+  <div class="item matter-row">
+    <div class="t"><a href="{% url 'web:matter' r.matter.pk %}">{{ r.matter.title }}</a>
+      <span class="tag status-{{ r.matter.status }}">{{ r.matter.get_status_display }}</span>
+      {% for c in r.matter.contexts %}<span class="tag ctx">{{ c }}</span>{% endfor %}
+      {% if r.suggested %}<span class="tag status-pending">{% blocktranslate count n=r.suggested %}{{ n }} Vorschlag{% plural %}{{ n }} Vorschläge{% endblocktranslate %}</span>{% endif %}
+    </div>
+    <div class="s small">{% for label, n in r.kind_list %}{{ n }} × {{ label }}{% if not forloop.last %} · {% endif %}{% empty %}{% translate "noch leer" %}{% endfor %} · {% translate "geändert" %} {{ r.matter.updated_at|date:"d.m. H:i" }}</div>
+  </div>
+  {% empty %}<p class="muted">{% if done %}{% translate "Noch kein Vorgang erledigt." %}{% else %}{% translate "Noch kein offener Vorgang. Leg rechts einen an oder ordne eine Quelle über ihre Seite zu." %}{% endif %}</p>{% endfor %}
+  <p class="small" style="margin-top:12px">{% if done %}<a href="{% url 'web:matters' %}">{% translate "Offene Vorgänge" %}</a>{% else %}<a href="?erledigt=1">{% translate "Erledigte Vorgänge" %}</a>{% endif %}</p>
+</section>
+<section class="card">
+  <h2>{% translate "Neuer Vorgang" %}</h2>
+  <form method="post" action="{% url 'web:matter_create' %}">{% csrf_token %}
+    {% for field in form %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% endfor %}
+    <div class="btns" style="margin-top:12px"><button class="btn primary">{% translate "Anlegen" %}</button></div>
+  </form>
+  <p class="muted small">{% translate "Tipp: Leg den Vorgang an und such dann auf seiner Seite nach Namen oder Stichworten; die Treffer ordnest du mit einem Klick zu." %}</p>
+</section>
+</div>
+{% endblock %}

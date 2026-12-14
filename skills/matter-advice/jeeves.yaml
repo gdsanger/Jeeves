@@ -1,0 +1,38 @@
+category: C
+model: {provider: anthropic, model: claude-sonnet-5-5, effort: low}
+max_tokens: 1536
+cost_limit_eur: 0.15
+label: Handlungsempfehlung
+suggest_for: [matter]
+context_sources: [search]
+input_schema:
+  type: object
+  properties:
+    matter_urn: {type: string, pattern: "^jeeves:matter:[0-9]+$"}
+    title: {type: string, maxLength: 300}
+    options:
+      type: array
+      items:
+        type: object
+        properties:
+          key: {type: string}
+          label: {type: string}
+          description: {type: string}
+        required: [key, label]
+  required: [matter_urn, options]
+  additionalProperties: false
+result_schema:
+  type: object
+  properties:
+    summary: {type: string}
+    options:
+      type: array
+      items:
+        type: object
+        properties:
+          key: {type: string}
+          reason: {type: string}
+        required: [key, reason]
+        additionalProperties: false
+  required: [summary, options]
+  additionalProperties: false

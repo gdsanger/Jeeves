@@ -365,9 +365,10 @@ class SkillAuthoringTests(TempDefinitions):
         )
 
     def test_author_skill_is_not_offered_in_the_upload_bar(self):
-        from jeeves.web.forms import skill_choices
-
-        self.assertNotIn(AUTHOR, [name for name, _ in skill_choices()])
+        self.client.force_login(self.user)
+        page = self.client.get(reverse("web:home"))
+        self.assertContains(page, '<option value="triage">')
+        self.assertNotContains(page, f'<option value="{AUTHOR}">')
 
 
 class CatalogueTests(TestCase):
