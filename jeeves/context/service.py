@@ -475,10 +475,12 @@ def search_sources(
     kinds: list[str] | None = None,
     limit: int = 20,
     passages: int = 2,
+    urns: list[str] | None = None,
 ) -> list[SourceHit]:
     """Hybrid search grouped by source, for the app's search page, ordered by relevance
-    (ADR 0064): a source counts with its best passage, and passages are shown best first."""
-    hits = search(query, contexts=contexts, kinds=kinds, limit=limit * 3)
+    (ADR 0064): a source counts with its best passage, and passages are shown best first.
+    With ``urns`` only those sources are searched (the items of a matter, ADR 0065)."""
+    hits = search(query, contexts=contexts, kinds=kinds, limit=limit * 3, urns=urns)
     words = query_words(query)
     grouped: dict[str, list[tuple[int, str, Hit]]] = {}
     for hit in hits:
@@ -542,12 +544,16 @@ def search(
     kinds: list[str] | None = None,
     limit: int = 8,
     run_urn=None,
+    urns: list[str] | None = None,
 ) -> list[Hit]:
-    """Hybrid search. Without embeddings (host down) it falls back to keywords only."""
+    """Hybrid search. Without embeddings (host down) it falls back to keywords only. With
+    ``urns`` (also an empty list) only those sources are searched."""
     query = (query or "").strip()
-    if not query:
+    if not query or urns == []:
         return []
     base = Chunk.objects.select_related("source")
+    if urns is not None:
+        base = base.filter(source__urn__in=list(urns))
     if kinds:
         base = base.filter(source__kind__in=kinds)
     if contexts:

@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from django.conf import settings
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 from pgvector.django import HnswIndex, VectorField
+
+from jeeves.core.urn import URN
 
 EMBEDDING_DIMENSIONS = 1024  # BGE-M3
 
@@ -90,3 +93,91 @@ class SyncState(models.Model):
 
     def __str__(self) -> str:
         return str(self.connection)
+
+
+class Matter(models.Model):
+    """A matter ("Vorgang", ADR 0065): one topic of Christian's that several things belong to.
+
+    Mails, files, todos, Outline documents and references to business applications hang on it
+    by URN (``MatterItem``); nothing is copied. The matter is a relation in the context: its
+    items stay where they are, and skills that work on the matter read them through
+    ``jeeves.context.matters``. Written only through ``jeeves.orchestration.matters``.
+    """
+
+    class Status(models.TextChoices):
+        OPEN = "open", _("Offen")
+        WAITING = "waiting", _("Wartet")
+        DONE = "done", _("Erledigt")
+
+    OPEN = (Status.OPEN, Status.WAITING)
+
+    title = models.CharField(_("Titel"), max_length=200)
+    notes = models.TextField(_("Notizen"), blank=True)
+    status = models.CharField(
+        _("Status"), max_length=10, choices=Status.choices, default=Status.OPEN, db_index=True
+    )
+    contexts = models.JSONField(_("Kontexte"), default=list, blank=True)
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = _("Vorgang")
+        verbose_name_plural = _("Vorgänge")
+        ordering = ["-updated_at", "-pk"]
+
+    def __str__(self) -> str:
+        return self.title
+
+    @property
+    def urn(self) -> URN:
+        return URN("jeeves", "matter", str(self.pk))
+
+    @property
+    def is_open(self) -> bool:
+        return self.status in self.OPEN
+
+
+class MatterItem(models.Model):
+    """One thing on a matter, by URN. ``state`` keeps suggestions and removals apart from the
+    attached items, so a dismissed suggestion or a removed item does not come back by itself."""
+
+    class State(models.TextChoices):
+        ATTACHED = "attached", _("Zugeordnet")
+        SUGGESTED = "suggested", _("Vorgeschlagen")
+        DISMISSED = "dismissed", _("Abgelehnt / entfernt")
+
+    class Via(models.TextChoices):
+        PERSON = "person", _("Von dir zugeordnet")
+        THREAD = "thread", _("Gleicher Mailverlauf")
+        SENDER = "sender", _("Gleicher Absender")
+        MCP = "mcp", _("Über Claude (MCP)")
+
+    matter = models.ForeignKey(Matter, on_delete=models.CASCADE, related_name="items")
+    urn = models.CharField(max_length=200)
+    kind = models.CharField(_("Art"), max_length=20)
+    # Title for a reference Jeeves does not hold itself (e.g. ``kigis:beleg:R-2026-0042``),
+    # typed by the person; for known sources the current title is read when shown.
+    title = models.CharField(_("Titel"), max_length=300, blank=True)
+    url = models.URLField(_("Link"), max_length=500, blank=True)
+    state = models.CharField(_("Zustand"), max_length=10, choices=State.choices)
+    via = models.CharField(_("Herkunft"), max_length=10, choices=Via.choices)
+    # When the thing itself happened (a mail's arrival, an upload); the timeline sorts by it.
+    occurred_at = models.DateTimeField(_("Zeitpunkt"), null=True, blank=True)
+    added_at = models.DateTimeField(auto_now_add=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = _("Element eines Vorgangs")
+        verbose_name_plural = _("Elemente von Vorgängen")
+        ordering = ["-occurred_at", "-pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["matter", "urn"], name="matter_item_once"),
+        ]
+        indexes = [models.Index(fields=["urn", "state"])]
+
+    def __str__(self) -> str:
+        return f"{self.matter_id}: {self.urn}"
