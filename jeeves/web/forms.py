@@ -14,6 +14,7 @@ def skill_choices():
         settings.JEEVES_SUGGESTION_SKILL,
         settings.JEEVES_TODO_QUALIFY_SKILL,
         settings.JEEVES_VISION_SKILL,
+        settings.JEEVES_SKILL_AUTHOR_SKILL,
     }
     hidden |= {s.name for s in valid_skills() if {"todo", "matter"} & set(s.suggest_for)}
     hidden |= disabled_skills()
@@ -39,6 +40,24 @@ class UploadForm(forms.Form):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["skill"].choices = skill_choices()
+
+
+class SkillChatForm(forms.Form):
+    """Describe a skill, answer Jeeves' questions or ask for a change (ADR 0068)."""
+
+    text = forms.CharField(
+        label=_("Beschreibung"),
+        max_length=8000,
+        widget=forms.Textarea(
+            attrs={
+                "rows": 4,
+                "placeholder": _(
+                    "Was soll der Skill tun, wann soll Jeeves ihn anbieten, und soll er etwas "
+                    "schreiben (z. B. in KiGis oder Outlook)?"
+                ),
+            }
+        ),
+    )
 
 
 class TodoCaptureForm(forms.Form):

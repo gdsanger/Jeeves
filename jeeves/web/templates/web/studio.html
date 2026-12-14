@@ -1,16 +1,31 @@
 {% extends "web/base.html" %}{% load i18n %}
 {% block title %}{% translate "Studio" %} · Jeeves{% endblock %}
 {% block content %}
-<p class="muted">{% translate "Rohansicht. Skills entstehen und ändern sich über die KI (Jeeves-MCP), Regeln und Werkzeuge vorerst über die Verwaltung." %} <a href="{% url 'admin:index' %}">{% translate "Verwaltung" %}</a></p>
+<p class="muted">{% translate "Rohansicht. Skills entstehen und ändern sich über die KI (hier im Studio oder über den Jeeves-MCP), Regeln und Werkzeuge vorerst über die Verwaltung." %} <a href="{% url 'admin:index' %}">{% translate "Verwaltung" %}</a></p>
+{% if authoring %}<section class="card" id="skill-erstellen">
+  <h2>{% translate "Skill mit KI erstellen" %}</h2>
+  <p class="muted small">{% translate "Beschreibe, was der Skill tun soll. Jeeves fragt nach, wenn etwas offen ist, und legt dann einen Entwurf an. Wirksam wird er erst, wenn du ihn übernimmst; danach kannst du ihn sofort nutzen." %}</p>
+  <form method="post" action="{% url 'web:skill_chat_start' %}">{% csrf_token %}
+    {{ chat_form.text }}
+    <div class="btns" style="margin-top:8px"><button class="btn primary">{% translate "Skill entwerfen" %}</button></div>
+  </form>
+  {% for chat in chats %}
+  <div class="item">
+    <div class="t"><a href="{% url 'web:skill_chat' chat.pk %}">{{ chat.title }}</a> <span class="tag">{{ chat.get_status_display }}</span></div>
+    <div class="s muted small">{{ chat.updated_at|date:"d.m. H:i" }}</div>
+  </div>
+  {% endfor %}
+</section>{% endif %}
 {% if drafts %}
 <section class="card">
   <h2>{% translate "Skill-Entwürfe" %}<span class="count">{{ drafts|length }}</span></h2>
-  <p class="muted small">{% translate "Von der KI über MCP angelegt. Wirksam erst, wenn du sie übernimmst." %}</p>
+  <p class="muted small">{% translate "Von der KI im Studio oder über MCP angelegt. Wirksam erst, wenn du sie übernimmst." %}</p>
   {% for draft in drafts %}
   <div class="item">
     <div class="t">{{ draft.name }} {% if draft.replaces %}<span class="tag">{% translate "ersetzt bestehenden Skill" %}</span>{% else %}<span class="tag">{% translate "neu" %}</span>{% endif %} {% if draft.problems %}<span class="tag cat-C">{% translate "ungültig" %}</span>{% endif %}</div>
     <div class="s muted small">{{ draft.created_at|date:"d.m. H:i" }}{% if draft.note %} · {{ draft.note }}{% endif %}</div>
     {% for p in draft.problems %}<div class="s status-error">{{ p }}</div>{% endfor %}
+    {% for h in draft.hints %}<div class="s status-pending small">{{ h }}</div>{% endfor %}
     <details><summary class="muted small">SKILL.md</summary><pre>{{ draft.skill_md }}</pre></details>
     <details><summary class="muted small">jeeves.yaml</summary><pre>{{ draft.jeeves_yaml }}</pre></details>
     <div class="btns">

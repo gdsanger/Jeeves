@@ -43,6 +43,7 @@ CONTEXT_SOURCES = (
     "agira_open_items",
     "agira_projects",
     "agira_similar",
+    "skill_catalogue",
 )
 SUGGEST_FOR = ("upload", "todo", "mail", "matter")
 # Inputs code can build for a skill offered on a matter (ADR 0065): the matter itself, a mail of

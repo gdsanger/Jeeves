@@ -265,6 +265,8 @@ JEEVES_TODO_REMINDER_SKILL = env("JEEVES_TODO_REMINDER_SKILL", default="todo-rem
 # with the Claude Agent SDK. The research uses the API key above (not a subscription) and a
 # read-only GitHub token from the connection with this slug (kind "github").
 JEEVES_SUPPORT_SKILL = env("JEEVES_SUPPORT_SKILL", default="support-case")
+# Writes skill drafts from a description in the Studio (ADR 0065); empty switches it off.
+JEEVES_SKILL_AUTHOR_SKILL = env("JEEVES_SKILL_AUTHOR_SKILL", default="author-skill")
 JEEVES_GITHUB_CONNECTION = env("JEEVES_GITHUB_CONNECTION", default="github")
 JEEVES_CODE_RESEARCH_MODEL = env("JEEVES_CODE_RESEARCH_MODEL", default="claude-opus-5-5")
 JEEVES_CODE_RESEARCH_EFFORT = env("JEEVES_CODE_RESEARCH_EFFORT", default="medium")

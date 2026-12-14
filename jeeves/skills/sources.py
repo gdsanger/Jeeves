@@ -20,6 +20,10 @@ classified *read* or a call fails, the section says so and the run goes on. Noth
   tool, so code ranks the compact item list (``list_items_overview``: open items and items closed
   in the last 90 days, all projects) by shared words with the source and fetches the best few in
   full (``get_item``: description and solution). The model only reads the result.
+- ``skill_catalogue``: what a new skill can build on (existing skills, the tool catalogue with
+  its classifications, models with a price, the format reference), for the skill that writes
+  skills in the Studio (``jeeves.skills.catalogue``, ADR 0068). Read from the database and the
+  repository only; no tool call.
 """
 
 from __future__ import annotations
@@ -33,6 +37,8 @@ from jeeves.connections.models import Connection, Tool
 from jeeves.connections.tools import ToolRefused, call_tool
 from jeeves.context import service as context
 from jeeves.rules.engine import Facts, decide
+
+from . import catalogue
 
 logger = logging.getLogger(__name__)
 
@@ -308,12 +314,17 @@ def agira_similar(inputs: dict, *, on_behalf_of, contexts=(), skill: str = "") -
     return "<agira_similar>\n" + "\n\n".join(blocks) + "\n</agira_similar>"
 
 
+def skill_catalogue(inputs: dict, *, on_behalf_of, contexts=(), skill: str = "") -> str:
+    return catalogue.section()
+
+
 BUILDERS = {
     "sentry_issue": sentry_issue,
     "search": search,
     "agira_open_items": agira_open_items,
     "agira_projects": agira_projects,
     "agira_similar": agira_similar,
+    "skill_catalogue": skill_catalogue,
 }
 
 
