@@ -450,6 +450,32 @@ class PageTests(Base):
         other = self.client.get(reverse("web:source", args=[str(self.other.urn)]))
         self.assertContains(other, "Passt vielleicht zu")
 
+    def test_source_page_attach_form_passes_the_csrf_check(self, _async):
+        """The panel is included with `only`; the token must be handed through explicitly."""
+        import re
+
+        from django.test import Client
+
+        browser = Client(enforce_csrf_checks=True)
+        browser.force_login(self.user)
+        source_url = reverse("web:source", args=[str(self.first.urn)])
+        page = browser.get(source_url).content.decode()
+        start = page.index(reverse("web:matter_attach_source"))
+        form = page[start : page.index("</form>", start)]
+        token = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', form)
+        self.assertIsNotNone(token, "the attach form carries no CSRF token")
+        response = browser.post(
+            reverse("web:matter_attach_source"),
+            {
+                "csrfmiddlewaretoken": token.group(1),
+                "urn": str(self.first.urn),
+                "new_title": "Verrechnung GDS",
+                "next": source_url,
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(Matter.objects.filter(title="Verrechnung GDS").exists())
+
     def test_actions(self, _async):
         matter = matters.create("Verrechnung Gotschall", by_user=self.user)
         matters.attach(matter, str(self.first.urn), by_user=self.user)

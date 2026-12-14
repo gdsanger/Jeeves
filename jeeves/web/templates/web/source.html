@@ -30,7 +30,7 @@
   {% endif %}
 </section>
 
-{% if source.status != 'removed' %}{% include "web/_matter_panel.html" with panel=matter_panel next=request.get_full_path only %}{% endif %}
+{% if source.status != 'removed' %}{% include "web/_matter_panel.html" with panel=matter_panel next=request.get_full_path csrf_token=csrf_token only %}{% endif %}
 
 {% if offered %}
 <section class="card" id="empfehlung">
@@ -49,9 +49,9 @@
     <div class="btns"><input type="text" id="offer-instruction" name="instruction" maxlength="1000" placeholder="{% translate 'Hinweis (optional), z. B. „archivieren“' %}"><button class="btn">{% if suggestions %}{% translate "Neu vorschlagen" %}{% else %}{% translate "Passende Skills vorschlagen" %}{% endif %}</button></div>
   </form>
   {% endif %}
-  {% for s in suggestions %}{% if s.fit != 'unlikely' %}{% include "web/_suggestion.html" with s=s only %}{% endif %}{% endfor %}
+  {% for s in suggestions %}{% if s.fit != 'unlikely' %}{% include "web/_suggestion.html" with s=s csrf_token=csrf_token only %}{% endif %}{% endfor %}
   {% if unlikely_suggestions %}<details><summary class="muted small">{% blocktranslate count n=unlikely_suggestions|length %}Ein weiterer Skill, passt eher nicht{% plural %}{{ n }} weitere Skills, passen eher nicht{% endblocktranslate %}</summary>
-    {% for s in unlikely_suggestions %}{% include "web/_suggestion.html" with s=s only %}{% endfor %}
+    {% for s in unlikely_suggestions %}{% include "web/_suggestion.html" with s=s csrf_token=csrf_token only %}{% endfor %}
   </details>{% endif %}
 </section>
 
@@ -59,7 +59,7 @@
   <h2>{% translate "Aktionen" %}</h2>
   <p class="muted small">{% translate "Alles, was nach außen geht, landet erst im Eingang zur Freigabe und dann als Entwurf in Outlook. Gesendet wird nichts: das machst du selbst." %}</p>
   <datalist id="source-addresses">{% for a in known_addresses %}<option value="{{ a }}">{% endfor %}</datalist>
-  {% include "web/_support_button.html" with source_urn=source.urn only %}
+  {% include "web/_support_button.html" with source_urn=source.urn csrf_token=csrf_token only %}
 
   {% if 'reply' in offered %}
   <details id="aktion-reply"><summary><b>{% translate "Antwort per Mail" %}</b> <span class="muted small">{% translate "an den Absender, als Entwurf im Mailverlauf" %}</span></summary>
