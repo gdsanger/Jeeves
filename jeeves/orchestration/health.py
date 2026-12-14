@@ -1,4 +1,4 @@
-"""Jeeves checks itself and says when something is stuck (ADR 0075).
+"""Jeeves checks itself and says when something is stuck (ADR 0081).
 
 The only entry point for health checks. ``run`` (schedule ``jeeves:health``) asks each check
 what it sees, stores one ``HealthCheck`` row per finding and raises or resolves a notice of

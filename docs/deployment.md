@@ -147,7 +147,7 @@ Check: `systemctl list-timers jeeves-pull.timer`, `journalctl -t jeeves-deploy`,
 - `stable` exists after the first deployment of the primary instance with this workflow;
   until then the pull fails with "couldn't find remote ref stable".
 - Jeeves itself reports a failed pull deployment, a pause and a timer that stopped pulling
-  (no `last-pull` for an hour) in the control room and under "Braucht dich" (ADR 0075). The
+  (no `last-pull` for an hour) in the control room and under "Braucht dich" (ADR 0081). The
   state folder is mounted read-only into the containers as `/run/jeeves/deploy-state`.
 
 ## Operation
@@ -158,7 +158,7 @@ alias jc='sudo -u jeeves docker compose -f deploy/compose.yaml --env-file /etc/j
 jc ps                      # status
 jc logs -f web worker      # logs
 journalctl -t jeeves-deploy  # deployment history
-jc exec worker python manage.py check_health   # health checks now (ADR 0075)
+jc exec worker python manage.py check_health   # health checks now (ADR 0081)
 ```
 
 Jeeves checks itself every 10 minutes (schedule `jeeves:health`): embedding host and index

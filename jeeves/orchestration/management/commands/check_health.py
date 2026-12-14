@@ -4,7 +4,7 @@ from jeeves.orchestration import health
 
 
 class Command(BaseCommand):
-    help = "Run the health checks now, exactly like the schedule jeeves:health (ADR 0075)."
+    help = "Run the health checks now, exactly like the schedule jeeves:health (ADR 0081)."
 
     def handle(self, *args, **options):
         counts = health.run()

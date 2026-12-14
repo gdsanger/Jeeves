@@ -640,7 +640,7 @@ class SkillChat(models.Model):
 
 
 class HealthCheck(models.Model):
-    """Last result of one health check of Jeeves itself (ADR 0075).
+    """Last result of one health check of Jeeves itself (ADR 0081).
 
     Written only by ``jeeves.orchestration.health`` in the worker, read by the dashboard and
     the control room, so a page view never probes a host. One row per check key (a mailbox, a

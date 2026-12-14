@@ -40,7 +40,7 @@ SYSTEM = {
         "cron": None,
         "args": None,
     },
-    # Jeeves checks itself (ADR 0075); the interval is also the dashboard's staleness clock.
+    # Jeeves checks itself (ADR 0081); the interval is also the dashboard's staleness clock.
     "jeeves:health": {
         "func": "jeeves.orchestration.jobs.check_health",
         "schedule_type": Schedule.MINUTES,

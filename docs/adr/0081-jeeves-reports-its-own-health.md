@@ -1,4 +1,4 @@
-# ADR 0075: Jeeves reports its own health
+# ADR 0081: Jeeves reports its own health
 
 - Status: Proposed
 - Date: 2026-12-14

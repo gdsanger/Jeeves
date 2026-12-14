@@ -27,7 +27,7 @@ fi
 export JEEVES_REVISION
 JEEVES_REVISION="$(git rev-parse --short=12 HEAD)"
 compose=(docker compose -f deploy/compose.yaml --env-file "$ENV_FILE")
-# Mounted read-only into the containers for the health checks (ADR 0075); created here as user
+# Mounted read-only into the containers for the health checks (ADR 0081); created here as user
 # jeeves so that Docker does not create it as root.
 mkdir -p "${JEEVES_PULL_STATE_DIR:-/srv/jeeves/state}"
 

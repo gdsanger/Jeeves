@@ -195,7 +195,7 @@ Contract tests that guard these rules are named after the rule
     `HealthCheck` row per finding and raises a `health` notice for an error (deterministic ones
     at once, others from the second run). A check repairs nothing; its only call besides
     reading is one embedding probe while chunks wait. A page view never probes; stale checks
-    (worker down) are judged at display time (ADR 0075).
+    (worker down) are judged at display time (ADR 0081).
   - The degree of autonomy is counted by code only in `jeeves.orchestration.autonomy`, from tasks
     and proposals; notices are never cases, and a "Kandidat für A" is a hint, never a rule change
     (ADR 0045).

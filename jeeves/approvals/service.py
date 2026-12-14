@@ -325,7 +325,7 @@ NOT_SENT = {
 
 def limits_reached(proposal: Proposal) -> list[str]:
     """Names of the connections whose daily write limit is used up, for a proposal that still
-    waits: approving it now would be refused by the tool gate (ADR 0075). Shown before the
+    waits: approving it now would be refused by the tool gate (ADR 0081). Shown before the
     click; the limit itself is never raised by code."""
     if proposal.status not in Proposal.OPEN:
         return []

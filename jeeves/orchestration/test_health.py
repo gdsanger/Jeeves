@@ -317,7 +317,7 @@ class RobustnessAndDisplayTests(HealthTestCase):
 
 
 class HealthChecksOnlyLookContract(TestCase):
-    """Health checks look and report; they repair nothing (ADR 0075). The one call besides
+    """Health checks look and report; they repair nothing (ADR 0081). The one call besides
     reading is the short embedding probe while chunks wait."""
 
     def test_no_write_path_in_the_health_module(self):

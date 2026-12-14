@@ -23,7 +23,7 @@ x-app: &app
   # Uploads when no S3 bucket is configured (development fallback); with S3 it stays empty.
   volumes:
     - media:/app/media
-    # State files of the pull deployment (ADR 0070), read by the health checks (ADR 0075).
+    # State files of the pull deployment (ADR 0070), read by the health checks (ADR 0081).
     # deploy.sh creates the folder; on an instance deployed by push it stays empty.
     - ${JEEVES_PULL_STATE_DIR:-/srv/jeeves/state}:/run/jeeves/deploy-state:ro
   logging:

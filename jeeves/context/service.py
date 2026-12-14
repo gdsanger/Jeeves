@@ -91,7 +91,7 @@ def _embed(texts: list[str], *, run_urn=None) -> list[list[float]] | None:
             )
             vectors.extend(result.vectors)
     except gateway.GatewayError as exc:
-        # Visible in the worker log (ADR 0075); the caller keeps the text for keyword search.
+        # Visible in the worker log (ADR 0081); the caller keeps the text for keyword search.
         logger.warning("Embedding failed: %s", exc.error_type or type(exc).__name__)
         return None
     if len(vectors) != len(texts):

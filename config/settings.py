@@ -232,7 +232,7 @@ JEEVES_SEARCH_SIMILARITY_FLOOR = env.float("JEEVES_SEARCH_SIMILARITY_FLOOR", def
 JEEVES_SEARCH_SIMILARITY_CEILING = env.float("JEEVES_SEARCH_SIMILARITY_CEILING", default=0.75)
 JEEVES_SEARCH_WEAK_BELOW = env.int("JEEVES_SEARCH_WEAK_BELOW", default=40)
 JEEVES_EXPERIENCE_WINDOW_DAYS = 90
-# Health checks of Jeeves itself (ADR 0075), schedule jeeves:health. The interval also decides
+# Health checks of Jeeves itself (ADR 0081), schedule jeeves:health. The interval also decides
 # when the dashboard calls the checks themselves stuck (3 intervals without a run).
 JEEVES_HEALTH_INTERVAL_MINUTES = 10
 JEEVES_HEALTH_MAIL_STALE_MINUTES = env.int("JEEVES_HEALTH_MAIL_STALE_MINUTES", default=30)
