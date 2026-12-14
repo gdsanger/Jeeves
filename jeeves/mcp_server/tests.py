@@ -111,6 +111,12 @@ class ToolFunctionTests(SkillDirs, TestCase):
         self.assertIn("draft_id", result)
         self.assertNotIn("notiz", [s["name"] for s in tools.list_skills(self.user)])
 
+    def test_list_skills_marks_disabled_skills(self):
+        with override_settings(JEEVES_SKILLS_DISABLED=["triage"]):
+            listed = {e["name"]: e for e in tools.list_skills(self.user)}
+        self.assertTrue(listed["triage"]["disabled"])
+        self.assertNotIn("category", listed["triage"])
+
     def test_lint_skill_reports_problems(self):
         self.assertFalse(tools.lint_skill(self.user, "notiz", "kein frontmatter", "x: 1")["valid"])
 

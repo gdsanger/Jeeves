@@ -220,6 +220,14 @@ class AgentRunnerTests(TempDefinitions):
         self.assertEqual(run.steps[0]["status"], "error")
         self.assertFalse(SkillRun.objects.exists())
 
+    def test_disabled_skill_is_not_allowed(self):
+        run = self.start()
+        with override_settings(JEEVES_SKILLS_DISABLED=["triage"]):
+            with override_provider("fake", SequenceProvider([step()])):
+                run = runner.decide(run)
+        self.assertEqual(run.steps[0]["reasoning"], "skill_not_allowed")
+        self.assertFalse(SkillRun.objects.exists())
+
     def test_step_limit_ends_unclear_with_a_proposal(self):
         run, _ = self.drive([step(skill="other")])
         self.assertEqual((run.status, run.error_type), ("error", "step_limit"))

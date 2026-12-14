@@ -114,6 +114,23 @@ def local_skills_dir() -> Path | None:
     return Path(value) if value else None
 
 
+def disabled_skills() -> frozenset[str]:
+    """Skills switched off in this instance (``JEEVES_SKILLS_DISABLED``, ADR 0063).
+
+    One repository serves several instances; an instance without, say, a KiGis connection
+    switches the KiGis skills off instead of offering actions that can only fail. A disabled
+    skill still passes the linter (CI checks the repository, not an instance), but ``load``
+    refuses it, so it is never offered, run or chosen by an agent.
+    """
+    return frozenset(
+        name.strip() for name in getattr(settings, "JEEVES_SKILLS_DISABLED", []) if name.strip()
+    )
+
+
+def is_disabled(name: str) -> bool:
+    return name in disabled_skills()
+
+
 def skill_folder(name: str) -> Path | None:
     """Folder of a skill. A repository skill always wins; local skills never shadow it."""
     if not NAME_RE.match(name):
@@ -313,6 +330,8 @@ def _version(folder: Path) -> str:
 def load(name: str) -> Skill:
     if not NAME_RE.match(name):
         raise SkillInvalid(name, ["invalid skill name"])
+    if is_disabled(name):
+        raise SkillInvalid(name, ["skill is disabled in this instance (JEEVES_SKILLS_DISABLED)"])
     folder = skill_folder(name)
     if folder is None:
         raise SkillInvalid(name, ["skill not found"])
@@ -360,7 +379,7 @@ def load(name: str) -> Skill:
 
 
 def valid_skills() -> list[Skill]:
-    """All skills that pass the linter; invalid ones are skipped (the linter reports them)."""
+    """All enabled skills that pass the linter; invalid and disabled ones are skipped."""
     skills = []
     for folder in all_skill_folders():
         try:

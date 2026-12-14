@@ -16,7 +16,7 @@ from jeeves.connections.catalogue import ToolSpec, classify_tool, sync_tools
 from jeeves.connections.mcp_client import ToolResult
 from jeeves.connections.models import Connection, Tool
 from jeeves.rules.models import Rule
-from jeeves.skills.definition import SkillInvalid, lint, load
+from jeeves.skills.definition import SkillInvalid, lint, load, valid_skills
 from jeeves.skills.models import SkillRun
 from jeeves.skills.runner import parse_envelope, run_skill
 
@@ -121,6 +121,28 @@ class LinterTests(TempSkills):
             call_command(
                 "lint_skills", stdout=open("/dev/null", "w"), stderr=open("/dev/null", "w")
             )
+
+
+class DisabledSkillsContract(TempSkills):
+    """A skill switched off in this instance is never loaded; the linter ignores it (ADR 0063)."""
+
+    def test_disabled_skill_is_refused_and_not_listed(self):
+        write_skill(self.root, name="triage")
+        write_skill(self.root, name="other")
+        with override_settings(JEEVES_SKILLS_DISABLED=["triage"]):
+            with self.assertRaises(SkillInvalid) as ctx:
+                load("triage")
+            self.assertIn("JEEVES_SKILLS_DISABLED", ctx.exception.problems[0])
+            self.assertEqual([s.name for s in valid_skills()], ["other"])
+            self.assertEqual(lint(self.root / "triage"), [])
+            call_command("lint_skills", stdout=open("/dev/null", "w"))
+
+    def test_disabled_skill_is_not_run(self):
+        write_skill(self.root, name="triage")
+        user = get_user_model().objects.create_user("christian")
+        with override_settings(JEEVES_SKILLS_DISABLED=["triage"]):
+            run = run_skill("triage", {"text": "x"}, on_behalf_of=user, task_urn="jeeves:task:1")
+        self.assertEqual((run.status, run.error_type), (SkillRun.Status.ERROR, "skill_invalid"))
 
 
 class RepositorySkillsContract(TestCase):

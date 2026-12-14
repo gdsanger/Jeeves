@@ -66,3 +66,4 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0060](0060-correct-a-wrongly-sorted-mail.md) | A wrongly sorted mail can be corrected, and the correction is remembered | Accepted |
 | [0061](0061-archive-private-uploads.md) | Private uploads are archived in Jeeves | Accepted |
 | [0062](0062-info-mails-to-look-over-and-tick-off.md) | Mails sorted as information are listed to look over and tick off | Accepted |
+| [0063](0063-skills-switched-off-per-instance.md) | Skills can be switched off per instance | Accepted |

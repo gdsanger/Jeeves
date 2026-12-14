@@ -25,7 +25,7 @@ from jeeves.approvals.models import ActionExecution, Proposal
 from jeeves.audit import service as audit
 from jeeves.audit.models import AuditEntry
 from jeeves.core.urn import URN, InvalidURN
-from jeeves.skills.definition import SkillInvalid
+from jeeves.skills.definition import SkillInvalid, is_disabled
 from jeeves.skills.definition import load as load_skill
 from jeeves.skills.models import SkillRun
 from jeeves.skills.runner import run_skill
@@ -237,7 +237,7 @@ def decide(run: AgentRun) -> AgentRun:
         "reasoning": decision["reasoning"],
         "state": "pending",
     }
-    if decision["skill"] not in agent.skills:
+    if decision["skill"] not in agent.skills or is_disabled(decision["skill"]):
         step.update(state="done", status="error", reasoning="skill_not_allowed")
         run.steps = [*run.steps, step]
         run.save(update_fields=["steps", "updated_at"])

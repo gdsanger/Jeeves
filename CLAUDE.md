@@ -170,6 +170,9 @@ Contract tests that guard these rules are named after the rule
 - The Jeeves MCP server (`/mcp`) needs an OAuth token of Jeeves' own authorization server; the
   token's user is the principal. It offers no tool to approve, accept skill drafts, change
   rules, classify tools or switch the emergency stop (ADR 0033).
+- An instance switches repository skills off only through `JEEVES_SKILLS_DISABLED`; a disabled
+  skill is never loaded, offered or chosen by an agent, and the linter ignores the switch.
+  Instance-specific skills stay in that instance's local skills, nothing is exported (ADR 0063).
 - Skills written through MCP are drafts until a person accepts them in the app; they land in
   `JEEVES_LOCAL_SKILLS_DIR`. Repository skills win, cannot be drafted and change through git.
 

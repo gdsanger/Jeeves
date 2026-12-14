@@ -615,6 +615,15 @@ class DraftReviewTests(TestCase):
         yml = (self.root / "repo/triage/jeeves.yaml").read_text()
         return drafts.save("notiz", md, yml, on_behalf_of=self.user)
 
+    def test_disabled_skill_is_marked_in_studio_and_left_out_of_the_upload_bar(self):
+        from jeeves.web.forms import skill_choices
+
+        with override_settings(JEEVES_SKILLS_DISABLED=["triage"]):
+            self.assertNotIn("triage", [value for value, _ in skill_choices()])
+            response = self.client.get(reverse("web:studio"))
+        self.assertContains(response, "in dieser Instanz abgeschaltet")
+        self.assertIn("triage", [value for value, _ in skill_choices()])
+
     def test_studio_shows_draft_and_accept_activates_it(self):
         draft = self.draft()
         self.assertContains(self.client.get("/studio/"), "Skill-Entwürfe")

@@ -241,6 +241,9 @@ JEEVES_AI_MAX_RETRIES = 2
 
 # Skill definitions: files in this repository (ADR 0009).
 JEEVES_SKILLS_DIR = env("JEEVES_SKILLS_DIR", default=str(BASE_DIR / "skills"))
+# Skills switched off in this instance (ADR 0063): comma-separated names. A disabled skill is
+# not offered, not run and not chosen by an agent; its files stay in the repository.
+JEEVES_SKILLS_DISABLED = env.list("JEEVES_SKILLS_DISABLED", default=[])
 JEEVES_AGENTS_DIR = env("JEEVES_AGENTS_DIR", default=str(BASE_DIR / "agents"))
 # Skill that orders upload suggestions (ADR 0027); empty disables ranking.
 JEEVES_SUGGESTION_SKILL = env("JEEVES_SUGGESTION_SKILL", default="upload-suggestions")
