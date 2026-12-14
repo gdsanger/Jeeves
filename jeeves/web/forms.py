@@ -3,17 +3,19 @@ from django.conf import settings
 from django.utils.translation import gettext_lazy as _
 
 from jeeves.orchestration.models import SupportCase, Todo
-from jeeves.skills.definition import all_skill_folders, valid_skills
+from jeeves.skills.definition import all_skill_folders, disabled_skills, valid_skills
 
 
 def skill_choices():
-    """Skills for the upload bar; helpers and todo skills (they need a todo) are left out."""
+    """Skills for the upload bar; helpers, todo skills (they need a todo) and disabled skills
+    are left out."""
     hidden = {
         settings.JEEVES_SUGGESTION_SKILL,
         settings.JEEVES_TODO_QUALIFY_SKILL,
         settings.JEEVES_VISION_SKILL,
     }
     hidden |= {s.name for s in valid_skills() if "todo" in s.suggest_for}
+    hidden |= disabled_skills()
     return [("", _("— Vorschläge —"))] + [
         (f.name, f.name) for f in all_skill_folders() if f.name not in hidden
     ]

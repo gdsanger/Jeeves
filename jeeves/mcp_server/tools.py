@@ -20,7 +20,13 @@ from jeeves.orchestration import service as orchestration
 from jeeves.orchestration import todos
 from jeeves.orchestration.models import Task
 from jeeves.skills import drafts
-from jeeves.skills.definition import all_skill_folders, lint, skill_folder, valid_skills
+from jeeves.skills.definition import (
+    all_skill_folders,
+    is_disabled,
+    lint,
+    skill_folder,
+    valid_skills,
+)
 
 MAX_LIMIT = 30
 
@@ -102,14 +108,22 @@ def read_source(user, urn: str, max_chars: int = 20_000):
 @tool(
     "list_skills",
     "Skills auflisten",
-    """List all skills with their state. Invalid skills are listed with their lint problems.""",
+    """List all skills with their state. Invalid skills are listed with their lint problems;
+    skills switched off in this instance carry `disabled: true`.""",
     read_only=True,
 )
 def list_skills(user):
     result = []
     for folder in all_skill_folders():
         problems = lint(folder)
-        result.append({"name": folder.name, "valid": not problems, "problems": problems})
+        result.append(
+            {
+                "name": folder.name,
+                "valid": not problems,
+                "problems": problems,
+                "disabled": is_disabled(folder.name),
+            }
+        )
     for skill in valid_skills():
         for entry in result:
             if entry["name"] == skill.name:

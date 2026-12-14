@@ -51,7 +51,7 @@ from jeeves.orchestration import uploads as upload_hand_on
 from jeeves.orchestration.models import Autonomy, Notice, Suggestion, SupportCase, Task, Todo
 from jeeves.rules.models import Rule
 from jeeves.skills import drafts as skill_drafts
-from jeeves.skills.definition import all_skill_folders, lint, skill_folder
+from jeeves.skills.definition import all_skill_folders, is_disabled, lint, skill_folder
 from jeeves.skills.models import SkillDraft, SkillRun
 from jeeves.storage import service as storage
 from jeeves.storage.models import Upload
@@ -475,6 +475,7 @@ def studio(request):
         {
             "name": folder.name,
             "problems": lint(folder),
+            "disabled": is_disabled(folder.name),
             "skill_md": _read(folder / "SKILL.md"),
             "jeeves_yaml": _read(folder / "jeeves.yaml"),
         }

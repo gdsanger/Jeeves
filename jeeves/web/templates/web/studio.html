@@ -25,7 +25,7 @@
   <h2>{% translate "Skills" %}<span class="count">{{ skills|length }}</span></h2>
   {% for skill in skills %}
   <div class="item">
-    <div class="t">{{ skill.name }} {% if skill.problems %}<span class="tag cat-C">{% translate "ungültig" %}</span>{% endif %}</div>
+    <div class="t">{{ skill.name }} {% if skill.problems %}<span class="tag cat-C">{% translate "ungültig" %}</span>{% endif %}{% if skill.disabled %} <span class="tag">{% translate "in dieser Instanz abgeschaltet" %}</span>{% endif %}</div>
     {% for p in skill.problems %}<div class="s status-error">{{ p }}</div>{% endfor %}
     <details><summary class="muted small">SKILL.md</summary><pre>{{ skill.skill_md }}</pre></details>
     <details><summary class="muted small">jeeves.yaml</summary><pre>{{ skill.jeeves_yaml }}</pre></details>
