@@ -21,6 +21,7 @@ from . import (
     archive,
     calendar,
     mail,
+    noise,
     notices,
     reconcile,
     service,
@@ -174,6 +175,8 @@ def agent_step(agent_run_id: int) -> None:
         agents.fail(run, "timeout")
         service.finish_task(task, status=Task.Status.FAILED, error_type="timeout")
         raise
+    # The triage may have sorted the mail as advertising, spam or a routine notice (ADR 0072).
+    noise.sweep(task_urn=run.task_urn)
     task.refresh_from_db()
     if task.status == Task.Status.CANCELLED and run.phase != AgentRun.Phase.DONE:
         agents.fail(run, "cancelled")

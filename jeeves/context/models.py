@@ -22,6 +22,14 @@ class Source(models.Model):
         EMPTY = "empty", _("Kein Text")
         FAILED = "failed", _("Fehlgeschlagen")
         REMOVED = "removed", _("Aus dem Kontext entfernt")
+        # Advertising, spam or a routine notice (ADR 0072): text kept for Jeeves' own work on
+        # the mail, but no embeddings and never a search hit.
+        EXCLUDED = "excluded", _("Ausgeblendet")
+
+    class Exclusion(models.TextChoices):
+        NEWSLETTER = "newsletter", _("Werbung")
+        SPAM = "spam", _("Spam")
+        ROUTINE = "routine", _("Routine-Benachrichtigung")
 
     urn = models.CharField(max_length=200, unique=True)
     kind = models.CharField(_("Art"), max_length=20, db_index=True)
@@ -36,6 +44,13 @@ class Source(models.Model):
     # Set when a person removed the source from the index (ADR 0056); the row stays as a
     # tombstone so a later sync or upload does not index it again.
     removed_at = models.DateTimeField(_("Entfernt am"), null=True, blank=True)
+    # Set by code from the mail triage (ADR 0072); ``kept_at`` is a person's "keep it": code
+    # never hides that source again.
+    excluded_as = models.CharField(
+        _("Ausgeblendet als"), max_length=20, choices=Exclusion.choices, blank=True
+    )
+    excluded_at = models.DateTimeField(_("Ausgeblendet am"), null=True, blank=True)
+    kept_at = models.DateTimeField(_("Im Kontext behalten am"), null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:

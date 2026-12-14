@@ -55,7 +55,8 @@ services:
       retries: 12
 
   # One-shot per deployment: migrations and django-q schedules before web and worker start;
-  # uploads in a format Jeeves has learned to read since are read again (ADR 0066).
+  # uploads in a format Jeeves has learned to read since are read again (ADR 0066); mail the
+  # triage sorted as advertising, spam or a routine notice is hidden from the context (ADR 0072).
   migrate:
     <<: *app
     restart: "no"
@@ -63,6 +64,7 @@ services:
       sh -c "python manage.py migrate --noinput &&
              python manage.py sync_schedules &&
              python manage.py reextract_uploads &&
+             python manage.py exclude_noise &&
              python manage.py check --deploy"
     depends_on:
       db:

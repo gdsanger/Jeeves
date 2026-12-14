@@ -51,6 +51,15 @@ Decide:
   meldet Luft in der Pumpenkammer." Empty if nothing is to do, and always empty for every
   other kind (their step goes to `suggested_step`). Never invent a need; a plain confirmation
   needs nothing. Jeeves shows it as a hint and does not create a task by itself.
+- **routine**: only for `info`: true if the mail is a routine automatic notice that nobody
+  will want to find again later, e.g. a mined block or a payout of a mining or staking
+  service, a boost or bonus token that is available or about to expire, a new feature or
+  filter announced by a platform, a generic seasonal greeting of a company. Always false for
+  security advisories, monitoring and firewall alerts, account, contract, tax or compliance
+  notices, confirmations of something Christian did (orders, bookings, payments, deliveries),
+  notifications from people (LinkedIn, XING) and mails from Christian's own applications.
+  If unsure, false. Always false for every other kind. Jeeves keeps routine notices out of
+  its searchable context; the mail itself stays in the mailbox and under "Info".
 
 The <memory> section may hold how Christian corrected mails like this one before; follow it.
 

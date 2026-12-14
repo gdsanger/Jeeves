@@ -69,6 +69,10 @@ Contract tests that guard these rules are named after the rule
     A person can remove a source from the index (`jeeves.orchestration.sources`): its chunks go,
     the row stays as a tombstone that no sync or upload refills until the person restores it; the
     original (mail, Outline document, stored file) is never touched (ADR 0056).
+    Mail the triage sorts as advertising, spam or a routine notice is hidden by code
+    (`jeeves.orchestration.noise`): no embeddings, never a search hit, text still readable by
+    URN for Jeeves' own skills; the mailbox is not touched. When in doubt the mail stays; a
+    person's "keep it" wins for good (ADR 0072).
   - What a person does with one source (reply, forward, share, letter, recommendation, analyse
     again) goes only through `jeeves.orchestration.sources`: inputs and the options a
     recommendation may pick are built by code, every write is a skill proposal (C) and ends as an

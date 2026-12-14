@@ -13,6 +13,11 @@ A person can take a source out of the index (``remove_from_index``, ADR 0056): i
 deleted and the row stays as a tombstone, so a sync or a repeated upload does not index it
 again until ``restore`` lifts it. The original (mailbox, Outline, storage) is never touched.
 
+Mail that carries nothing worth finding later (advertising, spam, a routine notice) is hidden
+from the context (``exclude``, ADR 0072): its embeddings go and no search returns it, but its
+text stays readable by URN, because Jeeves' own skills still work on the mail (the mail butler,
+"Falsch eingeordnet?"). A person can keep it (``keep``); code never hides it again.
+
 A private upload can be archived (``archive_source``, ADR 0061): labels, a neutral title and the
 fields its skill read; the file stays where ``jeeves.storage`` put it.
 """
@@ -40,6 +45,11 @@ from .extraction import ExtractionError, extract, readable_by_code
 from .models import Chunk, Source
 
 EMBED_BATCH = 8
+# Statuses whose chunks hold the source's text (a hidden source included, ADR 0072).
+READABLE = (Source.Status.INDEXED, Source.Status.KEYWORDS_ONLY, Source.Status.EXCLUDED)
+# What code may hide: a source with text or without, never one a person removed or that is
+# still being read.
+EXCLUDABLE = (Source.Status.INDEXED, Source.Status.KEYWORDS_ONLY, Source.Status.EMPTY)
 RRF_K = 60
 # A literal substring search runs for short queries only (document numbers, names).
 LITERAL_MAX_WORDS = 4
@@ -105,11 +115,14 @@ def index_text(
     source = Source.objects.filter(urn=str(urn)).first()
     if source is not None and source.status == Source.Status.REMOVED:
         return source  # a person removed it; only ``restore`` brings it back (ADR 0056)
+    # A hidden source keeps its text for skills, never embeddings (ADR 0072).
+    excluded = source is not None and source.status == Source.Status.EXCLUDED
     if (
         source is not None
         and source.content_hash == content_hash
-        and source.status == Source.Status.INDEXED
-        and source.embedding_model == model
+        and (
+            excluded or (source.status == Source.Status.INDEXED and source.embedding_model == model)
+        )
     ):
         if (title[:300], list(contexts), metadata or {}) != (
             source.title,
@@ -122,6 +135,7 @@ def index_text(
         return source
 
     pieces = chunk_text(text) if text else []
+    embed = embed and not excluded
     vectors = (_embed(pieces) if embed else None) if pieces else []
     with transaction.atomic():
         source, _ = Source.objects.update_or_create(
@@ -133,18 +147,20 @@ def index_text(
                 "metadata": metadata or {},
                 "content_hash": content_hash,
                 "status": (
-                    Source.Status.EMPTY
+                    Source.Status.EXCLUDED
+                    if excluded
+                    else Source.Status.EMPTY
                     if not pieces
                     else Source.Status.INDEXED
                     if vectors is not None
                     else Source.Status.KEYWORDS_ONLY
                 ),
                 "error_type": ""
-                if vectors is not None
+                if vectors is not None or excluded
                 else "embedding_failed"
                 if embed
                 else "embedding_pending",
-                "embedding_model": model if pieces and vectors is not None else "",
+                "embedding_model": model if pieces and vectors and not excluded else "",
                 "indexed_at": timezone.now(),
             },
         )
@@ -332,7 +348,7 @@ def text_for(urn: str, *, max_chars: int | None = None) -> str:
     source = Source.objects.filter(urn=str(urn)).first()
     if source is not None and source.status == Source.Status.REMOVED:
         return ""
-    if source is not None and source.status in (Source.Status.INDEXED, Source.Status.KEYWORDS_ONLY):
+    if source is not None and source.status in READABLE:
         text = _join(list(source.chunks.values_list("text", flat=True)))
     else:
         upload = _upload_from_urn(urn)
@@ -392,6 +408,47 @@ def remove_from_index(urn: str) -> Source:
         source.removed_at = timezone.now()
         source.save()
     return source
+
+
+def exclude(urn: str, *, reason: str) -> Source | None:
+    """Hide a source from the context (ADR 0072): embeddings are dropped, the text stays for
+    skills that read the source by URN, no search returns it. Does nothing (``None``) for an
+    unknown, removed or already hidden source and for one a person kept."""
+    if reason not in Source.Exclusion.values:
+        raise ValueError(f"unknown exclusion {reason!r}")
+    with transaction.atomic():
+        source = (
+            Source.objects.select_for_update()
+            .filter(urn=str(urn), status__in=EXCLUDABLE, kept_at__isnull=True)
+            .first()
+        )
+        if source is None:
+            return None
+        source.chunks.update(embedding=None, embedding_model="")
+        source.status, source.excluded_as = Source.Status.EXCLUDED, reason
+        source.embedding_model, source.error_type = "", ""
+        source.excluded_at = timezone.now()
+        source.save()
+    return source
+
+
+def keep(urn: str) -> bool:
+    """A person keeps the source in the context: a hidden one becomes searchable again
+    (``reindex_pending`` embeds it), and code never hides it again. ``True`` if a hidden
+    source came back."""
+    with transaction.atomic():
+        source = Source.objects.select_for_update().filter(urn=str(urn)).first()
+        if source is None or source.status == Source.Status.REMOVED:
+            return False
+        back = source.status == Source.Status.EXCLUDED
+        if back:
+            has_text = source.chunks.exists()
+            source.status = Source.Status.KEYWORDS_ONLY if has_text else Source.Status.EMPTY
+            source.error_type = "embedding_pending" if has_text else ""
+            source.excluded_as, source.excluded_at = "", None
+        source.kept_at = source.kept_at or timezone.now()
+        source.save()
+    return back
 
 
 def restore(urn: str) -> None:
@@ -519,15 +576,21 @@ def facets() -> dict:
 
 
 def sources(
-    *, kinds: list[str] | None = None, contexts: list[str] | None = None, removed: bool = False
+    *,
+    kinds: list[str] | None = None,
+    contexts: list[str] | None = None,
+    removed: bool = False,
+    excluded: bool = False,
 ):
-    """Indexed sources, newest first; with ``removed`` only the removed ones."""
+    """Indexed sources, newest first; with ``removed`` only the removed ones, with
+    ``excluded`` only the hidden ones (ADR 0072)."""
     qs = Source.objects.all()
-    qs = (
-        qs.filter(status=Source.Status.REMOVED)
-        if removed
-        else qs.exclude(status=Source.Status.REMOVED)
-    )
+    if removed:
+        qs = qs.filter(status=Source.Status.REMOVED)
+    elif excluded:
+        qs = qs.filter(status=Source.Status.EXCLUDED)
+    else:
+        qs = qs.exclude(status__in=[Source.Status.REMOVED, Source.Status.EXCLUDED])
     if kinds:
         qs = qs.filter(kind__in=kinds)
     if contexts:
@@ -552,7 +615,8 @@ def search(
     query = (query or "").strip()
     if not query or urns == []:
         return []
-    base = Chunk.objects.select_related("source")
+    # Hidden sources are never a hit, also not inside a matter (ADR 0072).
+    base = Chunk.objects.select_related("source").exclude(source__status=Source.Status.EXCLUDED)
     if urns is not None:
         base = base.filter(source__urn__in=list(urns))
     if kinds:

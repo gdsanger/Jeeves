@@ -27,6 +27,9 @@
   {% if source.status == 'removed' %}
   <p class="why">{% blocktranslate with d=source.removed_at|date:"d.m.Y H:i" %}Am {{ d }} aus dem Kontext entfernt. Jeeves findet die Quelle nicht mehr und gibt sie keinem Skill mehr; das Original ist unverändert.{% endblocktranslate %}</p>
   <form method="post" action="{% url 'web:source_action' source.urn 'wiederherstellen' %}">{% csrf_token %}<button class="btn">{% translate "Wieder in den Kontext aufnehmen" %}</button></form>
+  {% elif source.status == 'excluded' %}
+  <p class="why">{% blocktranslate with what=source.get_excluded_as_display d=source.excluded_at|date:"d.m.Y H:i" %}Am {{ d }} als {{ what }} ausgeblendet. Jeeves sucht nicht darin und schlägt die Mail nirgends vor; die Mail im Postfach ist unverändert.{% endblocktranslate %}</p>
+  <form method="post" action="{% url 'web:source_action' source.urn 'behalten' %}">{% csrf_token %}<button class="btn">{% translate "Doch im Kontext behalten" %}</button></form>
   {% endif %}
 </section>
 

@@ -816,13 +816,18 @@ def context_search(request):
     query = (data.get("q") or "").strip()
     kinds, labels = data.get("art") or [], data.get("kontext") or []
     removed = bool(data.get("entfernt"))
+    # Advertising, spam and routine notices are hidden from search (ADR 0072); they are only
+    # listed, never searched.
+    excluded = bool(data.get("ausgeblendet")) and not removed
+    listing = removed or excluded
     hits = (
-        context.search_sources(query, kinds=kinds, contexts=labels) if query and not removed else []
+        context.search_sources(query, kinds=kinds, contexts=labels) if query and not listing else []
     )
     page = None
-    if not query or removed:
+    if not query or listing:
         page = Paginator(
-            context.sources(kinds=kinds, contexts=labels, removed=removed), SOURCES_PER_PAGE
+            context.sources(kinds=kinds, contexts=labels, removed=removed, excluded=excluded),
+            SOURCES_PER_PAGE,
         ).get_page(request.GET.get("seite"))
     params = request.GET.copy()
     params.pop("seite", None)
@@ -859,6 +864,7 @@ SOURCE_PROBLEMS = {
     ),
     "no_event": gettext_lazy("Zu dieser Mail gibt es noch keinen Analyse-Auftrag."),
     "not_removed": gettext_lazy("Die Quelle ist nicht entfernt."),
+    "not_excluded": gettext_lazy("Die Quelle ist nicht ausgeblendet."),
     "mail_missing": gettext_lazy("Die Mail ist Jeeves nicht mehr bekannt."),
     "mailbox_off": gettext_lazy("Das Postfach oder seine Verbindung ist ausgeschaltet."),
     "graph": gettext_lazy("Outlook hat nicht geantwortet. Versuch es gleich noch einmal."),
@@ -969,6 +975,7 @@ SOURCE_DONE = {
         "Aus dem Kontext entfernt. Jeeves findet sie nicht mehr; das Original ist unverändert."
     ),
     "wiederherstellen": gettext_lazy("Ich nehme die Quelle wieder in den Kontext auf."),
+    "behalten": gettext_lazy("Die Mail bleibt im Kontext. Ich blende sie nicht noch einmal aus."),
 }
 
 
@@ -1038,6 +1045,8 @@ def source_action(request, urn: str, action: str):
             sources.remove(source, by_user=user)
         elif action == "wiederherstellen":
             sources.restore(source, by_user=user)
+        elif action == "behalten":
+            sources.keep(source, by_user=user)
     except sources.SourceError as exc:
         messages.error(request, SOURCE_PROBLEMS.get(exc.reason, str(exc)))
     except todos.TodoError as exc:

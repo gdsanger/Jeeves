@@ -42,7 +42,7 @@ from jeeves.skills.models import SkillRun
 from jeeves.storage.models import Upload, is_pdf
 
 from . import mail as mail_intake
-from . import service, todos
+from . import noise, service, todos
 from .models import Event, Task, Todo
 
 ADVICE_SKILL = "source-advice"
@@ -536,3 +536,11 @@ def restore(source: Source, *, by_user) -> None:
             object_urn=source.urn,
             details={"kind": source.kind},
         )
+
+
+def keep(source: Source, *, by_user) -> None:
+    """Bring a hidden mail back into the context for good (ADR 0072): code never hides it
+    again; the next reindex embeds it."""
+    if source.status != Source.Status.EXCLUDED:
+        raise SourceError("The source is not hidden.", reason="not_excluded")
+    noise.keep(source.urn, by_user=by_user)
