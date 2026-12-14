@@ -119,6 +119,17 @@ def accept(draft: SkillDraft, *, by_user) -> SkillDraft:
     return draft
 
 
+def supersede(draft: SkillDraft) -> None:
+    """A newer draft of the same Studio conversation replaces this one (ADR 0068).
+
+    Same as saving a draft under the same name does: the old draft is closed as discarded, by
+    code, not by a person.
+    """
+    SkillDraft.objects.filter(pk=draft.pk, status=SkillDraft.Status.DRAFT).update(
+        status=SkillDraft.Status.DISCARDED, decided_at=timezone.now()
+    )
+
+
 def discard(draft: SkillDraft, *, by_user) -> SkillDraft:
     with transaction.atomic():
         draft = SkillDraft.objects.select_for_update().get(pk=draft.pk)

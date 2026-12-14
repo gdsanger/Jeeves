@@ -40,6 +40,7 @@ from jeeves.orchestration import (
     notices,
     reclassify,
     sentry,
+    skill_authoring,
     sources,
     support,
     todos,
@@ -50,7 +51,15 @@ from jeeves.orchestration import mail as mail_intake
 from jeeves.orchestration import matters as matter_service
 from jeeves.orchestration import service as orchestration
 from jeeves.orchestration import uploads as upload_hand_on
-from jeeves.orchestration.models import Autonomy, Notice, Suggestion, SupportCase, Task, Todo
+from jeeves.orchestration.models import (
+    Autonomy,
+    Notice,
+    SkillChat,
+    Suggestion,
+    SupportCase,
+    Task,
+    Todo,
+)
 from jeeves.rules.models import Rule
 from jeeves.skills import drafts as skill_drafts
 from jeeves.skills.definition import (
@@ -75,6 +84,7 @@ from .forms import (
     MatterReferenceForm,
     MatterSkillForm,
     ReminderForm,
+    SkillChatForm,
     SourceMailForm,
     SourceSearchForm,
     SupportCaseForm,
@@ -503,9 +513,16 @@ def studio(request):
             "skills": skills,
             "agents": _agents_raw(),
             "drafts": [
-                {"replaces": skill_folder(d.name) is not None, **_draft_dict(d)}
+                {
+                    "replaces": skill_folder(d.name) is not None,
+                    "hints": skill_authoring.draft_hints(d),
+                    **_draft_dict(d),
+                }
                 for d in SkillDraft.objects.filter(status=SkillDraft.Status.DRAFT)
             ],
+            "chat_form": SkillChatForm(),
+            "chats": skill_authoring.open_chats(request.user)[:20],
+            "authoring": bool(skill_authoring.skill_name()),
             "rules": Rule.objects.all(),
             "tools": tools,
             "unclassified": tools.filter(classification=Tool.Classification.UNCLASSIFIED).count(),
@@ -1305,6 +1322,77 @@ def draft_decide(request, pk: int, decision: str):
     except skill_drafts.DraftError as exc:
         messages.error(request, _("Nicht möglich (%(reason)s).") % {"reason": exc.reason})
     return redirect("web:studio")
+
+
+SKILL_CHAT_ERRORS = {
+    "timeout": gettext_lazy("Die Antwort hat zu lange gedauert."),
+    "unclear": gettext_lazy("Jeeves konnte mit der Beschreibung nichts anfangen."),
+    "no_questions": gettext_lazy("Die Rückfragen waren leer."),
+    "result_invalid": gettext_lazy("Die Antwort war kein lesbarer Entwurf."),
+    "repo_skill": gettext_lazy("Der Name gehört einem Skill aus dem Repository."),
+    "skill_invalid": gettext_lazy("Der Autoren-Skill selbst ist ungültig."),
+}
+
+
+@login_required
+@require_POST
+def skill_chat_start(request):
+    form = SkillChatForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, _("Bitte beschreibe, was der Skill tun soll."))
+        return redirect("web:studio")
+    try:
+        chat = skill_authoring.start(form.cleaned_data["text"], by_user=request.user)
+    except orchestration.OfferError as exc:
+        messages.error(request, str(exc))
+        return redirect("web:studio")
+    return redirect("web:skill_chat", pk=chat.pk)
+
+
+@login_required
+def skill_chat(request, pk: int):
+    chat = get_object_or_404(SkillChat, pk=pk, on_behalf_of=request.user)
+    draft = chat.draft
+    accepted = draft is not None and draft.status == SkillDraft.Status.ACCEPTED
+    return render(
+        request,
+        "web/skill_chat.html",
+        {
+            "nav": "studio",
+            "chat": chat,
+            "draft": draft,
+            "draft_open": draft is not None and draft.status == SkillDraft.Status.DRAFT,
+            "accepted": accepted,
+            "offered_where": skill_authoring.offered_where(draft.name) if accepted else [],
+            "form": SkillChatForm(),
+            "costs": skill_authoring.costs(chat),
+            "error_text": SKILL_CHAT_ERRORS.get(chat.error_type, chat.error_type),
+        },
+    )
+
+
+@login_required
+@require_POST
+def skill_chat_action(request, pk: int, action: str):
+    chat = get_object_or_404(SkillChat, pk=pk, on_behalf_of=request.user)
+    try:
+        if action == "antwort":
+            form = SkillChatForm(request.POST)
+            if not form.is_valid():
+                messages.error(request, _("Bitte schreib eine Antwort."))
+                return redirect("web:skill_chat", pk=chat.pk)
+            skill_authoring.reply(chat, form.cleaned_data["text"], by_user=request.user)
+        elif action == "uebernehmen":
+            chat = skill_authoring.accept(chat, by_user=request.user)
+            messages.success(request, _("Skill %(name)s ist aktiv.") % {"name": chat.draft.name})
+        elif action == "beenden":
+            skill_authoring.close(chat, by_user=request.user)
+            return redirect("web:studio")
+        else:
+            raise Http404
+    except orchestration.OfferError as exc:
+        messages.error(request, str(exc))
+    return redirect("web:skill_chat", pk=chat.pk)
 
 
 def _shared_text(params) -> str:

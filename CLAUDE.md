@@ -188,6 +188,11 @@ Contract tests that guard these rules are named after the rule
   Instance-specific skills stay in that instance's local skills, nothing is exported (ADR 0063).
 - Skills written through MCP are drafts until a person accepts them in the app; they land in
   `JEEVES_LOCAL_SKILLS_DIR`. Repository skills win, cannot be drafted and change through git.
+- Skills written in the Studio go only through `jeeves.orchestration.skill_authoring`: the skill
+  `author-skill` writes nothing and returns questions or two files; code stores them as the same
+  drafts (same linter), checks them against the tool catalogue and prices
+  (`jeeves.skills.catalogue.review`), repairs a refused draft at most once and caps the rounds. A
+  missing tool or connection is named as code (a pull request), never improvised (ADR 0068).
 
 ## Agents judge, code applies
 

@@ -1,0 +1,33 @@
+category: C
+model: {provider: anthropic, model: claude-opus-5-5, effort: medium}
+max_tokens: 12000
+cost_limit_eur: 0.80
+context_sources: [skill_catalogue]
+input_schema:
+  type: object
+  properties:
+    conversation: {type: string, minLength: 1, maxLength: 30000}
+    previous_draft:
+      type: object
+      properties:
+        name: {type: string}
+        skill_md: {type: string}
+        jeeves_yaml: {type: string}
+        problems: {type: array, items: {type: string}}
+        hints: {type: array, items: {type: string}}
+      required: [name, skill_md, jeeves_yaml]
+  required: [conversation]
+  additionalProperties: false
+result_schema:
+  type: object
+  properties:
+    kind: {type: string, enum: [questions, draft]}
+    questions: {type: array, items: {type: string}, maxItems: 5}
+    summary: {type: string}
+    name: {type: string}
+    skill_md: {type: string}
+    jeeves_yaml: {type: string}
+    needs_code: {type: boolean}
+    code_needs: {type: string}
+  required: [kind, questions, summary, name, skill_md, jeeves_yaml, needs_code, code_needs]
+  additionalProperties: false
