@@ -21,6 +21,8 @@ from . import (
     archive,
     briefing,
     calendar,
+    follow_ups,
+    health,
     mail,
     matters,
     noise,
@@ -240,6 +242,10 @@ def poll_notices() -> None:
     notices.poll_notices()
 
 
+def check_health() -> None:
+    health.run()
+
+
 def sync_calendars() -> None:
     calendar.sync_calendars()
 
@@ -254,3 +260,15 @@ def reconcile_agira_merges() -> None:
 
 def ingest_mail(mail_id: int) -> None:
     mail.ingest_mail(mail_id)
+
+
+def poll_sent_mail() -> None:
+    follow_ups.poll_sent()
+
+
+def record_sent(sent_id: int) -> None:
+    follow_ups.record_sent(sent_id)
+
+
+def draft_follow_ups() -> None:
+    follow_ups.draft_due()

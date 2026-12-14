@@ -1,0 +1,30 @@
+category: C
+model: {provider: anthropic, model: claude-sonnet-5-5, effort: low}
+max_tokens: 1024
+cost_limit_eur: 0.05
+label: Nachfassen
+input_schema:
+  type: object
+  properties:
+    sent_mail_urn: {type: string, pattern: "^jeeves:sent_mail:[0-9]+$"}
+    mailbox_urn: {type: string, pattern: "^jeeves:mailbox:[0-9]+$"}
+    to: {type: string, format: email}
+    to_name: {type: string, maxLength: 200}
+    days: {type: integer, minimum: 0}
+    earlier_reminders: {type: integer, minimum: 0}
+  required: [sent_mail_urn, mailbox_urn, to]
+  additionalProperties: false
+result_schema:
+  type: object
+  properties:
+    text: {type: string, minLength: 1, maxLength: 4000}
+  required: [text]
+  additionalProperties: false
+actions:
+  - name: send_follow_up
+    connection: {from: mailbox, path: mailbox_urn}
+    tool: send_follow_up
+    arguments:
+      sent_mail_urn: {from: input, path: sent_mail_urn}
+      to: {from: input, path: to}
+      text: {from: result, path: text}

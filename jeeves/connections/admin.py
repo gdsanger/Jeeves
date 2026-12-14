@@ -5,7 +5,15 @@ from django.contrib import admin
 from django.utils.translation import gettext_lazy as _
 
 from .catalogue import classify_tool, classify_tools
-from .models import Connection, Mailbox, MailMessage, OAuthGrant, Tool, ToolInvocation
+from .models import (
+    Connection,
+    Mailbox,
+    MailMessage,
+    OAuthGrant,
+    SentMail,
+    Tool,
+    ToolInvocation,
+)
 
 
 class ConnectionForm(forms.ModelForm):
@@ -115,7 +123,16 @@ class ToolInvocationAdmin(admin.ModelAdmin):
 
 @admin.register(Mailbox)
 class MailboxAdmin(admin.ModelAdmin):
-    list_display = ["address", "folder", "connection", "enabled", "baseline_at", "last_sync_at"]
+    list_display = [
+        "address",
+        "folder",
+        "connection",
+        "enabled",
+        "watch_sent",
+        "baseline_at",
+        "last_sync_at",
+    ]
+    readonly_fields = ["sent_baseline_at", "sent_sync_error"]
 
 
 @admin.register(MailMessage)
@@ -143,6 +160,21 @@ class OAuthGrantAdmin(admin.ModelAdmin):
     list_display = ["connection", "status", "expires_at", "error_type"]
     fields = ["connection", "status", "issuer", "client_id", "scope", "expires_at", "error_type"]
     readonly_fields = fields
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(SentMail)
+class SentMailAdmin(admin.ModelAdmin):
+    """Read-only: sent mail is recorded from Sent Items; the person decides in the app."""
+
+    list_display = ["subject", "recipient", "mailbox", "sent_at", "status", "reason"]
+    list_filter = ["status", "reason", "mailbox"]
+    readonly_fields = [f.name for f in SentMail._meta.fields]
 
     def has_add_permission(self, request):
         return False

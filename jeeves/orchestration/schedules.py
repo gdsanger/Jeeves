@@ -47,6 +47,14 @@ SYSTEM = {
         "cron": None,
         "args": None,
     },
+    # Jeeves checks itself (ADR 0081); the interval is also the dashboard's staleness clock.
+    "jeeves:health": {
+        "func": "jeeves.orchestration.jobs.check_health",
+        "schedule_type": Schedule.MINUTES,
+        "minutes": settings.JEEVES_HEALTH_INTERVAL_MINUTES,
+        "cron": None,
+        "args": None,
+    },
     "jeeves:calendar": {
         "func": "jeeves.orchestration.jobs.sync_calendars",
         "schedule_type": Schedule.MINUTES,
@@ -70,6 +78,22 @@ SYSTEM = {
     },
     "jeeves:experience": {
         "func": "jeeves.orchestration.jobs.condense_experience",
+        "schedule_type": Schedule.HOURLY,
+        "minutes": None,
+        "cron": None,
+        "args": None,
+    },
+    # Sent Items for follow-ups (ADR 0079): no model call, the short cluster timeout applies.
+    "jeeves:sent-mail": {
+        "func": "jeeves.orchestration.jobs.poll_sent_mail",
+        "schedule_type": Schedule.MINUTES,
+        "minutes": 10,
+        "cron": None,
+        "args": None,
+    },
+    # Queues the reminder skill for due follow-ups; the skill runs in its own task.
+    "jeeves:follow-ups": {
+        "func": "jeeves.orchestration.jobs.draft_follow_ups",
         "schedule_type": Schedule.HOURLY,
         "minutes": None,
         "cron": None,

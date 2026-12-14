@@ -14,6 +14,22 @@
   </div>
   {% if autonomy.changed_at %}<p class="muted small">{% blocktranslate with when=autonomy.changed_at|date:"d.m.Y H:i" %}Zuletzt geändert am {{ when }}.{% endblocktranslate %}</p>{% endif %}
 </section>
+<section class="card {% if health.state == 'error' %}needs{% endif %}" id="gesundheit">
+  <h2>{% translate "Gesundheit" %}<span class="muted small" style="margin-left:auto;letter-spacing:0;text-transform:none">{% if health.checked_at %}{% blocktranslate with when=health.checked_at|date:"d.m. H:i" %}geprüft {{ when }}{% endblocktranslate %}{% else %}{% translate "noch nicht geprüft" %}{% endif %}</span></h2>
+  {% if health.stale %}<p class="status-error">{% translate "Die Prüfungen sind seit über 30 Minuten nicht gelaufen. Vermutlich läuft der Worker nicht; dann bleiben auch Mail-Abruf, Index und Zeitpläne stehen. Auf dem Server: jc ps, jc logs worker." %}</p>{% endif %}
+  <p class="muted small">{% translate "Jeeves prüft alle 10 Minuten seine Dienste. Eine Störung erscheint zusätzlich unter „Braucht dich“; repariert wird nichts automatisch." %}</p>
+  <table>
+    <tr><th></th><th>{% translate "Prüfung" %}</th><th>{% translate "Befund" %}</th><th>{% translate "seit" %}</th></tr>
+    {% for r in health.rows %}
+    <tr>
+      <td><span class="dot {% if r.state == 'error' %}red{% else %}{{ r.state }}{% endif %}" title="{{ r.get_state_display }}"></span></td>
+      <td>{% if r.url %}<a href="{{ r.url }}">{{ r.label }}</a>{% else %}{{ r.label }}{% endif %}</td>
+      <td>{{ r.reason }}{% if r.detail %}<div class="muted small">{{ r.detail }}</div>{% endif %}</td>
+      <td class="small">{{ r.since|date:"d.m. H:i" }}</td>
+    </tr>
+    {% empty %}<tr><td colspan="4" class="muted">{% translate "Noch keine Ergebnisse. Die erste Prüfung läuft spätestens 10 Minuten nach dem Start des Workers." %}</td></tr>{% endfor %}
+  </table>
+</section>
 <section class="card" id="autonomiegrad">
   <h2>{% translate "Autonomiegrad je Skill" %}<span class="muted small" style="margin-left:auto;letter-spacing:0;text-transform:none">{% blocktranslate with d=degree.window_days %}letzte {{ d }} Tage{% endblocktranslate %}</span></h2>
   <p class="muted small">{% blocktranslate with p=degree.month.percent|default_if_none:"–" a=degree.month.autonomous n=degree.month.total %}{{ a }} von {{ n }} Fällen liefen ohne dich ({{ p }} %). Ein Fall ist ein abgeschlossener Auftrag oder ein Vorschlag eines Abgleichs; Hinweise unter „Braucht dich“ zählen nicht.{% endblocktranslate %}</p>

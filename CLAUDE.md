@@ -44,7 +44,8 @@ Contract tests that guard these rules are named after the rule
     the mail's thread (`createReply`).
     Nothing is ever hard-deleted or moved elsewhere; a skill's draft is sent by Christian in
     Outlook. Besides that reply only a chat mail is sent (`send_mail`, `send_forward`, one
-    recipient each, ADR 0074) and the morning briefing to Christian himself (ADR 0080);
+    recipient each, ADR 0074), a follow-up in the thread of a sent mail to its one recipient
+    (`send_follow_up`, ADR 0079) and the morning briefing to Christian himself (ADR 0080);
     calendars are only read (ADR 0049). All are
     built-in tools behind the tool gate (`jeeves.connections.m365_tools`); the recipient comes
     from the mail or, for a draft or forward, from what the person typed, never from a model.
@@ -180,20 +181,31 @@ Contract tests that guard these rules are named after the rule
     closest ones above a threshold, never attached (ADR 0076). Skills on a matter come from
     `suggest_for: [matter]`, inputs built by code, the matter in its own `<matter>` section
     (ADR 0065).
-  - Support cases live only in `jeeves.orchestration.support`: a click on a source starts the
-    skill `support-case`, which writes nothing; code applies its result and never over the
-    person's edit. Issue and answer leave Jeeves only as category C proposals built from the
-    case as the person left it (`create_item` with project/type from rules, `draft_mail` to the
-    mail's sender). The code research (`jeeves.agents.code_research`, the one Agent SDK runtime)
-    only reads: `Read`/`Grep`/`Glob` inside a fresh shallow clone, a `PreToolUse` guard on every
-    call, no repository settings; the repository comes from a rule (`github_repo`), the GitHub
-    token is read-only. Price and budget are checked before, the session is capped and booked
-    from our price table; an interrupted research is never restarted (ADR 0057).
+  - Support cases live only in `jeeves.orchestration.support`: a click on a source, a request
+    typed in the support area or `create_support_case` over MCP starts the skill
+    `support-case`, which writes nothing; references (files, matter, Agira item) are the
+    person's and reach it as sections built by code. Code applies its result and never over the
+    person's edit; a follow-up (`ask`) revises the drafts as they stood when asked, and its
+    reply is stored on the case (ADR 0078). Issue and answer leave Jeeves only as category C
+    proposals built from the case as the person left it (`create_item` with project/type from
+    rules, `draft_mail` to the mail's sender, or for a case without a mail a new mail through
+    `outgoing_mail` to the address the person typed). The code research
+    (`jeeves.agents.code_research`, the one Agent SDK runtime) only reads: `Read`/`Grep`/`Glob`
+    inside a fresh shallow clone, a `PreToolUse` guard on every call, no repository settings;
+    the repository comes from a rule (`github_repo`), the GitHub token is read-only. Price and
+    budget are checked before, the session is capped and booked from our price table; an
+    interrupted research is never restarted (ADR 0057).
   - Reconcilers (`jeeves.orchestration.reconcile`) keep a business application in step without
     a model: a *read* tool finds the cases, each becomes one proposal with a declared action
     (idempotent per case via an event), rules decide, category A runs by rule unless paused.
     The Agira merge reconciler records only merges Agira confirms with GitHub; Jeeves never
     merges (ADR 0038).
+  - Jeeves checks itself only through `jeeves.orchestration.health` (schedule `jeeves:health`):
+    code reads counts, timestamps, codes and the pull deployment's state files, stores one
+    `HealthCheck` row per finding and raises a `health` notice for an error (deterministic ones
+    at once, others from the second run). A check repairs nothing; its only call besides
+    reading is one embedding probe while chunks wait. A page view never probes; stale checks
+    (worker down) are judged at display time (ADR 0081).
   - The degree of autonomy is counted by code only in `jeeves.orchestration.autonomy`, from tasks
     and proposals; notices are never cases, and a "Kandidat für A" is a hint, never a rule change
     (ADR 0045).
@@ -205,6 +217,12 @@ Contract tests that guard these rules are named after the rule
     a named sender or the context labels and asks when it is unclear, never guesses; the
     proposal is category C, fixed, and is sent once after approval in the app (ADR 0074,
     ADR 0077).
+  - Following up on sent mail lives only in `jeeves.orchestration.follow_ups`: Sent Items are
+    read from a baseline, code (never a model) decides whether a mail waits for an answer (one
+    To recipient, a question or request), an answer in the same thread ends the wait, an
+    out-of-office reply does not. A due mail gets one reminder draft (category C) whose
+    mailbox, mail and recipient come from the stored sent mail; a reminder whose mail was
+    answered meanwhile expires and its tool refuses (ADR 0079).
   - The morning briefing is built only by `jeeves.orchestration.briefing`, by code from the
     dashboard's snapshots, no model, once a day. Its mail is the one write without approval:
     mailbox and recipient from settings only, the recipient must be one of Jeeves' own mailboxes,

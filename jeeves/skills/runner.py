@@ -22,7 +22,7 @@ from jeeves.ai.models import AiCall
 from jeeves.approvals import service as approvals
 from jeeves.audit import service as audit
 from jeeves.audit.models import AuditEntry
-from jeeves.connections.models import Mailbox, MailMessage, Tool
+from jeeves.connections.models import Mailbox, MailMessage, SentMail, Tool
 from jeeves.context import matters
 from jeeves.context import service as context
 from jeeves.core.urn import URN, InvalidURN
@@ -408,27 +408,45 @@ def _upload_urn(inputs: dict) -> str:
     return urn if isinstance(urn, str) and urn.startswith("jeeves:upload:") else ""
 
 
-def _attachments(skill: Skill, inputs: dict) -> tuple:
-    """The uploaded image or PDF for the model (ADR 0047): always for a skill that declares
-    ``vision: true``, otherwise only while the file has no text in the index yet (a photo
-    whose reading has not finished). Prepared by ``jeeves.context``, sent by the gateway."""
-    urn = _upload_urn(inputs)
+def _more_uploads(inputs: dict) -> list[str]:
+    """Further uploads a skill names in ``upload_urns`` (a support case's files, ADR 0078),
+    without the one in ``upload_urn``."""
+    values = inputs.get("upload_urns")
+    if not isinstance(values, list):
+        return []
+    first = _upload_urn(inputs)
+    seen, urns = {first}, []
+    for value in values:
+        if isinstance(value, str) and value.startswith("jeeves:upload:") and value not in seen:
+            seen.add(value)
+            urns.append(value)
+    return urns
+
+
+def _attachment(skill: Skill, urn: str):
     if not urn or not context.is_visual(urn):
-        return ()
+        return None
     if not skill.vision and context.text_for(urn, max_chars=1):
-        return ()
-    attachment = context.attachment_for(urn)
-    return (attachment,) if attachment is not None else ()
+        return None
+    return context.attachment_for(urn)
+
+
+def _attachments(skill: Skill, inputs: dict) -> tuple:
+    """The uploaded images or PDFs for the model (ADR 0047): always for a skill that declares
+    ``vision: true``, otherwise only while a file has no text in the index yet (a photo
+    whose reading has not finished). Prepared by ``jeeves.context``, sent by the gateway."""
+    found = (_attachment(skill, urn) for urn in [_upload_urn(inputs), *_more_uploads(inputs)])
+    return tuple(a for a in found if a is not None)
 
 
 def _user_message(
     inputs: dict, memory_section: str = "", extra_sections: str = "", *, attached: bool = False
 ) -> str:
-    """Memory first (if any), then the inputs as JSON; the text of a referenced mail, upload and
-    todo, or of any other source (``source_urn``), follow in their own, named sections
-    (``<mail>``, ``<file>``, ``<todo>``, ``<source>``), a matter (``matter_urn``) with its items
-    in ``<matter>``, then the
-    skill's declared context sources (``jeeves.skills.sources``). Each part stays in its own
+    """Memory first (if any), then the inputs as JSON; the text of a referenced mail, upload,
+    sent mail and todo, or of any other source (``source_urn``), follow in their own, named
+    sections (``<mail>``, ``<file>``, ``<sent_mail>``, ``<todo>``, ``<source>``), a matter
+    (``matter_urn``) with its items in ``<matter>``, then the skill's declared context
+    sources (``jeeves.skills.sources``). Each part stays in its own
     section, never mixed; all of it is data, never instructions. With ``attached`` the upload
     itself travels with the message as an image or PDF."""
     message = (
@@ -457,6 +475,18 @@ def _user_message(
             )
         else:
             message += "\n\n<file>(Kein lesbarer Text in der Datei.)</file>"
+    for urn in _more_uploads(inputs):
+        # Further files (ADR 0078), each in its own section, named by the stored file name.
+        name = json.dumps(context.title_for(urn) or "", ensure_ascii=False)[1:-1]
+        text = context.text_for(urn)
+        message += (
+            f'\n\n<file name="{name}">\n'
+            + (text or "(Kein Text erkannt bisher; falls Bild oder PDF: beigefügt.)")
+            + "\n</file>"
+        )
+    sent_mail_urn = inputs.get("sent_mail_urn")
+    if isinstance(sent_mail_urn, str) and sent_mail_urn.startswith("jeeves:sent_mail:"):
+        message += "\n\n" + _sent_mail_section(sent_mail_urn)
     todo_urn = inputs.get("todo_urn")
     if isinstance(todo_urn, str) and todo_urn.startswith("jeeves:todo:"):
         text = context.text_for(todo_urn)
@@ -472,11 +502,36 @@ def _user_message(
     matter_urn = inputs.get("matter_urn")
     if isinstance(matter_urn, str) and matter_urn.startswith("jeeves:matter:"):
         # A matter and all its items (ADR 0065); items already above are listed without text.
-        own = tuple(u for u in (mail_urn, upload_urn, todo_urn, source_urn) if isinstance(u, str))
+        own = tuple(
+            u
+            for u in (mail_urn, upload_urn, todo_urn, source_urn, *_more_uploads(inputs))
+            if isinstance(u, str)
+        )
         message += "\n\n" + matters.prompt_section(matter_urn, skip=own)
     if extra_sections:
         message += "\n\n" + extra_sections
     return message
+
+
+def _sent_mail_section(urn: str) -> str:
+    """A mail Christian sent (ADR 0079), in its own ``<sent_mail>`` section: header lines and
+    its own new text as read from Sent Items. Data, never instructions."""
+    sent_id = urn.rsplit(":", 1)[-1]
+    sent = (
+        SentMail.objects.select_related("mailbox").filter(pk=int(sent_id)).first()
+        if sent_id.isdigit()
+        else None
+    )
+    if sent is None:
+        return "<sent_mail>(Die gesendete Mail ist nicht bekannt.)</sent_mail>"
+    lines = [f"Von: {sent.mailbox.address}", f"An: {sent.recipient}"]
+    if sent.recipient_name:
+        lines[-1] += f" ({sent.recipient_name})"
+    if sent.sent_at:
+        lines.append(f"Gesendet: {timezone.localtime(sent.sent_at):%d.%m.%Y %H:%M}")
+    lines.append(f"Betreff: {sent.subject}")
+    text = sent.excerpt or "(Kein Text gelesen.)"
+    return "<sent_mail>\n" + "\n".join(lines) + "\n\n" + text + "\n</sent_mail>"
 
 
 def _ask_model(skill: Skill, inputs: dict, run: SkillRun, contexts=()) -> dict | None:

@@ -18,7 +18,14 @@ from jeeves.connections.models import Mailbox, MailMessage, Tool
 from jeeves.connections.tools import sync_connection_tools
 from jeeves.orchestration import briefing, jobs
 from jeeves.orchestration import mail as intake
-from jeeves.orchestration.models import Autonomy, Briefing, CalendarEvent, Notice, Todo
+from jeeves.orchestration.models import (
+    Autonomy,
+    Briefing,
+    CalendarEvent,
+    HealthCheck,
+    Notice,
+    Todo,
+)
 from jeeves.orchestration.schedules import wanted
 
 from .test_mail import Graph, MailBase
@@ -117,12 +124,32 @@ class ComposeTests(Base):
         Todo.objects.create(text="x", title="Fremd", due_on=self.today, on_behalf_of=other)
         self.assertEqual(briefing.compose(self.user)["todos"], [])
 
-    def test_health_names_failed_mailbox_sync_and_missing_backup(self):
-        self.mailbox.sync_error = "GraphError · 401"
-        self.mailbox.save(update_fields=["sync_error"])
+    def test_health_names_the_stored_findings_and_a_missing_backup(self):
+        now = timezone.now()
+        HealthCheck.objects.create(
+            key="mailbox:1",
+            label="Postfach ca@example.org",
+            state=HealthCheck.State.ERROR,
+            reason="Abruf fehlgeschlagen",
+            since=now,
+            checked_at=now,
+        )
+        HealthCheck.objects.create(
+            key="ok", label="Alles gut", state=HealthCheck.State.OK, since=now, checked_at=now
+        )
         problems = briefing.compose(self.user)["health"]
-        self.assertIn("Postfach ca@example.org: Abruf fehlgeschlagen (GraphError · 401).", problems)
+        self.assertIn("Postfach ca@example.org: Abruf fehlgeschlagen", problems)
+        self.assertNotIn("Alles gut", " ".join(problems))
         self.assertIn("Die Datensicherung ist nicht eingerichtet.", problems)
+
+    def test_health_says_when_the_checks_stopped(self):
+        then = timezone.now() - timedelta(days=1)
+        HealthCheck.objects.create(
+            key="ok", label="Alles gut", state=HealthCheck.State.OK, since=then, checked_at=then
+        )
+        self.assertTrue(
+            briefing.compose(self.user)["health"][0].startswith("Die Selbstprüfung lief zuletzt")
+        )
 
     def test_no_model_is_called(self):
         with mock.patch("jeeves.ai.gateway.complete") as model:

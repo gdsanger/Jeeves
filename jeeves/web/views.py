@@ -36,6 +36,8 @@ from jeeves.memory.models import Experience, Fact
 from jeeves.orchestration import (
     archive,
     dashboard,
+    follow_ups,
+    health,
     kigis_drafts,
     notices,
     outgoing_mail,
@@ -92,7 +94,10 @@ from .forms import (
     SkillChatForm,
     SourceMailForm,
     SourceSearchForm,
+    SupportAnswerMailForm,
+    SupportAskForm,
     SupportCaseForm,
+    SupportNewForm,
     TodoCaptureForm,
     TodoForm,
     ToolClassifyForm,
@@ -339,6 +344,7 @@ def proposal_detail(request, pk: int):
             "has_mail_editor": proposal.status == Proposal.Status.PENDING
             and any(a["mail_body"] for a in actions),
             "can_repropose": approvals.can_repropose(proposal),
+            "limits_reached": approvals.limits_reached(proposal),
             "retried_by": Proposal.objects.filter(retry_of=proposal).first(),
             "sentry_issue": sentry.short_id_of(proposal),
             "sentry_notice": sentry.notice_of(proposal),
@@ -835,6 +841,7 @@ def control_room(request):
             "nav": "control",
             "autonomy": Autonomy.current(),
             "degree": autonomy_degree.overview(request.user),
+            "health": health.overview(),
             "rows": rows,
             "open_count": Task.objects.filter(
                 on_behalf_of=request.user, status__in=Task.OPEN
@@ -1256,6 +1263,16 @@ def mail_page(request):
     )
 
 
+FOLLOW_UP_PROBLEMS = {
+    "closed": gettext_lazy("Die Mail wartet nicht mehr auf eine Antwort."),
+    "recipient": gettext_lazy(
+        "Die Mail ging nicht an genau einen Empfänger: dafür schlage ich keine Erinnerung vor."
+    ),
+    "open_proposal": gettext_lazy("Eine Erinnerung wartet schon auf deine Freigabe."),
+    "no_skill": gettext_lazy("Kein Skill für Erinnerungen eingerichtet."),
+}
+
+
 NEW_MAIL_PROBLEMS = {
     "unknown_sender": gettext_lazy("Dieses Postfach gibt es nicht (mehr). Bitte neu wählen."),
     "no_sender": gettext_lazy("Bitte ein Postfach wählen."),
@@ -1268,6 +1285,64 @@ NEW_MAIL_PROBLEMS = {
         "Werkzeuge abrufen und „send_mail“ als schreibend einstufen."
     ),
 }
+
+
+@login_required
+def follow_ups_page(request):
+    """Sent mail waiting for an answer (ADR 0079), plus what recently stopped waiting."""
+    return render(
+        request,
+        "web/follow_ups.html",
+        {
+            "nav": "mail",
+            "rows": follow_ups.waiting(),
+            "recent": follow_ups.recent(),
+            "days": settings.JEEVES_FOLLOW_UP_DAYS,
+            "today": timezone.localdate(),
+            "senders": follow_ups.senders(),
+        },
+    )
+
+
+@login_required
+@require_POST
+def follow_up_action(request, pk: int, action: str):
+    sent = follow_ups.get(pk)
+    if sent is None:
+        raise Http404
+    try:
+        if action == "erledigt":
+            follow_ups.dismiss(sent, by_user=request.user)
+            messages.success(request, _("Erledigt: dafür schlage ich keine Erinnerung vor."))
+        elif action in ("warten", "spaeter"):
+            day = None
+            raw = request.POST.get("day", "").strip()
+            if raw:
+                try:
+                    day = timezone.datetime.fromisoformat(raw).date()
+                except ValueError:
+                    messages.error(request, _("Das Datum ist nicht lesbar."))
+                    return redirect("web:follow_ups")
+            elif action == "spaeter":
+                day = timezone.localdate() + timedelta(days=settings.JEEVES_FOLLOW_UP_DAYS)
+            sent = follow_ups.watch(sent, day=day, by_user=request.user)
+            messages.success(
+                request,
+                _("Sehr wohl. Ich fasse am %(day)s nach, wenn bis dahin keine Antwort kommt.")
+                % {"day": sent.follow_up_on.strftime("%d.%m.")},
+            )
+        elif action == "entwerfen":
+            follow_ups.draft_now(sent, by_user=request.user)
+            messages.success(
+                request, _("Ich entwerfe die Erinnerung. Sie kommt zur Freigabe in den Eingang.")
+            )
+        else:
+            raise Http404
+    except follow_ups.FollowUpError as exc:
+        messages.error(request, FOLLOW_UP_PROBLEMS.get(exc.reason, str(exc)))
+    if request.POST.get("next") == "home":
+        return redirect("web:home")
+    return redirect("web:follow_ups")
 
 
 @login_required
@@ -1930,16 +2005,57 @@ def _support_rule_url(case: SupportCase) -> str:
 SUPPORT_BACK = ("web:mail", "web:support_cases", "web:context", "web:home")
 
 
+def _support_new_form(request, data=None, files=None):
+    return SupportNewForm(data, files, matters=matter_service.open_matters(request.user))
+
+
 @login_required
 def support_cases(request):
-    cases = SupportCase.objects.filter(on_behalf_of=request.user)
+    """The support area (ADR 0078): start a case directly, and the cases as a work list."""
+    if request.method == "POST":
+        form = _support_new_form(request, request.POST, request.FILES)
+        if form.is_valid():
+            data = form.cleaned_data
+            try:
+                case = support.create(
+                    data["text"],
+                    by_user=request.user,
+                    product=data["product"],
+                    files=data["files"],
+                    matter_urn=data["matter"],
+                    agira_item=data["agira_item"],
+                )
+            except orchestration.OfferError as exc:
+                _support_problem(request, exc)
+            else:
+                messages.success(request, _("Sehr wohl, ich arbeite den Fall aus."))
+                return redirect("web:support_case", pk=case.pk)
+    else:
+        form = _support_new_form(request)
+    cases = list(SupportCase.objects.filter(on_behalf_of=request.user)[:200])
+    open_cases = [c for c in cases if c.is_open]
+    closed = [c for c in cases if not c.is_open][:30]
+    totals = support.costs_by_case(open_cases + closed)
+    for case in open_cases + closed:
+        case.cost_total = totals.get(case.pk)
+    busy = [
+        c
+        for c in open_cases
+        if c.status == SupportCase.Status.ANALYSING or c.research == SupportCase.Research.RUNNING
+    ]
+    waiting = [c for c in open_cases if c not in busy]
     return render(
         request,
         "web/support_cases.html",
         {
             "nav": "support",
-            "open": [c for c in cases if c.is_open],
-            "closed": [c for c in cases if not c.is_open][:30],
+            "form": form,
+            "products": support.known_products(),
+            "waiting": waiting,
+            "busy": busy,
+            "open": open_cases,
+            "closed": closed,
+            "open_costs": sum((c.cost_total or 0 for c in open_cases), 0),
         },
     )
 
@@ -1972,6 +2088,7 @@ def support_case(request, pk: int):
     else:
         form = SupportCaseForm(instance=case)
     missing = support.missing_rule(case) if case.status == SupportCase.Status.READY else []
+    mailboxes = [] if case.is_mail else outgoing_mail.senders()
     return render(
         request,
         "web/support_case.html",
@@ -1979,6 +2096,20 @@ def support_case(request, pk: int):
             "nav": "support",
             "case": case,
             "form": form,
+            "ask_form": SupportAskForm(),
+            "answer_mail_form": SupportAnswerMailForm(
+                mailboxes=mailboxes, initial={"subject": case.title}
+            ),
+            "has_mailboxes": bool(mailboxes),
+            "conversation": list(case.messages.all()),
+            "files": support.files(case),
+            "matter": (
+                matter_service.get(
+                    int(case.matter_urn.removeprefix("jeeves:matter:")), request.user
+                )
+                if case.matter_urn.removeprefix("jeeves:matter:").isdigit()
+                else None
+            ),
             "costs": support.costs(case),
             "research_task": support.research_task(case),
             "research_ready": bool(case.code_question.strip()) and "github_repo" not in missing,
@@ -1999,6 +2130,48 @@ def _source_link(source_urn: str) -> str:
         return reverse("web:source", args=[source_urn])
     except NoReverseMatch:  # an URN the route does not accept gets no link
         return ""
+
+
+@login_required
+@require_POST
+def support_ask(request, pk: int):
+    """A follow-up question on the case (ADR 0078)."""
+    case = get_object_or_404(SupportCase, pk=pk, on_behalf_of=request.user)
+    form = SupportAskForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, _("Die Rückfrage ist leer oder zu lang."))
+    else:
+        try:
+            support.ask(case, form.cleaned_data["text"], by_user=request.user)
+        except orchestration.OfferError as exc:
+            _support_problem(request, exc)
+        else:
+            messages.success(request, _("Sehr wohl, ich sehe es mir an."))
+    return redirect(reverse("web:support_case", args=[case.pk]) + "#gespraech")
+
+
+@login_required
+@require_POST
+def support_answer_mail(request, pk: int):
+    """The answer of a case without a mail as a new mail, sent after approval (ADR 0074)."""
+    case = get_object_or_404(SupportCase, pk=pk, on_behalf_of=request.user)
+    form = SupportAnswerMailForm(request.POST, mailboxes=outgoing_mail.senders())
+    if not form.is_valid():
+        messages.error(request, _("Bitte Postfach, Empfänger und Betreff angeben."))
+        return redirect("web:support_case", pk=case.pk)
+    try:
+        proposal = support.propose_answer_mail(
+            case,
+            by_user=request.user,
+            to=form.cleaned_data["to"],
+            subject=form.cleaned_data["subject"],
+            sender=form.cleaned_data["sender"],
+        )
+    except orchestration.OfferError as exc:
+        _support_problem(request, exc)
+        return redirect("web:support_case", pk=case.pk)
+    messages.success(request, _("Die Antwort liegt zur Freigabe im Eingang."))
+    return redirect("web:proposal", pk=proposal.pk)
 
 
 SUPPORT_ACTIONS = {

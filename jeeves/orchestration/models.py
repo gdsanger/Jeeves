@@ -474,10 +474,28 @@ class SupportCase(models.Model):
         UNCLEAR = "unclear", _("Ohne klares Ergebnis")
         FAILED = "failed", _("Fehlgeschlagen")
 
-    OPEN = (Status.ANALYSING, Status.READY, Status.FAILED)
+    class Origin(models.TextChoices):
+        SOURCE = "source", _("An einer Quelle")
+        APP = "app", _("Im Support-Bereich")
+        CHAT = "chat", _("Aus dem Claude-Chat")
 
-    source_urn = models.CharField(_("Quelle"), max_length=200, db_index=True)
+    OPEN = (Status.ANALYSING, Status.READY, Status.FAILED)
+    # Files a case started in the support area may carry (screenshots, logs, the customer's mail).
+    MAX_FILES = 5
+
+    # Empty for a case started directly in the support area (ADR 0078); then ``request_text``
+    # is the request, and ``source_title`` a short title code takes from its first line.
+    source_urn = models.CharField(_("Quelle"), max_length=200, db_index=True, blank=True)
     source_title = models.CharField(_("Titel der Quelle"), max_length=300, blank=True)
+    origin = models.CharField(
+        _("Angelegt"), max_length=10, choices=Origin.choices, default=Origin.SOURCE
+    )
+    # The question or problem as the person wrote or pasted it; never changed afterwards.
+    request_text = models.TextField(_("Frage / Problem"), blank=True)
+    # References the person gave: stored uploads (URNs), a matter, an Agira item number.
+    upload_urns = models.JSONField(default=list, blank=True)
+    matter_urn = models.CharField(_("Vorgang"), max_length=200, blank=True)
+    agira_item = models.PositiveIntegerField(_("Agira-Issue"), null=True, blank=True)
     status = models.CharField(
         _("Status"), max_length=10, choices=Status.choices, default=Status.ANALYSING
     )
@@ -520,7 +538,7 @@ class SupportCase(models.Model):
         ordering = ["-created_at", "-pk"]
 
     def __str__(self) -> str:
-        return self.issue_title or self.source_title or self.source_urn
+        return self.title
 
     @property
     def urn(self) -> URN:
@@ -533,6 +551,35 @@ class SupportCase(models.Model):
     @property
     def is_mail(self) -> bool:
         return self.source_urn.startswith("jeeves:mail:")
+
+    @property
+    def title(self) -> str:
+        return self.issue_title or self.source_title or self.source_urn
+
+
+class SupportCaseMessage(models.Model):
+    """One turn of the conversation on a support case (ADR 0078): the person's follow-up
+    question, or Jeeves' reply to it. Jeeves' text is the ``reply`` field of a ``support-case``
+    run, copied by code; shown escaped like all model text."""
+
+    class Role(models.TextChoices):
+        PERSON = "person", _("Du")
+        JEEVES = "jeeves", _("Jeeves")
+
+    case = models.ForeignKey(SupportCase, on_delete=models.CASCADE, related_name="messages")
+    role = models.CharField(max_length=10, choices=Role.choices)
+    text = models.TextField()
+    # The analysis task the question started (person) or that wrote the reply (Jeeves).
+    task_urn = models.CharField(max_length=200, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("Nachricht am Support-Fall")
+        verbose_name_plural = _("Nachrichten am Support-Fall")
+        ordering = ["created_at", "pk"]
+
+    def __str__(self) -> str:
+        return f"{self.get_role_display()}: {self.text[:60]}"
 
 
 class InfoAcknowledgement(models.Model):
@@ -637,6 +684,39 @@ class SkillChat(models.Model):
     @property
     def is_open(self) -> bool:
         return self.status in self.OPEN
+
+
+class HealthCheck(models.Model):
+    """Last result of one health check of Jeeves itself (ADR 0081).
+
+    Written only by ``jeeves.orchestration.health`` in the worker, read by the dashboard and
+    the control room, so a page view never probes a host. One row per check key (a mailbox, a
+    connection, a schedule); a check that is no longer reported is removed. Text is built by
+    code from codes and counts, never from content.
+    """
+
+    class State(models.TextChoices):
+        OK = "ok", _("In Ordnung")
+        WARN = "warn", _("Hinweis")
+        ERROR = "error", _("Störung")
+
+    key = models.CharField(max_length=120, unique=True)
+    label = models.CharField(_("Prüfung"), max_length=120)
+    state = models.CharField(_("Zustand"), max_length=5, choices=State.choices)
+    reason = models.CharField(_("Befund"), max_length=200, blank=True)
+    detail = models.CharField(_("Details"), max_length=300, blank=True)
+    url = models.CharField(_("Link"), max_length=500, blank=True)
+    # When the check entered its current state; ``checked_at`` is the last run.
+    since = models.DateTimeField()
+    checked_at = models.DateTimeField()
+
+    class Meta:
+        verbose_name = _("Gesundheitsprüfung")
+        verbose_name_plural = _("Gesundheitsprüfungen")
+        ordering = ["key"]
+
+    def __str__(self) -> str:
+        return f"{self.label}: {self.state}"
 
 
 class Briefing(models.Model):

@@ -21,6 +21,11 @@ sender in the mail's thread, each saved in Drafts.
 They exist for mails Christian asks for in a chat (``jeeves.orchestration.outgoing_mail``) and
 run only as an action of a category C proposal a person approved in the app.
 
+``send_follow_up`` (ADR 0079) sends a reminder in the thread of a mail Christian sent
+(``jeeves.orchestration.follow_ups``), to that mail's one recipient. Recipient and mail are
+target arguments; the tool checks the recipient against the stored sent mail and refuses once
+an answer has arrived, so an approval that comes too late sends nothing.
+
 ``list_calendar_events`` is the one reading tool (ADR 0049): the occurrences of a few days in
 one calendar of the tenant. It is meant to be classified as *read*; the calendars it may read
 are fixed by the connection (``calendar_addresses``), not by the caller.
@@ -45,7 +50,7 @@ from jeeves.core.urn import URN, InvalidURN
 from . import m365, mail_html
 from .catalogue import ToolSpec
 from .mcp_client import ToolResult
-from .models import Connection, Mailbox, MailMessage
+from .models import Connection, Mailbox, MailMessage, SentMail
 
 TARGET_ARGS = {
     "mark_mail": ["mail_urn"],
@@ -57,6 +62,7 @@ TARGET_ARGS = {
     "draft_reply": ["mail_urn"],
     "send_mail": ["mailbox_urn", "to"],
     "send_forward": ["mail_urn", "to"],
+    "send_follow_up": ["sent_mail_urn", "to"],
     "list_calendar_events": [],
 }
 CALENDAR_DAYS_MAX = 14
@@ -71,6 +77,7 @@ LABELS = {
 }
 
 MAIL_URN = {"type": "string", "pattern": "^jeeves:mail:[0-9]+$"}
+SENT_MAIL_URN = {"type": "string", "pattern": "^jeeves:sent_mail:[0-9]+$"}
 # The body as a person edited it in the app's HTML editor (ADR 0073). Sanitized by code before
 # it is sent; never written by a model.
 HTML_BODY = {
@@ -87,6 +94,7 @@ MAIL_BODY_ARGS = {
     "draft_mail_with_file": "text",
     "send_mail": "text",
     "send_forward": "comment",
+    "send_follow_up": "text",
 }
 MAILBOX_URN = {"type": "string", "pattern": "^jeeves:mailbox:[0-9]+$"}
 SUBJECT_MAX = 255
@@ -262,6 +270,27 @@ TOOLS = [
         annotations={"readOnlyHint": False, "destructiveHint": False},
     ),
     ToolSpec(
+        name="send_follow_up",
+        description=(
+            "Send a short reminder in the thread of a mail Christian sent and got no answer to, "
+            "to that mail's one recipient, from the mailbox it was sent from, with the "
+            "mailbox's signature. Refused once an answer has arrived. Sending cannot be undone: "
+            "only for a proposal Christian approved in the app."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "sent_mail_urn": SENT_MAIL_URN,
+                "to": {"type": "string", "format": "email"},
+                "text": {"type": "string", "minLength": 1},
+                "html": HTML_BODY,
+            },
+            "required": ["sent_mail_urn", "to", "text"],
+            "additionalProperties": False,
+        },
+        annotations={"readOnlyHint": False, "destructiveHint": False},
+    ),
+    ToolSpec(
         name="list_calendar_events",
         description=(
             "List the appointments in one calendar of this tenant for a few days: subject, "
@@ -374,6 +403,44 @@ class M365Tools:
             result["filename"] = attachment.name
         return _ok(result)
 
+    def _follow_up(self, arguments: dict) -> ToolResult:
+        try:
+            parsed = URN.parse(str(arguments.get("sent_mail_urn")))
+        except InvalidURN:
+            parsed = None
+        if parsed is None or (parsed.system, parsed.type) != ("jeeves", "sent_mail"):
+            return _error("Not a sent mail URN.")
+        sent = (
+            SentMail.objects.select_related("mailbox__connection")
+            .filter(pk=int(parsed.id) if parsed.id.isdigit() else 0)
+            .filter(mailbox__connection=self.connection)
+            .first()
+        )
+        if sent is None:
+            return _error("Sent mail not found in this connection.")
+        to = arguments.get("to")
+        if not isinstance(to, str) or not sent.recipient or to.lower() != sent.recipient.lower():
+            return _error("A follow-up goes to the recipient of the sent mail only.")
+        if sent.status != SentMail.Status.WATCHING:
+            # Answered, written again or closed after the proposal was made: send nothing.
+            return _error("The mail is no longer waiting for an answer.")
+        text = arguments.get("text")
+        if not isinstance(text, str) or not text.strip():
+            return _error("Empty text.")
+        graph = self.graph or m365.GraphClient(self.connection)
+        try:
+            m365.reply_to_one(
+                sent.mailbox,
+                sent.graph_id,
+                sent.recipient,
+                mail_html.body(arguments, "text"),
+                client=graph,
+            )
+        except m365.GraphError as exc:
+            return _error(f"Graph error {exc.status or exc.code}.")
+        SentMail.objects.filter(pk=sent.pk).update(reminders=sent.reminders + 1)
+        return _ok({"sent_mail_urn": str(sent.urn), "to": sent.recipient, "sent": True})
+
     def _calendar(self, arguments: dict) -> ToolResult:
         calendar = arguments.get("calendar")
         if not isinstance(calendar, str) or calendar.lower() not in calendar_addresses(
@@ -432,6 +499,8 @@ class M365Tools:
             return self._draft(arguments, with_file=True)
         if name == "send_mail":
             return self._draft(arguments, send=True)
+        if name == "send_follow_up":
+            return self._follow_up(arguments)
         mail = self._mail(arguments.get("mail_urn"))
         if mail is None:
             return _error("Mail not found in this connection.")

@@ -607,7 +607,7 @@ BOARD_SOURCES = frozenset(w.source for w in WATCHES if not w.needs_you)
 
 
 # Notices Jeeves raises about itself (no watch, no tool): source -> label.
-INTERNAL_SOURCES = {"backup": "Datensicherung"}
+INTERNAL_SOURCES = {"backup": "Datensicherung", "health": "Jeeves selbst"}
 
 
 def source_label(source: str) -> str:
@@ -760,7 +760,9 @@ def poll_notices() -> None:
         poll_watch(watch, on_behalf_of=user)
 
 
-def raise_internal(source: str, key: str, *, title: str, reason: str, detail: str, on_behalf_of):
+def raise_internal(
+    source: str, key: str, *, title: str, reason: str, detail: str, on_behalf_of, url: str = ""
+):
     """Open (or refresh) a notice about Jeeves itself, e.g. a failed backup (ADR 0044).
 
     Same lifecycle as a watched notice: it stays until ``resolve_internal`` is called for its
@@ -781,18 +783,21 @@ def raise_internal(source: str, key: str, *, title: str, reason: str, detail: st
         notice.title = title
         notice.reason = reason
         notice.detail = detail
+        notice.url = url
         notice.last_seen_at = now
         notice.resolved_at = None
         notice.save()
     return notice
 
 
-def resolve_internal(source: str) -> int:
+def resolve_internal(source: str, keys=None) -> int:
+    """Resolve the open notices of an internal source; with ``keys`` only those."""
     if source not in INTERNAL_SOURCES:
         raise ValueError(source)
-    return Notice.objects.filter(source=source, resolved_at__isnull=True).update(
-        resolved_at=timezone.now()
-    )
+    notices = Notice.objects.filter(source=source, resolved_at__isnull=True)
+    if keys is not None:
+        notices = notices.filter(key__in=list(keys))
+    return notices.update(resolved_at=timezone.now())
 
 
 SENTRY_SKILL = "sentry-to-agira"

@@ -2,7 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-12-14
-- Refines: ADR 0018, ADR 0035, ADR 0046, ADR 0049, ADR 0055, ADR 0074
+- Refines: ADR 0018, ADR 0035, ADR 0046, ADR 0049, ADR 0055, ADR 0074, ADR 0081
 
 ## Context
 
@@ -19,8 +19,8 @@ after a click in the app (ADR 0035, ADR 0074).
 - **Built by code, no model.** `jeeves.orchestration.briefing` puts together today's
   appointments, todos due or up for follow-up, "Braucht dich" (open proposals and notices),
   proposals whose approval ends today, unread info mail, the KiGis and Agira boards and what is
-  wrong with Jeeves itself (failed AI call or connection, mailbox sync error, backup failed,
-  stale or not set up, AI costs at 80 % of the budget). It reads the snapshots the other jobs
+  wrong with Jeeves itself: the stored findings of its health checks (ADR 0081), a stopped
+  check run, the last AI call and the backup. It reads the snapshots the other jobs
   keep; it calls no model and no business application, so it costs nothing and never waits
   for a host. The headline is a sentence built by code from the counts.
 - **Once a day, stored.** Schedule `jeeves:briefing` (`JEEVES_BRIEFING_CRON`, default weekdays

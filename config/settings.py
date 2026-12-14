@@ -232,6 +232,20 @@ JEEVES_SEARCH_SIMILARITY_FLOOR = env.float("JEEVES_SEARCH_SIMILARITY_FLOOR", def
 JEEVES_SEARCH_SIMILARITY_CEILING = env.float("JEEVES_SEARCH_SIMILARITY_CEILING", default=0.75)
 JEEVES_SEARCH_WEAK_BELOW = env.int("JEEVES_SEARCH_WEAK_BELOW", default=40)
 JEEVES_EXPERIENCE_WINDOW_DAYS = 90
+# Health checks of Jeeves itself (ADR 0081), schedule jeeves:health. The interval also decides
+# when the dashboard calls the checks themselves stuck (3 intervals without a run).
+JEEVES_HEALTH_INTERVAL_MINUTES = 10
+JEEVES_HEALTH_MAIL_STALE_MINUTES = env.int("JEEVES_HEALTH_MAIL_STALE_MINUTES", default=30)
+JEEVES_HEALTH_EMBED_STALE_MINUTES = env.int("JEEVES_HEALTH_EMBED_STALE_MINUTES", default=60)
+JEEVES_HEALTH_PULL_STALE_MINUTES = env.int("JEEVES_HEALTH_PULL_STALE_MINUTES", default=60)
+JEEVES_HEALTH_LIMIT_WARN_PERCENT = env.int("JEEVES_HEALTH_LIMIT_WARN_PERCENT", default=80)
+JEEVES_HEALTH_BUDGET_WARN_PERCENT = env.int("JEEVES_HEALTH_BUDGET_WARN_PERCENT", default=90)
+JEEVES_HEALTH_FAILURE_WINDOW_HOURS = 2
+JEEVES_HEALTH_FAILURES_ERROR = 3
+# State files of the pull deployment (ADR 0070), mounted read-only by deploy/compose.yaml.
+JEEVES_DEPLOY_STATE_DIR = env("JEEVES_DEPLOY_STATE_DIR", default="/run/jeeves/deploy-state")
+# Revision the image was built from (Dockerfile build argument).
+JEEVES_REVISION = env("JEEVES_REVISION", default="")
 JEEVES_MEMORY_MAX_FACTS_IN_PROMPT = 30
 # Two facts count as the same (ADR 0050): cosine similarity of their embeddings, or, where one
 # has none, the share of the shorter fact's words that the other contains.
@@ -261,6 +275,10 @@ JEEVES_INFO_TRIAGE_SKILL = env("JEEVES_INFO_TRIAGE_SKILL", default="triage-mail"
 JEEVES_INFO_DAYS = env.int("JEEVES_INFO_DAYS", default=14)
 # Skill that writes a reminder mail for a todo as an Outlook draft (ADR 0055).
 JEEVES_TODO_REMINDER_SKILL = env("JEEVES_TODO_REMINDER_SKILL", default="todo-reminder-mail")
+# Following up on sent mail without an answer (ADR 0079): days until the reminder (a weekend
+# moves it to the Monday) and the skill that writes it; an empty skill switches drafting off.
+JEEVES_FOLLOW_UP_DAYS = env.int("JEEVES_FOLLOW_UP_DAYS", default=5)
+JEEVES_FOLLOW_UP_SKILL = env("JEEVES_FOLLOW_UP_SKILL", default="follow-up-mail")
 # Support cases (ADR 0057): the skill that works out a source, and the read-only code research
 # with the Claude Agent SDK. The research uses the API key above (not a subscription) and a
 # read-only GitHub token from the connection with this slug (kind "github").
@@ -341,8 +359,6 @@ JEEVES_BRIEFING_CRON = env("JEEVES_BRIEFING_CRON", default="0 8 * * 1-5")
 # the briefing is only in the app. The recipient defaults to the sending mailbox.
 JEEVES_BRIEFING_MAILBOX = env("JEEVES_BRIEFING_MAILBOX", default="")
 JEEVES_BRIEFING_MAIL_TO = env("JEEVES_BRIEFING_MAIL_TO", default="")
-# Share of the monthly AI budget from which the briefing warns.
-JEEVES_BRIEFING_BUDGET_WARN = 0.8
 
 # Error reporting (ADR 0039). Off without a DSN; the DSN lives only in /etc/jeeves/jeeves.env.
 # Tracing is off by default: spans carry outgoing URLs (mailbox addresses, delta tokens).

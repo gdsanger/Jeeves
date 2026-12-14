@@ -44,7 +44,7 @@ from jeeves.connections.models import Mailbox
 from jeeves.connections.tools import ToolRefused, call_tool
 from jeeves.core.principal import principal
 
-from . import dashboard, info, notices
+from . import dashboard, health, info, notices
 from .models import Autonomy, Briefing
 
 logger = logging.getLogger(__name__)
@@ -166,41 +166,29 @@ def _agira(user) -> dict | None:
     }
 
 
-def health() -> list[str]:
+def health_lines() -> list[str]:
     """What is wrong with Jeeves itself, as short sentences. Empty when all is well.
 
-    Read from what the systems panel shows (last calls, backup runs, mailbox sync errors,
-    costs); nothing is probed."""
-    systems = dashboard.systems()
+    The findings of Jeeves' own health checks as last stored (ADR 0081: mail sync, logins,
+    write limits, budget, embeddings, schedules, deploy), plus the AI's last call and the
+    backup from the systems panel. Nothing is probed here."""
+    checks = health.overview()
     problems = []
+    if checks["stale"]:
+        problems.append(
+            _("Die Selbstprüfung lief zuletzt %(t)s: der Worker steht vermutlich.")
+            % {"t": f"{timezone.localtime(checks['checked_at']):%d.%m. %H:%M}"}
+        )
+    for row in checks["problems"]:
+        problems.append(f"{row.label}: {row.reason}" if row.reason else row.label)
+    systems = dashboard.systems()
     if systems["ai"] == "warn":
         problems.append(_("Der letzte KI-Aufruf ist fehlgeschlagen."))
-    for connection in systems["connections"]:
-        if connection["state"] == "warn":
-            problems.append(
-                _("Verbindung „%(name)s“: der letzte Aufruf ist fehlgeschlagen.")
-                % {"name": connection["name"]}
-            )
-    for mailbox in Mailbox.objects.filter(enabled=True).exclude(sync_error="").order_by("pk"):
-        problems.append(
-            _("Postfach %(address)s: Abruf fehlgeschlagen (%(error)s).")
-            % {"address": mailbox.address, "error": mailbox.sync_error}
-        )
     backup = systems["backup"]
     if backup["state"] == "warn":
         problems.append(_("Die Datensicherung ist fehlgeschlagen oder veraltet."))
     elif backup["state"] == "off":
         problems.append(_("Die Datensicherung ist nicht eingerichtet."))
-    try:
-        budget = Decimal(str(systems["budget"]))
-    except ArithmeticError:
-        budget = Decimal("0")
-    month = Decimal(str(systems["cost_month"] or 0))
-    if budget > 0 and month >= budget * Decimal(str(settings.JEEVES_BRIEFING_BUDGET_WARN)):
-        problems.append(
-            _("KI-Kosten diesen Monat: %(month)s € von %(budget)s € Budget.")
-            % {"month": _money(month), "budget": _money(budget)}
-        )
     return problems
 
 
@@ -240,7 +228,7 @@ def compose(user, *, today: date | None = None) -> dict:
         "info": {"count": board["count"], "hints": board["hints"]},
         "kigis": _kigis(user),
         "agira": _agira(user),
-        "health": health(),
+        "health": health_lines(),
         "paused": Autonomy.current().paused,
     }
     content["headline"] = _headline(content)

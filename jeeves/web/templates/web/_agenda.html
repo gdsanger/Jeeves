@@ -20,6 +20,12 @@
     <span><a href="{% url 'web:todo' t.pk %}">{{ t.title }}</a>{% if row.overdue %} <span class="tag cat-C">{% blocktranslate with d=t.due_on|date:"d.m." %}überfällig seit {{ d }}{% endblocktranslate %}</span>{% endif %}{% if row.follow_up %} <span class="tag cat-B">{% if row.follow_up_since %}{% blocktranslate with d=row.follow_up_since|date:"d.m." %}Wiedervorlage seit {{ d }}{% endblocktranslate %}{% else %}{% translate "Wiedervorlage" %}{% endif %}</span>{% endif %}{% if t.priority == 1 %} <span class="tag prio">{{ t.get_priority_display }}</span>{% endif %}</span>
   </div>
   {% endwith %}{% endfor %}
+  {% for row in day.follow_ups %}{% with s=row.sent %}
+  <div class="a">
+    <span class="time">{% translate "Nachfassen" %}</span>
+    <span>{% if row.proposal_open %}<a href="{% url 'web:proposal' row.proposal.pk %}">{% else %}<a href="{% url 'web:follow_ups' %}">{% endif %}{{ s.subject|default:_("(ohne Betreff)") }}</a> <span class="muted small">{% blocktranslate with who=s.recipient_name|default:s.recipient d=s.sent_at|date:"d.m." %}keine Antwort von {{ who }} seit {{ d }}{% endblocktranslate %}</span>{% if row.proposal_open %} <span class="tag cat-C">{% translate "Erinnerung prüfen" %}</span>{% elif row.drafting %} <span class="tag status-pending">{% translate "wird entworfen" %}</span>{% endif %}</span>
+  </div>
+  {% endwith %}{% endfor %}
   {% for row in day.proposals %}{% with p=row.proposal %}
   <div class="a">
     <span class="time">{{ p.expires_at|time:"H:i" }}</span>

@@ -1,0 +1,34 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{% translate "Nachfassen" %} · Jeeves{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>{% translate "Wartet auf Antwort" %}{% if rows %}<span class="count">{{ rows|length }}</span>{% endif %}</h2>
+  <p class="muted small">{% blocktranslate %}Gesendete Mails mit einer Frage oder Bitte an genau einen Empfänger. Kommt im selben Verlauf {{ days }} Tage lang keine Antwort (ein Wochenende zählt bis Montag), entwerfe ich eine kurze Erinnerung; nach deiner Freigabe geht sie als Antwort im Verlauf an diesen Empfänger. Eine Antwort beendet das Warten von selbst, eine Abwesenheitsnotiz nicht.{% endblocktranslate %}</p>
+  {% for row in rows %}{% with s=row.sent %}
+  <div class="item">
+    <div class="t">{{ s.subject|default:_("(ohne Betreff)") }}
+      {% if row.overdue_since %}<span class="tag cat-C">{% blocktranslate with d=s.follow_up_on|date:"d.m." %}fällig seit {{ d }}{% endblocktranslate %}</span>{% elif row.due %}<span class="tag cat-B">{% translate "heute fällig" %}</span>{% else %}<span class="tag">{% blocktranslate with d=s.follow_up_on|date:"d.m." %}Nachfassen am {{ d }}{% endblocktranslate %}</span>{% endif %}
+      {% if s.reminders %}<span class="tag">{% blocktranslate count n=s.reminders %}{{ n }} Erinnerung{% plural %}{{ n }} Erinnerungen{% endblocktranslate %}</span>{% endif %}
+    </div>
+    <div class="s muted small">{% translate "an" %} {{ s.recipient_name|default:s.recipient }}{% if s.recipient_name %} &lt;{{ s.recipient }}&gt;{% endif %} · {{ s.sent_at|date:"d.m. H:i" }} · {{ s.mailbox.address }}</div>
+    <div class="btns">
+      {% if row.proposal_open %}<a class="btn primary" href="{% url 'web:proposal' row.proposal.pk %}">{% translate "Erinnerung prüfen" %}</a>
+      {% elif row.drafting %}<span class="tag status-pending">{% translate "Erinnerung wird entworfen" %}</span>
+      {% else %}<form method="post" action="{% url 'web:follow_up_action' s.pk 'entwerfen' %}" class="inline">{% csrf_token %}<button class="btn">{% translate "Erinnerung jetzt entwerfen" %}</button></form>{% endif %}
+      <form method="post" action="{% url 'web:follow_up_action' s.pk 'warten' %}" class="inline">{% csrf_token %}<input type="date" name="day" value="{{ s.follow_up_on|date:'Y-m-d' }}" min="{{ today|date:'Y-m-d' }}" aria-label="{% translate 'Nachfassen am' %}"><button class="btn no">{% translate "Datum ändern" %}</button></form>
+      <form method="post" action="{% url 'web:follow_up_action' s.pk 'erledigt' %}" class="inline">{% csrf_token %}<button class="btn no">{% translate "Nicht nötig" %}</button></form>
+    </div>
+  </div>
+  {% endwith %}{% empty %}<p class="muted">{% translate "Keine gesendete Mail wartet auf eine Antwort." %}</p>{% endfor %}
+  {% if not senders %}<p class="muted small">{% translate "Noch kein Postfach liest seine Gesendeten: im Admin beim Postfach „Gesendete Mails nachfassen“ einschalten." %}</p>{% endif %}
+</section>
+{% if recent %}<section class="card">
+  <h2>{% translate "Zuletzt gesendet, wartet nicht" %}</h2>
+  <p class="muted small">{% translate "Hier stehen auch Mails, bei denen ich keine Frage erkannt habe. Wartest du doch auf eine Antwort, hol sie zurück." %}</p>
+  {% for s in recent %}<div class="item">
+    <div class="t">{{ s.subject|default:_("(ohne Betreff)") }} <span class="tag{% if s.status == 'answered' %} cat-A{% endif %}">{{ s.get_status_display }}</span></div>
+    <div class="s muted small">{% if s.recipient %}{% translate "an" %} {{ s.recipient_name|default:s.recipient }}{% else %}{% blocktranslate count n=s.to_count %}an {{ n }} Empfänger{% plural %}an {{ n }} Empfänger{% endblocktranslate %}{% endif %} · {{ s.sent_at|date:"d.m. H:i" }} · {{ s.mailbox.address }}</div>
+    {% if s.recipient and s.status == 'ignored' or s.recipient and s.status == 'dismissed' %}<form method="post" action="{% url 'web:follow_up_action' s.pk 'warten' %}" class="inline">{% csrf_token %}<button class="btn no small">{% translate "Doch nachfassen" %}</button></form>{% endif %}
+  </div>{% endfor %}
+</section>{% endif %}
+{% endblock %}
