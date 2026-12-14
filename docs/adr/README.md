@@ -67,3 +67,4 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0061](0061-archive-private-uploads.md) | Private uploads are archived in Jeeves | Accepted |
 | [0062](0062-info-mails-to-look-over-and-tick-off.md) | Mails sorted as information are listed to look over and tick off | Accepted |
 | [0063](0063-skills-switched-off-per-instance.md) | Skills can be switched off per instance | Accepted |
+| [0065](0065-matters-hold-what-belongs-to-one-topic.md) | Matters hold what belongs to one topic | Accepted |

@@ -33,7 +33,7 @@ from jeeves.core.urn import URN
 from jeeves.skills.models import SkillRun
 from jeeves.storage.service import UploadRejected, store
 
-from . import service
+from . import matters, service
 from .models import Task
 
 log = logging.getLogger(__name__)
@@ -183,6 +183,8 @@ def ingest_mail(mail_id: int, *, client=None) -> MailMessage | None:
     mail.event_urn = str(event.urn)
     mail.status, mail.error_type = MailMessage.Status.INGESTED, ""
     mail.save(update_fields=["attachments", "event_urn", "status", "error_type", "updated_at"])
+    # Same thread as a matter's mail: attach; same sender: suggest (ADR 0065).
+    matters.mail_arrived(mail)
     return mail
 
 

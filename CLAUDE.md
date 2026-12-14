@@ -146,6 +146,11 @@ Contract tests that guard these rules are named after the rule
     Hand-overs to business applications are suggestions (`suggest_for: [todo]`) and go through
     approval like every write (ADR 0042). A follow-up date is set only by the person; a todo
     whose follow-up day has passed stays under "Heute & morgen" until the person acts (ADR 0055).
+  - Matters ("Vorgänge") are a relation in the context: items by URN, never copied, read through
+    `jeeves.context.matters`, written only through `jeeves.orchestration.matters`. A mail of the
+    same thread is attached by code, a mail from the same sender only suggested; a dismissed or
+    removed item never comes back by a rule. Skills on a matter come from `suggest_for: [matter]`,
+    inputs built by code, the matter in its own `<matter>` section (ADR 0065).
   - Support cases live only in `jeeves.orchestration.support`: a click on a source starts the
     skill `support-case`, which writes nothing; code applies its result and never over the
     person's edit. Issue and answer leave Jeeves only as category C proposals built from the
