@@ -31,6 +31,9 @@ from .models import Autonomy, Event, Suggestion, Task, Todo
 SUGGESTIONS_SHOWN = 3
 # Offers for a todo are shown with the todo, not in the dock (ADR 0042).
 TODO_URN_PREFIX = "jeeves:todo:"
+UPLOAD_URN_PREFIX = "jeeves:upload:"
+MAIL_URN_PREFIX = "jeeves:mail:"
+INSTRUCTION_MAX = 4000
 
 JOB_RUN_TASK = "jeeves.orchestration.jobs.run_task"
 JOB_AGENT_STEP = "jeeves.orchestration.jobs.agent_step"
@@ -349,8 +352,15 @@ def run_quick_action(kind: str, name: str, *, by_user) -> Task:
     return submit(kind, name, {}, on_behalf_of=by_user, origin=Task.Origin.USER)
 
 
+def candidates_for(kind: str) -> list:
+    """The skills that may be offered for an element of ``kind`` (``upload``, ``mail``,
+    ``todo`` …): those that declare it in ``suggest_for`` and are enabled. The declaration is
+    the filter of what *may* run there; the ranking skill only orders within it (ADR 0067)."""
+    return [s for s in valid_skills() if kind in s.suggest_for]
+
+
 def upload_candidates() -> list:
-    return [s for s in valid_skills() if "upload" in s.suggest_for]
+    return candidates_for("upload")
 
 
 def upload_inputs(upload) -> dict:
@@ -362,29 +372,57 @@ def upload_inputs(upload) -> dict:
     }
 
 
-def offer_for_upload(upload, *, by_user) -> list[Suggestion]:
+def _takes_instruction(skill) -> bool:
+    """Whether the skill's input schema lets an ``instruction`` through."""
+    schema = skill.input_schema or {}
+    return "instruction" in (schema.get("properties") or {}) or (
+        schema.get("additionalProperties", True) is not False
+    )
+
+
+def offer_for_upload(upload, *, by_user, instruction: str = "") -> list[Suggestion]:
     """AI-first upload: offer every skill that declares ``suggest_for: [upload]``.
 
     The suggestions exist at once in a fixed order; with two or more candidates a ranking
     skill (``JEEVES_SUGGESTION_SKILL``) orders them in the background. The model only ranks:
-    it cannot add a skill, and the inputs are built here, from the upload. A new upload replaces
-    older open offers for files; offers for todos stay (each todo keeps its own).
+    it cannot add a skill, and the inputs are built here, from the upload. An ``instruction``
+    the person typed is optional: it guides the ranking and reaches the chosen skill. A new
+    upload replaces older open offers for files; offers for todos and mails stay.
     """
     inputs = upload_inputs(upload)
     with transaction.atomic():
-        Suggestion.objects.filter(on_behalf_of=by_user, status=Suggestion.Status.OFFERED).exclude(
-            source_urn=str(upload.urn)
-        ).exclude(source_urn__startswith=TODO_URN_PREFIX).update(
+        Suggestion.objects.filter(
+            on_behalf_of=by_user,
+            status=Suggestion.Status.OFFERED,
+            source_urn__startswith=UPLOAD_URN_PREFIX,
+        ).exclude(source_urn=str(upload.urn)).update(
             status=Suggestion.Status.DISMISSED, decided_at=timezone.now()
         )
         return offer(
             str(upload.urn),
             upload_candidates(),
             inputs=inputs,
-            ranking_inputs={**inputs, "size": upload.size},
+            ranking_inputs={"kind": "upload", **inputs, "size": upload.size},
             instruction=True,
+            instruction_text=instruction,
             by_user=by_user,
         )
+
+
+def offer_for_mail(mail_urn: str, *, by_user, instruction: str = "") -> list[Suggestion]:
+    """Offer the skills that declare ``suggest_for: [mail]`` for one stored mail, ranked like
+    an upload's. Inputs are the mail's URN, built here; the skills' actions find the mailbox's
+    connection from it."""
+    inputs = {"mail_urn": str(mail_urn)}
+    return offer(
+        str(mail_urn),
+        candidates_for("mail"),
+        inputs=inputs,
+        ranking_inputs={"kind": "mail", **inputs},
+        instruction=bool(instruction),
+        instruction_text=instruction,
+        by_user=by_user,
+    )
 
 
 def offer(
@@ -394,49 +432,79 @@ def offer(
     inputs: dict,
     ranking_inputs: dict | None,
     instruction: bool,
+    instruction_text: str = "",
     by_user,
 ) -> list[Suggestion]:
     """Offer ``candidates`` (skills from declarations) for ``source`` and, with two or more and
     ``ranking_inputs``, queue the ranking skill. ``inputs`` are built by the caller from the
-    source, never by a model; with ``instruction`` each suggestion also carries its label as
-    instruction."""
+    source, never by a model. With ``instruction`` each suggestion whose skill takes one also
+    carries an instruction: the person's own words (``instruction_text``) or else its label.
+    The person's words also reach the ranking skill; they never pick a skill by themselves."""
     created = []
+    instruction_text = (instruction_text or "").strip()[:INSTRUCTION_MAX]
     with transaction.atomic():
         for rank, skill in enumerate(candidates):
+            own = dict(inputs)
+            if instruction and _takes_instruction(skill):
+                own["instruction"] = instruction_text or skill.label
             suggestion, was_created = Suggestion.objects.get_or_create(
                 source_urn=source,
                 name=skill.name,
                 defaults={
                     "kind": Task.Kind.SKILL,
                     "label": skill.label,
-                    "inputs": {**inputs, "instruction": skill.label} if instruction else inputs,
+                    "inputs": own,
                     "rank": rank,
                     "on_behalf_of": by_user,
                 },
             )
-            if not was_created and suggestion.status != Suggestion.Status.OFFERED:
-                suggestion.status = Suggestion.Status.OFFERED
-                suggestion.decided_at = None
-                suggestion.save(update_fields=["status", "decided_at"])
+            if not was_created:
+                fields = ["inputs"]
+                suggestion.inputs = own
+                if suggestion.status != Suggestion.Status.OFFERED:
+                    suggestion.status = Suggestion.Status.OFFERED
+                    suggestion.decided_at = None
+                    suggestion.fit = ""
+                    suggestion.reason = ""
+                    suggestion.rank = rank
+                    fields += ["status", "decided_at", "fit", "reason", "rank"]
+                suggestion.save(update_fields=fields)
             created.append(suggestion)
         ranking_skill = settings.JEEVES_SUGGESTION_SKILL
         if len(candidates) >= 2 and ranking_skill and ranking_inputs is not None:
             submit(
                 Task.Kind.SKILL,
                 ranking_skill,
-                {
-                    **ranking_inputs,
-                    "candidates": [
-                        {"skill": c.name, "label": c.label, "description": c.description}
-                        for c in candidates
-                    ],
-                },
+                _ranking_inputs(ranking_inputs, candidates, instruction_text),
                 on_behalf_of=by_user,
                 origin=Task.Origin.USER,
                 origin_urn=source,
                 followup=Task.Followup.RANK_SUGGESTIONS,
             )
     return created
+
+
+def _ranking_inputs(base: dict, candidates, instruction_text: str) -> dict:
+    inputs = {
+        **base,
+        "candidates": [
+            {"skill": c.name, "label": c.label, "description": c.description} for c in candidates
+        ],
+    }
+    if instruction_text:
+        inputs["instruction"] = instruction_text
+    return inputs
+
+
+def _kind_of(source_urn: str) -> str:
+    for kind, prefix in (
+        ("upload", UPLOAD_URN_PREFIX),
+        ("mail", MAIL_URN_PREFIX),
+        ("todo", TODO_URN_PREFIX),
+    ):
+        if source_urn.startswith(prefix):
+            return kind
+    return ""
 
 
 def rerank_offers(source_urn: str, *, by_user) -> Task | None:
@@ -454,16 +522,14 @@ def rerank_offers(source_urn: str, *, by_user) -> Task | None:
     if len(candidates) < 2:
         return None
     base = {k: v for k, v in first.inputs.items() if k != "instruction"}
+    kind = _kind_of(source_urn)
+    if kind:
+        base = {"kind": kind, **base}
+    typed = str(first.inputs.get("instruction") or "")
     return submit(
         Task.Kind.SKILL,
         ranking_skill,
-        {
-            **base,
-            "candidates": [
-                {"skill": c.name, "label": c.label, "description": c.description}
-                for c in candidates
-            ],
-        },
+        _ranking_inputs(base, candidates, "" if typed == first.label else typed),
         on_behalf_of=by_user,
         origin=Task.Origin.USER,
         origin_urn=source_urn,
@@ -472,7 +538,9 @@ def rerank_offers(source_urn: str, *, by_user) -> Task | None:
 
 
 def apply_ranking(source_urn: str, result) -> int:
-    """Reorder offered suggestions by a ranking result. Unknown names are ignored.
+    """Reorder offered suggestions by a ranking result. Unknown names are ignored; a skill the
+    ranking calls ``unlikely`` stays offered but goes behind the others and is not shown in the
+    dock. The ranking never adds a suggestion and never starts one.
 
     Returns how many suggestions were ranked.
     """
@@ -482,7 +550,7 @@ def apply_ranking(source_urn: str, result) -> int:
         s.name: s
         for s in Suggestion.objects.filter(source_urn=source_urn, status=Suggestion.Status.OFFERED)
     }
-    ranked = 0
+    ordered = []
     seen = set()
     for entry in result["ranking"]:
         if not isinstance(entry, dict):
@@ -491,24 +559,28 @@ def apply_ranking(source_urn: str, result) -> int:
         if suggestion is None or suggestion.name in seen:
             continue
         seen.add(suggestion.name)
-        suggestion.rank = ranked
+        fit = entry.get("fit")
+        suggestion.fit = fit if fit in Suggestion.Fit.values else ""
         suggestion.reason = str(entry.get("reason") or "")[:200]
-        suggestion.save(update_fields=["rank", "reason"])
-        ranked += 1
-    for suggestion in offered.values():
-        if suggestion.name not in seen:
-            suggestion.rank = ranked
-            suggestion.save(update_fields=["rank"])
-            ranked += 1
+        ordered.append(suggestion)
+    unranked = [s for s in offered.values() if s.name not in seen]
+    likely = [s for s in ordered if s.fit != Suggestion.Fit.UNLIKELY]
+    unlikely = [s for s in ordered if s.fit == Suggestion.Fit.UNLIKELY]
+    for rank, suggestion in enumerate(likely + unranked + unlikely):
+        suggestion.rank = rank
+        suggestion.save(update_fields=["rank", "reason", "fit"])
     return len(seen)
 
 
 def offered_suggestions(user) -> list[Suggestion]:
-    """Open offers for the dock (uploads); offers for a todo stay with the todo."""
+    """Open offers for the dock: uploads only (a todo's and a mail's offers stay on their own
+    page), without those the ranking found unlikely."""
     return list(
-        Suggestion.objects.filter(on_behalf_of=user, status=Suggestion.Status.OFFERED).exclude(
-            source_urn__startswith=TODO_URN_PREFIX
-        )[:SUGGESTIONS_SHOWN]
+        Suggestion.objects.filter(
+            on_behalf_of=user,
+            status=Suggestion.Status.OFFERED,
+            source_urn__startswith=UPLOAD_URN_PREFIX,
+        ).exclude(fit=Suggestion.Fit.UNLIKELY)[:SUGGESTIONS_SHOWN]
     )
 
 

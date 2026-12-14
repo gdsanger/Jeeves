@@ -130,9 +130,10 @@ class Autonomy(models.Model):
 
 
 class Suggestion(models.Model):
-    """An action Jeeves offers, e.g. after an upload without instruction (ADR 0027).
+    """An action Jeeves offers for an upload, a mail or a todo (ADR 0027, ADR 0067).
 
-    Candidates come from skills that declare ``suggest_for``; a ranking skill only orders them.
+    Candidates come from skills that declare ``suggest_for``; a ranking skill only orders them
+    and says how well each fits.
     A click turns a suggestion into a user task; nothing runs before that.
     """
 
@@ -141,11 +142,19 @@ class Suggestion(models.Model):
         ACCEPTED = "accepted", _("Angenommen")
         DISMISSED = "dismissed", _("Verworfen")
 
+    class Fit(models.TextChoices):
+        """How well the ranking skill judged the suggestion to fit (ADR 0067); empty = unranked."""
+
+        GOOD = "good", _("Passt gut")
+        POSSIBLE = "possible", _("Möglich")
+        UNLIKELY = "unlikely", _("Eher nicht")
+
     source_urn = models.CharField(_("Anlass"), max_length=200, db_index=True)
     kind = models.CharField(_("Art"), max_length=10, choices=Task.Kind.choices)
     name = models.CharField(_("Skill/Agent"), max_length=64)
     label = models.CharField(_("Vorschlag"), max_length=80)
     reason = models.CharField(_("Begründung"), max_length=200, blank=True)
+    fit = models.CharField(_("Passung"), max_length=10, choices=Fit.choices, blank=True)
     inputs = models.JSONField(_("Eingaben"), default=dict)
     rank = models.PositiveSmallIntegerField(default=0)
     status = models.CharField(

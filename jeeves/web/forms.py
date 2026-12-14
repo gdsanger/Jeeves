@@ -24,6 +24,10 @@ def skill_choices():
 
 
 class UploadForm(forms.Form):
+    """A file, optionally with the person's words and a skill. Neither is required: with a
+    skill it runs (its label stands in for missing words); without one Jeeves offers the
+    fitting skills, guided by the words if there are any (ADR 0067)."""
+
     file = forms.FileField(label=_("Datei"))
     instruction = forms.CharField(
         label=_("Anweisung"),
@@ -36,12 +40,6 @@ class UploadForm(forms.Form):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["skill"].choices = skill_choices()
-
-    def clean(self):
-        data = super().clean()
-        if data.get("skill") and not data.get("instruction"):
-            self.add_error("instruction", _("Für einen Skill brauche ich eine Anweisung."))
-        return data
 
 
 class SkillChatForm(forms.Form):

@@ -11,6 +11,6 @@
   </div>
   <div class="btns">
     <form method="post" action="{% url 'web:todo_action' todo.pk 'erledigt' %}" class="inline">{% csrf_token %}<input type="hidden" name="next" value="list"><button class="btn ok">{% translate "Erledigt" %}</button></form>
-    {% for s in suggestions %}<form method="post" action="{% url 'web:suggestion_accept' s.pk %}" class="inline">{% csrf_token %}<button class="btn">{{ s.label }}</button></form>{% endfor %}
+    {% for s in suggestions %}{% if s.fit != 'unlikely' %}<form method="post" action="{% url 'web:suggestion_accept' s.pk %}" class="inline">{% csrf_token %}<button class="btn" title="{{ s.reason }}">{{ s.label }}</button></form>{% endif %}{% endfor %}
   </div>
 </div>
