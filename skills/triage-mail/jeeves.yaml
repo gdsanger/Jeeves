@@ -21,6 +21,17 @@ result_schema:
     summary: {type: string}
     suggested_step: {type: string}
     action_hint: {type: string}
+    routine: {type: boolean}
   required:
-    [kind, invoice_attachment_urn, product, contexts, urgent, summary, suggested_step, action_hint]
+    [
+      kind,
+      invoice_attachment_urn,
+      product,
+      contexts,
+      urgent,
+      summary,
+      suggested_step,
+      action_hint,
+      routine,
+    ]
   additionalProperties: false

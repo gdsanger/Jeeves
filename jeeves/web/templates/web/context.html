@@ -12,6 +12,7 @@
       {% if form.kontext.field.choices %}<span class="muted">· {% translate "Kontext:" %}</span>
       {% for value, label in form.kontext.field.choices %}<label class="chip"><input type="checkbox" name="kontext" value="{{ value }}"{% if value in form.kontext.value %} checked{% endif %}> {{ label }}</label> {% endfor %}{% endif %}
       <span class="muted">·</span> <label class="chip"><input type="checkbox" name="entfernt" value="1"{% if form.entfernt.value %} checked{% endif %}> {% translate "Entfernte zeigen" %}</label>
+      <label class="chip" title="{% translate 'Werbung, Spam und Routine-Benachrichtigungen: Jeeves sucht darin nicht.' %}"><input type="checkbox" name="ausgeblendet" value="1"{% if form.ausgeblendet.value %} checked{% endif %}> {% translate "Ausgeblendete zeigen" %}</label>
     </div>
   </form>
 </section>
@@ -28,9 +29,9 @@
 {% endif %}
 {% if page %}
 <section class="card">
-  <h2>{% if form.entfernt.value %}{% translate "Aus dem Kontext entfernt" %}{% else %}{% translate "Quellen" %}{% endif %}<span class="count">{{ page.paginator.count }}</span></h2>
+  <h2>{% if form.entfernt.value %}{% translate "Aus dem Kontext entfernt" %}{% elif form.ausgeblendet.value %}{% translate "Ausgeblendet" %}{% else %}{% translate "Quellen" %}{% endif %}<span class="count">{{ page.paginator.count }}</span></h2>
   <table><tr><th>{% translate "Titel" %}</th><th>{% translate "Art" %}</th><th>{% translate "Kontexte" %}</th><th>{% translate "Status" %}</th><th>{% translate "Indiziert" %}</th></tr>
-  {% for s in page %}<tr><td><a href="{% url 'web:source' s.urn %}">{{ s.title|default:s.urn }}</a></td><td>{{ s.kind|kind_label }}</td><td>{% for c in s.contexts %}<span class="tag ctx">{{ c }}</span> {% endfor %}</td><td class="{% if s.status == 'indexed' %}status-ok{% elif s.status == 'failed' %}status-error{% else %}status-pending{% endif %}">{{ s.get_status_display }}{% if s.metadata.read_by == 'vision' %} · <span class="small">{% translate "per Bilderkennung" %}</span>{% endif %}{% if s.error_type %} · <span class="small">{{ s.error_type }}</span>{% endif %}</td><td class="small">{% if s.removed_at %}{{ s.removed_at|date:"d.m. H:i" }}{% else %}{{ s.indexed_at|date:"d.m. H:i" }}{% endif %}</td></tr>
+  {% for s in page %}<tr><td><a href="{% url 'web:source' s.urn %}">{{ s.title|default:s.urn }}</a></td><td>{{ s.kind|kind_label }}</td><td>{% for c in s.contexts %}<span class="tag ctx">{{ c }}</span> {% endfor %}</td><td class="{% if s.status == 'indexed' %}status-ok{% elif s.status == 'failed' %}status-error{% else %}status-pending{% endif %}">{{ s.get_status_display }}{% if s.excluded_as %} · <span class="small">{{ s.get_excluded_as_display }}</span>{% endif %}{% if s.metadata.read_by == 'vision' %} · <span class="small">{% translate "per Bilderkennung" %}</span>{% endif %}{% if s.error_type %} · <span class="small">{{ s.error_type }}</span>{% endif %}</td><td class="small">{% if s.removed_at %}{{ s.removed_at|date:"d.m. H:i" }}{% else %}{{ s.indexed_at|date:"d.m. H:i" }}{% endif %}</td></tr>
   {% empty %}<tr><td colspan="5" class="muted">{% translate "Keine Quellen." %}</td></tr>{% endfor %}</table>
   {% if page.has_other_pages %}<div class="btns" style="margin-top:8px">
     {% if page.has_previous %}<a class="btn" href="?{{ page_params }}{% if page_params %}&amp;{% endif %}seite={{ page.previous_page_number }}">← {% translate "Neuere" %}</a>{% endif %}

@@ -186,6 +186,7 @@ class SourceSearchForm(forms.Form):
     art = forms.MultipleChoiceField(label=_("Art"), required=False, choices=())
     kontext = forms.MultipleChoiceField(label=_("Kontext"), required=False, choices=())
     entfernt = forms.BooleanField(label=_("Entfernte zeigen"), required=False)
+    ausgeblendet = forms.BooleanField(label=_("Ausgeblendete zeigen"), required=False)
 
     def __init__(self, *args, kinds=(), contexts=(), **kwargs):
         super().__init__(*args, **kwargs)

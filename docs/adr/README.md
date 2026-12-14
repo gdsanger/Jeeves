@@ -74,3 +74,4 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0068](0068-skills-written-in-the-studio.md) | Skills are written in the Studio, in a conversation with Jeeves | Accepted |
 | [0069](0069-requests-become-jeeves-todos.md) | Requests become Jeeves todos, not KiGis tasks; the triage keeps newsletters to advertising | Accepted |
 | [0070](0070-second-instance-pulls-the-proven-revision.md) | A second instance pulls the revision the primary instance runs | Accepted |
+| [0072](0072-advertising-spam-and-routine-notices-stay-out-of-the-context.md) | Advertising, spam and routine notices stay out of the context | Accepted |

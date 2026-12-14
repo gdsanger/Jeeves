@@ -37,6 +37,7 @@ from jeeves.skills.definition import load as load_skill
 from jeeves.skills.models import SkillRun
 from jeeves.storage.models import Upload
 
+from . import noise
 from .models import Task
 from .service import OfferError, candidates_for, submit, upload_candidates, upload_inputs
 
@@ -216,6 +217,8 @@ def reclassify(proposal: Proposal, key: str, *, by_user, remember: str = "") -> 
                 origin_urn=mail_urn,
                 contexts=contexts,
             )
+        # The triage was wrong: a hidden mail comes back into the context (ADR 0072).
+        noise.keep(mail_urn, by_user=by_user)
         fact = None
         remember = (remember or "").replace(CHOICE, f"„{option.label}“").strip()
         if remember:
