@@ -40,7 +40,8 @@ Contract tests that guard these rules are named after the rule
     ADR 0043, ADR 0055, ADR 0056): Jeeves' categories on a mail (and its own entries in the master
     category list), a reply to the sender, moving a mail to Deleted Items, and three kinds of
     draft: a new mail to one recipient (plain text, or HTML a person edited, ADR 0073; with at
-    most one stored file), a forward of a mail to one recipient (`createForward`) and a reply in the mail's thread (`createReply`).
+    most one stored file), a forward of a mail to one recipient (`createForward`) and a reply in
+    the mail's thread (`createReply`).
     Nothing is ever hard-deleted, moved elsewhere or sent except that reply; a draft is sent by
     Christian in Outlook; calendars are only read (ADR 0049). All are
     built-in tools behind the tool gate (`jeeves.connections.m365_tools`); the recipient comes
