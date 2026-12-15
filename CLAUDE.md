@@ -156,7 +156,8 @@ Contract tests that guard these rules are named after the rule
     (ADR 0058). Only a person's click on a Sentry notice starts its analysis skill, once per
     Sentry issue (ADR 0040); a click takes its proposal over as a support case (request written
     by code, proposal closed, code research once after the analysis only if the click asked for
-    it, ADR 0093). One Sentry error is one entry under "Braucht dich": the notice steps
+    it; if ticked, the same click approves one C proposal resolving the issue through Sentry's
+    `update_issue`, arguments from code, ADR 0093). One Sentry error is one entry under "Braucht dich": the notice steps
     back once an analysis or its proposal exists; a dismissed notice stays dismissed until the
     source resolves the case (ADR 0041).
   - Model-written text is shown escaped; Markdown is rendered only by

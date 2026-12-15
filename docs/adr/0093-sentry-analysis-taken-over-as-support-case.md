@@ -33,6 +33,15 @@ way from one to the other was to copy the text into a new support case by hand.
   used. If the research cannot start (no rule with `github_repo`, not configured), the case
   says why in its conversation. The button is only shown when the research is set up. Price,
   budget and the session cap stay those of ADR 0057.
+- **"In Sentry als gelöst markieren"** (ticked by default, shown only when Sentry's
+  `update_issue` is classified *write* and has `issueId` and `status`): the same click resolves
+  the issue in Sentry, so it leaves the Sentry list and the notice. It is one category C
+  proposal (`sentry-resolve`, linked to the case) with one declared action whose arguments all
+  come from code: the short id of the run, `status: resolved`, the organization from the
+  connection's config. The person's click in the app is its approval; the tool gate and the
+  daily write limit apply, a refused write stays visible on the proposal and is never retried.
+  This replaces "Sentry-Ignorieren bewusst noch nicht" (ADR 0041) for this path only. If the
+  error comes back, Sentry marks it as a regression and the watch raises a new notice.
 
 ## Consequences
 
@@ -40,6 +49,8 @@ way from one to the other was to copy the text into a new support case by hand.
   drafts, follow-up questions and "Ergebnis in Issue übernehmen" of the support area apply.
 - The product named by the Sentry analysis must match a support rule's product for the
   research; otherwise the case points to creating the rule, as before.
+- Resolving in Sentry happens before the code confirmed the cause. That is intended: the case
+  holds the work now, and a recurrence comes back as a regression.
 - Not done: taking over a Sentry notice directly (before any analysis), and starting the
   research automatically for any Sentry error. Both would spend tokens without a person's
   decision on the concrete case.

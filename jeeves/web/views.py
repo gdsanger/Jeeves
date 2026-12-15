@@ -361,6 +361,7 @@ def proposal_detail(request, pk: int):
             "sentry_notice": sentry.notice_of(proposal),
             "sentry_take_over": sentry.can_take_over(proposal),
             "sentry_research": sentry.research_offered(),
+            "sentry_resolve": sentry.resolve_offered(),
             "kigis_send": kigis_drafts.send_view(proposal),
             "chat_mail": outgoing_mail.send_view(proposal),
             "hand_on": upload_hand_on.alternatives(proposal),
@@ -595,8 +596,11 @@ def proposal_take_over(request, pk: int):
     """A Sentry analysis becomes a support case, optionally with code research (ADR 0093)."""
     proposal = get_object_or_404(_own_proposals(request), pk=pk)
     research = request.POST.get("research") == "1"
+    resolve = request.POST.get("resolve") == "1"
     try:
-        case = sentry.take_over(proposal, by_user=request.user, research=research)
+        outcome = sentry.take_over(
+            proposal, by_user=request.user, research=research, resolve=resolve
+        )
     except orchestration.OfferError as exc:
         _support_problem(request, exc)
         return redirect("web:proposal", pk=pk)
@@ -613,7 +617,14 @@ def proposal_take_over(request, pk: int):
         )
     else:
         messages.success(request, _("Sehr wohl, ich arbeite den Fall aus."))
-    return redirect("web:support_case", pk=case.pk)
+    if outcome.resolved:
+        messages.success(request, _("In Sentry als gelöst markiert."))
+    elif outcome.resolution is not None:
+        messages.error(
+            request,
+            _("Sentry konnte ich nicht auf gelöst setzen; Details stehen am Vorschlag."),
+        )
+    return redirect("web:support_case", pk=outcome.case.pk)
 
 
 @login_required

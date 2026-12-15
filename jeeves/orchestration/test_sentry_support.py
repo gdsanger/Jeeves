@@ -10,7 +10,10 @@ from django.utils import timezone
 from jeeves.agents import code_research
 from jeeves.agents.tests import SequenceProvider
 from jeeves.ai.providers import override_provider
-from jeeves.approvals.models import Proposal
+from jeeves.approvals.models import ActionExecution, Proposal
+from jeeves.connections.catalogue import ToolSpec, classify_tool, sync_tools
+from jeeves.connections.mcp_client import ToolResult
+from jeeves.connections.models import Connection, Tool
 from jeeves.orchestration import sentry, support
 from jeeves.orchestration.models import SupportCase, SupportCaseMessage, Task
 from jeeves.orchestration.service import OfferError
@@ -54,7 +57,20 @@ class SentrySupportBase(SupportBase):
             expires_at=timezone.now() + timedelta(days=7),
         )
 
-    def take_over(self, proposal, *, research=False, result=GOOD, research_fake=None):
+    def take_over(
+        self, proposal, *, research=False, result=GOOD, research_fake=None, resolve=False
+    ):
+        return self.take_over_outcome(
+            proposal,
+            research=research,
+            result=result,
+            research_fake=research_fake,
+            resolve=resolve,
+        ).case
+
+    def take_over_outcome(
+        self, proposal, *, research=False, result=GOOD, research_fake=None, resolve=False
+    ):
         fake = research_fake or (lambda **kw: code_research.Outcome("ok", result={}))
         with (
             Jobs(self) as q,
@@ -62,10 +78,12 @@ class SentrySupportBase(SupportBase):
             mock.patch.object(support.code_research, "research", fake),
         ):
             with self.captureOnCommitCallbacks(execute=True):
-                case = sentry.take_over(proposal, by_user=self.user, research=research)
+                outcome = sentry.take_over(
+                    proposal, by_user=self.user, research=research, resolve=resolve
+                )
             q.drain()
-        case.refresh_from_db()
-        return case
+        outcome.case.refresh_from_db()
+        return outcome
 
 
 class TakeOverTests(SentrySupportBase):
@@ -121,6 +139,75 @@ class TakeOverTests(SentrySupportBase):
         with self.assertRaises(OfferError) as ctx:
             sentry.take_over(other, by_user=self.user)
         self.assertEqual(ctx.exception.reason, "not_sentry")
+
+
+class FakeClient:
+    def __init__(self, result):
+        self.result, self.calls = result, []
+
+    def call_tool(self, name, arguments):
+        self.calls.append((name, arguments))
+        return self.result
+
+
+class ResolveTests(SentrySupportBase):
+    def sentry_connection(self, properties=("organizationSlug", "issueId", "status")):
+        conn = Connection.objects.create(
+            name="Sentry", slug="sentry", kind="mcp", config={"organization": "isartec"}
+        )
+        schema = {"type": "object", "properties": {p: {"type": "string"} for p in properties}}
+        sync_tools(conn, [ToolSpec("update_issue", input_schema=schema)], on_behalf_of=self.user)
+        classify_tool(Tool.objects.get(name="update_issue"), "write", by_user=self.user)
+        return conn
+
+    def test_the_click_resolves_the_issue_in_sentry_with_code_built_arguments(self):
+        self.sentry_connection()
+        self.assertTrue(sentry.resolve_offered())
+        client = FakeClient(ToolResult(is_error=False, texts=["ok"], structured=None))
+        with mock.patch("jeeves.connections.tools.client_for", return_value=client):
+            outcome = self.take_over_outcome(self.sentry_proposal(), resolve=True)
+        self.assertTrue(outcome.resolved)
+        self.assertEqual(
+            client.calls,
+            [
+                (
+                    "update_issue",
+                    {
+                        "issueId": "DOCUMET-PORTAL-3S",
+                        "status": "resolved",
+                        "organizationSlug": "isartec",
+                    },
+                )
+            ],
+        )
+        resolution = outcome.resolution
+        self.assertEqual((resolution.skill, resolution.category), ("sentry-resolve", "C"))
+        self.assertEqual(resolution.run_urn, str(outcome.case.urn))
+        self.assertEqual(resolution.decided_by, self.user)
+        self.assertEqual(ActionExecution.objects.filter(proposal=resolution).count(), 1)
+
+    def test_no_resolve_without_the_tick_or_without_a_write_tool(self):
+        client = FakeClient(ToolResult(is_error=False, texts=["ok"], structured=None))
+        with mock.patch("jeeves.connections.tools.client_for", return_value=client):
+            outcome = self.take_over_outcome(self.sentry_proposal())
+        self.assertIsNone(outcome.resolution)
+        self.assertFalse(sentry.resolve_offered())
+        with self.assertRaises(OfferError):
+            sentry.resolve_in_sentry("DOCUMET-PORTAL-3S", outcome.case, by_user=self.user)
+        self.assertEqual(client.calls, [])
+
+    def test_a_tool_without_the_expected_arguments_is_not_offered(self):
+        self.sentry_connection(properties=("issueUrl",))
+        self.assertFalse(sentry.resolve_offered())
+
+    def test_a_failed_write_stays_visible_and_the_case_exists(self):
+        self.sentry_connection()
+        client = FakeClient(ToolResult(is_error=True, texts=["forbidden"], structured=None))
+        with mock.patch("jeeves.connections.tools.client_for", return_value=client):
+            outcome = self.take_over_outcome(self.sentry_proposal(), resolve=True)
+        self.assertFalse(outcome.resolved)
+        self.assertIsNotNone(outcome.resolution)
+        self.assertEqual(outcome.case.status, SupportCase.Status.READY)
 
 
 class ResearchOnReadyTests(SentrySupportBase):
@@ -191,6 +278,7 @@ class PageTests(SentrySupportBase):
         self.assertIn(url, page)
         self.assertIn("Als Support-Fall übernehmen", page)
         self.assertNotIn("und Code recherchieren", page)  # research not set up
+        self.assertNotIn('name="resolve"', page)  # Sentry write tool not classified
         self.github()
         page = self.client.get(reverse("web:proposal", args=[proposal.pk])).content.decode()
         self.assertIn("und Code recherchieren", page)
