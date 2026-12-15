@@ -58,4 +58,17 @@
   });
 
   phone.addEventListener("change", function () { closeGroups(null); setMenu(false); });
+
+  // "/" focuses the global search field (ADR 0095), unless the person is typing somewhere.
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
+    var t = e.target;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    var field = document.querySelector("[data-global-search]") ||
+      document.querySelector('main input[type="search"][name="q"]');
+    if (!field) return;
+    e.preventDefault();
+    if (phone.matches && field.matches("[data-global-search]")) setMenu(true);
+    field.focus();
+  });
 })();

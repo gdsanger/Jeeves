@@ -18,6 +18,9 @@ nav{display:flex;gap:4px;align-items:center}
 nav>a,.nav-group>summary{color:var(--muted);text-decoration:none;padding:6px 12px;border-radius:9px;cursor:pointer}
 nav>a:hover,nav>a.on,.nav-group>summary:hover,.nav-group>summary.on,.nav-group[open]>summary{color:var(--text);background:var(--panel)}
 .nav-group{position:relative}
+/* Global search field in the header (ADR 0095). */
+.global-search input[type=search]{width:200px;padding:6px 12px;border-radius:9px;transition:width .15s}
+.global-search input[type=search]:focus{width:280px}
 .nav-group>summary{list-style:none;display:flex;align-items:center;gap:6px;user-select:none}
 .nav-group>summary::-webkit-details-marker{display:none}
 #main-nav .nav-group>summary::after{content:"";width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:translateY(-2px) rotate(45deg);opacity:.7;transition:transform .15s}
@@ -48,6 +51,8 @@ header.nav-open .nav-toggle span:nth-child(3){transform:translateY(-6px) rotate(
   header .chip,header .spacer{display:none}
   header .brand{margin-right:auto;order:0}
   header>form{order:1}.user-menu{order:2}.nav-toggle{display:flex;order:3}
+  header>form.global-search{order:4;width:100%}header:not(.nav-open)>form.global-search{display:none}
+  .global-search input[type=search],.global-search input[type=search]:focus{width:100%}
   #main-nav{display:none;order:5;width:100%;flex-direction:column;align-items:stretch;gap:2px;padding:8px 0 4px;border-top:1px solid var(--line)}
   header.nav-open #main-nav{display:flex}
   #main-nav>a,#main-nav .nav-group>summary{padding:12px 12px;font-size:16px}

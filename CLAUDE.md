@@ -73,6 +73,11 @@ Contract tests that guard these rules are named after the rule
     The relevance shown per search hit is computed by code from the measured similarity and
     whether the words stand literally or as keywords in the text, never by a model; a literal hit
     always ranks above one that is only similar (ADR 0064).
+    What a query is about is decided by code (`jeeves.context.query`): question and filler words
+    are dropped for the keyword and literal legs, the vector leg takes the whole sentence. The
+    global search (`jeeves.orchestration.search`, header field, `/suche/`, MCP
+    `search_everything`) reads every area grouped, only the person's own rows, and calls no
+    model (ADR 0095).
     A person can remove a source from the index (`jeeves.orchestration.sources`): its chunks go,
     the row stays as a tombstone that no sync or upload refills until the person restores it; the
     original (mail, Outline document, stored file) is never touched (ADR 0056).

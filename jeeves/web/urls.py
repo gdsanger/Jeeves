@@ -108,6 +108,7 @@ urlpatterns = [
     path("studio/skill/neu/", views.skill_chat_start, name="skill_chat_start"),
     path("studio/skill/<int:pk>/", views.skill_chat, name="skill_chat"),
     path("studio/skill/<int:pk>/<str:action>/", views.skill_chat_action, name="skill_chat_action"),
+    path("suche/", views.search_page, name="search"),
     path("kontext/", views.context_search, name="context"),
     path("vorgaenge/", views.matters_page, name="matters"),
     path("vorgaenge/neu/", views.matter_create, name="matter_create"),

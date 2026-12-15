@@ -232,6 +232,12 @@ JEEVES_REINDEX_BUDGET_SECONDS = 60
 JEEVES_SEARCH_SIMILARITY_FLOOR = env.float("JEEVES_SEARCH_SIMILARITY_FLOOR", default=0.35)
 JEEVES_SEARCH_SIMILARITY_CEILING = env.float("JEEVES_SEARCH_SIMILARITY_CEILING", default=0.75)
 JEEVES_SEARCH_WEAK_BELOW = env.int("JEEVES_SEARCH_WEAK_BELOW", default=40)
+# Global search (ADR 0095): a confirmed fact counts as a hit by meaning from this cosine on, and
+# each area of the app lists at most this many hits.
+JEEVES_GLOBAL_SEARCH_FACT_SIMILARITY = env.float(
+    "JEEVES_GLOBAL_SEARCH_FACT_SIMILARITY", default=0.55
+)
+JEEVES_GLOBAL_SEARCH_PER_AREA = env.int("JEEVES_GLOBAL_SEARCH_PER_AREA", default=5)
 JEEVES_EXPERIENCE_WINDOW_DAYS = 90
 # Health checks of Jeeves itself (ADR 0081), schedule jeeves:health. The interval also decides
 # when the dashboard calls the checks themselves stuck (3 intervals without a run).
