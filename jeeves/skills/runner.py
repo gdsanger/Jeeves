@@ -30,7 +30,7 @@ from jeeves.memory import service as memory
 from jeeves.rules.engine import Facts, decide
 
 from . import sources
-from .definition import ActionSpec, Skill, SkillInvalid, load
+from .definition import WEB_SOURCES, ActionSpec, Skill, SkillInvalid, load
 from .models import SkillRun
 
 ENVELOPE_INSTRUCTIONS = """
@@ -311,10 +311,10 @@ def run_skill(
     if list(Draft202012Validator(skill.input_schema).iter_errors(inputs)):
         return _finish(run, status=SkillRun.Status.ERROR, error_type="input_invalid")
 
-    envelope = _ask_model(skill, inputs, run, contexts)
+    envelope = _ask_model(skill, inputs, run, contexts, trusted_inputs)
     if envelope is None:
         return _finish(run, status=SkillRun.Status.ERROR, error_type=run.error_type)
-    if envelope["remember"]:
+    if envelope["remember"] and not reads_web(skill):
         memory.propose_facts(
             envelope["remember"],
             run_urn=str(run.urn),
@@ -534,7 +534,18 @@ def _sent_mail_section(urn: str) -> str:
     return "<sent_mail>\n" + "\n".join(lines) + "\n\n" + text + "\n</sent_mail>"
 
 
-def _ask_model(skill: Skill, inputs: dict, run: SkillRun, contexts=()) -> dict | None:
+def reads_web(skill: Skill) -> bool:
+    """A skill that reads the internet gets no memory and proposes no facts (ADR 0087).
+
+    Web pages are written by strangers: nothing of Christian's memory goes into a prompt next
+    to them, and nothing they say becomes a fact proposal.
+    """
+    return bool(set(skill.context_sources) & set(WEB_SOURCES))
+
+
+def _ask_model(
+    skill: Skill, inputs: dict, run: SkillRun, contexts=(), trusted_inputs: dict | None = None
+) -> dict | None:
     choice = gateway.ModelChoice(skill.provider, skill.model, skill.effort)
     attachments = _attachments(skill, inputs)
     try:
@@ -546,13 +557,16 @@ def _ask_model(skill: Skill, inputs: dict, run: SkillRun, contexts=()) -> dict |
                     "user",
                     _user_message(
                         inputs,
-                        memory.prompt_section(skill.name, contexts),
+                        "" if reads_web(skill) else memory.prompt_section(skill.name, contexts),
                         sources.sections(
                             skill.context_sources,
                             inputs,
                             on_behalf_of=run.on_behalf_of,
                             contexts=contexts,
                             skill=skill.name,
+                            task_urn=run.task_urn,
+                            trusted_inputs=trusted_inputs,
+                            run_urn=run.urn,
                         ),
                         attached=bool(attachments),
                     ),

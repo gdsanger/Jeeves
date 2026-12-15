@@ -22,6 +22,8 @@ class Connection(models.Model):
         OUTLINE = "outline", _("Outline (nur lesend)")
         # A read-only GitHub token for the code research (ADR 0057); no tools, no writes.
         GITHUB = "github", _("GitHub (nur lesend)")
+        # Web search (Brave Search API key as secret) and page fetching, read only (ADR 0087).
+        WEB = "web", _("Websuche (Brave)")
 
     name = models.CharField(_("Name"), max_length=100)
     slug = models.SlugField(_("Kennung"), max_length=50, unique=True)

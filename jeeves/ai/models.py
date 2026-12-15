@@ -33,6 +33,10 @@ class ModelPrice(models.Model):
     cache_write_per_mtok = models.DecimalField(
         _("Cache-Schreiben je 1 Mio. Tokens"), max_digits=10, decimal_places=4, default=0
     )
+    # A service billed per request instead of per token, e.g. a web search (ADR 0087).
+    per_request = models.DecimalField(
+        _("Preis je Aufruf"), max_digits=10, decimal_places=6, default=0
+    )
     note = models.CharField(_("Notiz"), max_length=200, blank=True)
 
     class Meta:
@@ -67,6 +71,8 @@ class AiCall(models.Model):
         EMBED = "embed", _("Embedding")
         # A whole Agent SDK session (code research, ADR 0057), booked once at its end.
         AGENT = "agent", _("Agenten-Sitzung")
+        # A paid service call that is not a model, e.g. a web search (ADR 0087).
+        SERVICE = "service", _("Dienst-Aufruf")
 
     class Status(models.TextChoices):
         OK = "ok", _("Erfolgreich")

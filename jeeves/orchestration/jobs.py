@@ -34,6 +34,7 @@ from . import (
     support,
     todos,
     vision,
+    web_research,
 )
 from .models import Task
 
@@ -151,6 +152,8 @@ def _after_agent_job(task: Task, run: AgentRun) -> None:
             result_status=run.status,
             error_type=run.error_type if failed else "",
         )
+        if task.followup == Task.Followup.WEB_RESEARCH:
+            web_research.apply(task)
     else:
         service._enqueue(service.JOB_AGENT_STEP, run.pk)
 
@@ -179,6 +182,8 @@ def agent_step(agent_run_id: int) -> None:
         # Terminal, never restarted: the step may have written.
         agents.fail(run, "timeout")
         service.finish_task(task, status=Task.Status.FAILED, error_type="timeout")
+        if task.followup == Task.Followup.WEB_RESEARCH:
+            web_research.apply(task)
         raise
     # The triage may have sorted the mail as advertising, spam or a routine notice (ADR 0072).
     noise.sweep(task_urn=run.task_urn)

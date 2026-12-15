@@ -207,6 +207,17 @@ Contract tests that guard these rules are named after the rule
     Agira project and issue type are picked from Agira's read tools and checked against them, an
     empty repository is taken from the Agira project by code; rules of another shape stay in the
     admin and are never rewritten; no MCP tool changes rules (ADR 0086).
+  - The internet is reached only through the connection of kind `web`
+    (`jeeves.connections.web`, tools `web_search` and `fetch_page` behind the tool gate): https,
+    public addresses checked at connect time, robots.txt honoured, no cookies, size and redirect
+    limits. A page is fetched only if its URL is in the task's ledger (hits of the task's own
+    searches or URLs the person typed), never because a model names it. Every search is priced
+    and booked through `gateway.begin_service_call`/`settle_service_call`. Web text reaches a
+    skill only through the context sources `web`/`web_findings`, each page in its own section;
+    such a skill declares no actions, is never offered, gets no memory and proposes no facts.
+    Research settings come from the task's own inputs. Researches and their follow-ups (mail,
+    Agira issue with project/type picked from Agira, todo, archive) live only in
+    `jeeves.orchestration.web_research` and start by a click (ADR 0087).
   - Reconcilers (`jeeves.orchestration.reconcile`) keep a business application in step without
     a model: a *read* tool finds the cases, each becomes one proposal with a declared action
     (idempotent per case via an event), rules decide, category A runs by rule unless paused.

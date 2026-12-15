@@ -27,6 +27,9 @@ classified *read* or a call fails, the section says so and the run goes on. Noth
   its classifications, models with a price, the format reference), for the skill that writes
   skills in the Studio (``jeeves.skills.catalogue``, ADR 0068). Read from the database and the
   repository only; no tool call.
+- ``web`` and ``web_findings``: one round of a web research and what earlier rounds found
+  (``jeeves.skills.web_sources``, ADR 0087). Only these get the run's task, the task's own
+  inputs and the run's URN.
 """
 
 from __future__ import annotations
@@ -42,7 +45,7 @@ from jeeves.context import service as context
 from jeeves.core.urn import URN, InvalidURN
 from jeeves.rules.engine import Facts, decide
 
-from . import catalogue
+from . import catalogue, web_sources
 
 logger = logging.getLogger(__name__)
 
@@ -428,14 +431,37 @@ BUILDERS = {
     "agira_similar": agira_similar,
     "agira_item": agira_item,
     "skill_catalogue": skill_catalogue,
+    "web": web_sources.web,
+    "web_findings": web_sources.web_findings,
 }
 
+#: Builders that need the run itself: the task (its web ledger), the task's own inputs (the
+#: person's research settings) and the run's URN (search costs are booked on it), ADR 0087.
+RUN_BUILDERS = {"web", "web_findings"}
 
-def sections(names, inputs: dict, *, on_behalf_of, contexts=(), skill: str = "") -> str:
+
+def sections(
+    names,
+    inputs: dict,
+    *,
+    on_behalf_of,
+    contexts=(),
+    skill: str = "",
+    task_urn: str = "",
+    trusted_inputs: dict | None = None,
+    run_urn=None,
+) -> str:
     """All declared sections, in the declared order, separated by blank lines."""
-    parts = [
-        BUILDERS[name](inputs, on_behalf_of=on_behalf_of, contexts=contexts, skill=skill)
-        for name in names
-        if name in BUILDERS
-    ]
+    parts = []
+    for name in names:
+        if name not in BUILDERS:
+            continue
+        extra = {}
+        if name in RUN_BUILDERS:
+            extra = {"task_urn": task_urn, "trusted_inputs": trusted_inputs, "run_urn": run_urn}
+        parts.append(
+            BUILDERS[name](
+                inputs, on_behalf_of=on_behalf_of, contexts=contexts, skill=skill, **extra
+            )
+        )
     return "\n\n".join(p for p in parts if p)

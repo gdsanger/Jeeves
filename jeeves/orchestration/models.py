@@ -65,6 +65,7 @@ class Task(models.Model):
         SUPPORT_CASE = "support_case", _("Support-Fall ausarbeiten")
         ARCHIVE_UPLOAD = "archive_upload", _("Privat archivieren")
         AUTHOR_SKILL = "author_skill", _("Skill entwerfen")
+        WEB_RESEARCH = "web_research", _("Web-Recherche")
 
     OPEN = (Status.QUEUED, Status.RUNNING, Status.HELD)
 
@@ -860,3 +861,66 @@ class PushItem(models.Model):
 
     def __str__(self) -> str:
         return self.key
+
+
+class WebResearch(models.Model):
+    """A web research Christian started (ADR 0087): his question and limits, and the report.
+
+    The agent ``web-research`` does the rounds; code copies the report of its last
+    ``research-report`` run into these fields once the task ends. Nothing leaves Jeeves from
+    here by itself: a mail, an Agira issue, a todo or archiving in the context start only by the
+    person's click, each the usual way (proposal, ``todos.capture``, ``jeeves.context``).
+    """
+
+    class Status(models.TextChoices):
+        RUNNING = "running", _("Läuft")
+        READY = "ready", _("Fertig")
+        FAILED = "failed", _("Fehlgeschlagen")
+
+    question = models.TextField(_("Frage"))
+    guiding_questions = models.JSONField(default=list, blank=True)
+    instructions = models.TextField(_("Hinweise zum Bericht"), blank=True)
+    urls = models.JSONField(default=list, blank=True)
+    allowed_domains = models.JSONField(default=list, blank=True)
+    blocked_domains = models.JSONField(default=list, blank=True)
+    max_rounds = models.PositiveSmallIntegerField(_("Runden"), default=4)
+    pages_per_round = models.PositiveSmallIntegerField(_("Seiten je Runde"), default=4)
+    contexts = models.JSONField(default=list, blank=True)
+    status = models.CharField(
+        _("Status"), max_length=10, choices=Status.choices, default=Status.RUNNING
+    )
+    # Why the research ended without a report, as a code (metadata only, never model text).
+    error_type = models.CharField(max_length=100, blank=True)
+    # The report run ended "unclear": the findings did not answer the question well.
+    unclear = models.BooleanField(default=False)
+    title = models.CharField(_("Titel"), max_length=200, blank=True)
+    answer = models.TextField(_("Antwort"), blank=True)
+    report = models.TextField(_("Bericht"), blank=True)
+    open_questions = models.JSONField(default=list, blank=True)
+    task_urn = models.CharField(max_length=200, blank=True, db_index=True)
+    cost_eur = models.DecimalField(max_digits=10, decimal_places=4, default=0)
+    archived_at = models.DateTimeField(null=True, blank=True)
+    todo_urn = models.CharField(max_length=200, blank=True)
+    issue_proposal_urn = models.CharField(max_length=200, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = _("Web-Recherche")
+        verbose_name_plural = _("Web-Recherchen")
+        ordering = ["-created_at", "-pk"]
+
+    def __str__(self) -> str:
+        return self.display_title
+
+    @property
+    def urn(self) -> URN:
+        return URN("jeeves", "research", str(self.pk))
+
+    @property
+    def display_title(self) -> str:
+        return self.title or " ".join(self.question.split())[:120]

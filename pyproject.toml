@@ -31,6 +31,8 @@ dependencies = [
     "nh3>=0.2",
     # Web push to the PWA: payload encryption (RFC 8291) and VAPID signing (ADR 0082).
     "pywebpush>=2.0,<3",
+    # PDF download of a web research report (ADR 0087); base fonts only, no system libraries.
+    "reportlab>=4.2,<6",
     "whitenoise>=6.8",
     "django-oauth-toolkit>=3.4,<4",
     # 3.x: data collection is configured per category (config/sentry.py, ADR 0039).

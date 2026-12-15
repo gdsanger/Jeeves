@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import research_views, views
 
 app_name = "web"
 
@@ -66,6 +66,18 @@ urlpatterns = [
         "eingang/<int:pk>/rechnung-senden/",
         views.proposal_kigis_send,
         name="proposal_kigis_send",
+    ),
+    path("recherchen/", research_views.research_list, name="researches"),
+    path("recherchen/<int:pk>/", research_views.research, name="research"),
+    path(
+        "recherchen/<int:pk>/export/<str:fmt>/",
+        research_views.research_export,
+        name="research_export",
+    ),
+    path(
+        "recherchen/<int:pk>/<str:action>/",
+        research_views.research_action,
+        name="research_action",
     ),
     path("support/", views.support_cases, name="support_cases"),
     path("support/neu/", views.support_start, name="support_start"),
