@@ -218,6 +218,16 @@
   <p class="status-error">{% blocktranslate with names=limits_reached|join:", " %}Tageslimit erreicht: {{ names }}. Eine Freigabe würde jetzt abgewiesen, es würde nichts gesendet. Ab Mitternacht geht es wieder, oder du hebst im Admin unter Verbindungen „Schreibaktionen pro Tag“ an.{% endblocktranslate %}</p>
 </section>
 {% endif %}
+{% if sentry_take_over %}
+<section class="card" id="als-support-fall">
+  <h2>{% translate "Im Code klären" %}</h2>
+  <p class="small muted">{% translate "Die Analyse kennt nur Sentry, nicht den Quellcode. Als Support-Fall bekommst du Entwürfe zum Bearbeiten, Rückfragen und die Code-Recherche im Repository des Produkts (nur lesend). Dieser Vorschlag wird dann geschlossen; das Issue kommt aus dem Fall." %}</p>
+  <form method="post" action="{% url 'web:proposal_take_over' proposal.pk %}" class="btns">{% csrf_token %}
+    {% if sentry_research %}<button class="btn primary" name="research" value="1">{% translate "Als Support-Fall übernehmen und Code recherchieren" %}</button>{% endif %}
+    <button class="btn">{% translate "Als Support-Fall übernehmen" %}</button>
+  </form>
+</section>
+{% endif %}
 {% if proposal.status in open_states %}
 <section class="card">
   <form method="post" class="btns">{% csrf_token %}

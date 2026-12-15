@@ -35,6 +35,12 @@ Costs are visible per case: the gateway books every model call with the run's or
 - **Answer as mail** (``propose_answer_mail``): a case without a mail gets its answer out as a
   new mail through ``outgoing_mail`` (ADR 0074): the recipient is the one the person typed, the
   mailbox the one they picked; category C, sent once after approval.
+
+**Taken over from Sentry** (ADR 0093): a ``sentry-to-agira`` analysis that stays hypothetical can
+become a case (``jeeves.orchestration.sentry.take_over``). Code writes the request from the
+Sentry data and the analysis; the case keeps the short id, one open case per Sentry issue. If the
+person asked for the code research with the same click, code starts it once, right after the
+first analysis (``research_on_ready``); nothing else starts a research without a click.
 """
 
 from __future__ import annotations
@@ -167,6 +173,8 @@ def create(
     matter_urn: str = "",
     agira_item: int | None = None,
     origin: str = SupportCase.Origin.APP,
+    sentry_issue: str = "",
+    research_on_ready: bool = False,
 ) -> SupportCase:
     """A case started in the support area or from the chat: the person's text, optionally with
     files, a source, a matter or an Agira item as reference. Queues the analysis."""
@@ -231,6 +239,8 @@ def create(
             upload_urns=list(dict.fromkeys(known + stored)),
             matter_urn=matter_urn,
             agira_item=agira_item,
+            sentry_issue=sentry_issue[:100],
+            research_on_ready=research_on_ready,
             on_behalf_of=by_user,
         )
         _analyse(case, by_user=by_user)
@@ -245,6 +255,8 @@ def create(
                 "files": len(case.upload_urns),
                 "matter": matter_urn,
                 "agira_item": agira_item,
+                "sentry_issue": sentry_issue,
+                "research_on_ready": research_on_ready,
             },
         )
     return case
@@ -424,7 +436,38 @@ def apply_analysis(task: Task, run: SkillRun | None) -> bool:
             skill=f"skill:{run.skill}",
             details={"run": str(run.urn), "kept_edits": edited, "follow_up": follow_up},
         )
+    if not follow_up and case.research_on_ready:
+        _research_on_ready(case)
     return True
+
+
+RESEARCH_FALLBACK_QUESTION = (
+    "Finde im Code die Ursache dieses Fehlers: Wo entsteht er, unter welchen Bedingungen, "
+    "und wie wird er behoben? Belege jede Aussage mit Datei und Zeile; trenne Belegtes von "
+    "Vermutetem."
+)
+
+
+def _research_on_ready(case: SupportCase) -> None:
+    """The code research the person asked for with the take-over (ADR 0093), started once.
+
+    The flag is cleared first, so a later "Neu ausarbeiten" never starts a second research. If
+    the analysis gave no question, a fixed one written by code takes its place. If the research
+    cannot start (no rule, not configured), the case says why in its conversation.
+    """
+    SupportCase.objects.filter(pk=case.pk).update(research_on_ready=False)
+    case.research_on_ready = False
+    if not case.code_question.strip():
+        SupportCase.objects.filter(pk=case.pk).update(code_question=RESEARCH_FALLBACK_QUESTION)
+        case.code_question = RESEARCH_FALLBACK_QUESTION
+    try:
+        start_research(case, by_user=case.on_behalf_of)
+    except OfferError as exc:
+        SupportCaseMessage.objects.create(
+            case=case,
+            role=SupportCaseMessage.Role.JEEVES,
+            text=f"Die Code-Recherche habe ich nicht gestartet: {exc}",
+        )
 
 
 def _failure(run) -> str:

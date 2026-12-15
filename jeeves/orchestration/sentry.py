@@ -13,17 +13,25 @@ notice comes back only if Sentry resolves the issue and it later returns (a regr
 One analysis per Sentry issue: while a task for the same short id is open or finished, a second
 click starts nothing. Only a failed or cancelled run may be started again. Nothing here runs
 without the click, so an error storm in Sentry costs no tokens.
+
+"Als Support-Fall übernehmen" (ADR 0093): when the analysis stays hypothetical because the skill
+has no code, the open proposal becomes a support case (``take_over``). Code writes the case's
+request from the notice's data and the analysis; the proposal closes, so the issue comes from the
+case only. With "… und Code recherchieren" the read-only code research (ADR 0057) starts once
+the case is worked out, in the repository the support rules name for the product.
 """
 
 from __future__ import annotations
 
 from django.db import transaction
 
+from jeeves.agents import code_research
 from jeeves.approvals import service as approvals
 from jeeves.approvals.models import Proposal
 from jeeves.skills.models import SkillRun
 
-from .models import Notice, Task
+from . import support
+from .models import Notice, SupportCase, Task
 from .notices import SENTRY_SHORT_ID_RE, SENTRY_SKILL, dismiss
 from .service import OfferError, submit
 
@@ -166,3 +174,92 @@ def missing_rule_project(proposal: Proposal) -> str:
         return ""
     value = (run.inputs or {}).get("sentry_project")
     return value if isinstance(value, str) else ""
+
+
+TAKEN_OVER_NOTE = "Als Support-Fall übernommen"
+ANALYSIS_MAX = 8_000
+
+
+def support_case_of(short_id: str) -> SupportCase | None:
+    """The open support case taken over from this Sentry issue, if any."""
+    if not short_id:
+        return None
+    return (
+        SupportCase.objects.filter(sentry_issue=short_id, status__in=SupportCase.OPEN)
+        .order_by("-created_at")
+        .first()
+    )
+
+
+def can_take_over(proposal: Proposal) -> bool:
+    return (
+        bool(short_id_of(proposal))
+        and proposal.status in Proposal.OPEN
+        and bool(support.skill_name())
+    )
+
+
+def research_offered() -> bool:
+    """Whether "… und Code recherchieren" is offered (the research needs its setup)."""
+    return code_research.is_configured()
+
+
+def request_text(proposal: Proposal) -> str:
+    """The case's request, written by code: the Sentry data, then the analysis as hypothesis."""
+    run = run_of(proposal)
+    inputs = (run.inputs or {}) if run else {}
+    result = run.result if run is not None and isinstance(run.result, dict) else {}
+    short_id = short_id_of(proposal)
+    lines = [f"Sentry-Fehler {short_id}: {inputs.get('title') or proposal.title}".strip()]
+    for label, key in (
+        ("Sentry-Projekt", "sentry_project"),
+        ("Stelle laut Sentry", "sentry_culprit"),
+        ("Link", "sentry_url"),
+    ):
+        if isinstance(inputs.get(key), str) and inputs[key]:
+            lines.append(f"{label}: {inputs[key]}")
+    title = result.get("title") if isinstance(result.get("title"), str) else ""
+    description = result.get("description") if isinstance(result.get("description"), str) else ""
+    if title or description:
+        lines += [
+            "",
+            "Erste Analyse aus Sentry (ohne Quellcode, Hypothesen, im Code zu prüfen):",
+            "",
+        ]
+        if title:
+            lines.append(f"### {title.strip()}")
+        if description:
+            lines.append(description.strip()[:ANALYSIS_MAX])
+    return "\n".join(lines)[: support.REQUEST_MAX]
+
+
+def take_over(proposal: Proposal, *, by_user, research: bool = False) -> SupportCase:
+    """Take a Sentry proposal over as a support case (ADR 0093).
+
+    Returns the open case of the same Sentry issue if there already is one. The proposal closes
+    with a note naming the case, so the Agira issue comes from the case only.
+    """
+    short_id = short_id_of(proposal)
+    if not short_id:
+        raise OfferError("Kein Vorschlag zu einem Sentry-Fehler.", reason="not_sentry")
+    if proposal.status not in Proposal.OPEN:
+        raise OfferError("Der Vorschlag ist schon entschieden.", reason="decided")
+    with transaction.atomic():
+        proposal = Proposal.objects.select_for_update().get(pk=proposal.pk)
+        if proposal.status not in Proposal.OPEN:
+            raise OfferError("Der Vorschlag ist schon entschieden.", reason="decided")
+        case = support_case_of(short_id)
+        if case is None:
+            run = run_of(proposal)
+            result = run.result if run is not None and isinstance(run.result, dict) else {}
+            product = result.get("product") if isinstance(result.get("product"), str) else ""
+            case = support.create(
+                request_text(proposal),
+                by_user=by_user,
+                product=product,
+                origin=SupportCase.Origin.SENTRY,
+                sentry_issue=short_id,
+                research_on_ready=research,
+            )
+        approvals.reject(proposal, by_user=by_user, note=f"{TAKEN_OVER_NOTE}: {case.urn}")
+    return case
