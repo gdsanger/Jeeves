@@ -5,12 +5,13 @@
   <a href="{% url 'web:matters' %}" class="{% if nav == 'matters' %}on{% endif %}">{% translate "Vorgänge" %}</a>
   <a href="{% url 'web:support_cases' %}" class="{% if nav == 'support' %}on{% endif %}">{% translate "Support" %}</a>
   <details class="nav-group" data-nav-group>
-    <summary class="{% if nav == 'inbox' or nav == 'mail' or nav == 'info' or nav == 'context' %}on{% endif %}">{% translate "Kontext" %}</summary>
+    <summary class="{% if nav == 'inbox' or nav == 'mail' or nav == 'info' or nav == 'context' or nav == 'research' %}on{% endif %}">{% translate "Kontext" %}</summary>
     <div class="nav-menu">
       <a href="{% url 'web:inbox' %}" class="{% if nav == 'inbox' %}on{% endif %}">{% translate "Eingang" %}<small>{% translate "Vorschläge und Hinweise" %}</small></a>
       <a href="{% url 'web:mail' %}" class="{% if nav == 'mail' %}on{% endif %}">{% translate "Post" %}<small>{% translate "Mails der Postfächer" %}</small></a>
       <a href="{% url 'web:info' %}" class="{% if nav == 'info' %}on{% endif %}">{% translate "Info" %}<small>{% translate "Zur Kenntnis" %}</small></a>
       <a href="{% url 'web:context' %}" class="{% if nav == 'context' %}on{% endif %}">{% translate "Kontext" %}<small>{% translate "Dateien und Suche" %}</small></a>
+      <a href="{% url 'web:researches' %}" class="{% if nav == 'research' %}on{% endif %}">{% translate "Recherche" %}<small>{% translate "Im Internet recherchieren" %}</small></a>
     </div>
   </details>
   <details class="nav-group" data-nav-group>

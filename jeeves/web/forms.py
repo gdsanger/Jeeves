@@ -273,6 +273,7 @@ KIND_LABELS = {
     "outline": _("Outline"),
     "todo": _("Aufgabe"),
     "reference": _("Verweis"),
+    "research": _("Web-Recherche"),
 }
 
 
@@ -561,6 +562,76 @@ class SupportRuleForm(forms.Form):
             )
         else:
             self.fields["agira_type"].choices = [("", "—")] + [(t["id"], t["name"]) for t in types]
+
+
+class WebResearchForm(forms.Form):
+    """Start a web research (ADR 0087). Limits are checked again by the service."""
+
+    question = forms.CharField(
+        label=_("Was soll ich herausfinden?"),
+        max_length=4000,
+        widget=forms.Textarea(attrs={"rows": 4, "autocapitalize": "sentences"}),
+    )
+    guiding_questions = forms.CharField(
+        label=_("Leitfragen (eine je Zeile, optional)"),
+        required=False,
+        max_length=5000,
+        widget=forms.Textarea(attrs={"rows": 3}),
+    )
+    instructions = forms.CharField(
+        label=_("Hinweise zum Bericht (optional)"),
+        required=False,
+        max_length=2000,
+        widget=forms.Textarea(attrs={"rows": 2}),
+        help_text=_("Zum Beispiel: kurz halten, Tabelle mit Preisen, nur deutsche Quellen."),
+    )
+    urls = forms.CharField(
+        label=_("Diese Seiten auf jeden Fall lesen (eine Adresse je Zeile, optional)"),
+        required=False,
+        max_length=20_000,
+        widget=forms.Textarea(attrs={"rows": 2, "autocapitalize": "off", "spellcheck": "false"}),
+    )
+    allowed_domains = forms.CharField(
+        label=_("Nur diese Domains (optional)"),
+        required=False,
+        max_length=5000,
+        widget=forms.Textarea(attrs={"rows": 1, "autocapitalize": "off", "spellcheck": "false"}),
+    )
+    blocked_domains = forms.CharField(
+        label=_("Diese Domains meiden (optional)"),
+        required=False,
+        max_length=5000,
+        widget=forms.Textarea(attrs={"rows": 1, "autocapitalize": "off", "spellcheck": "false"}),
+    )
+    max_rounds = forms.IntegerField(
+        label=_("Höchstens Runden"),
+        min_value=1,
+        max_value=settings.JEEVES_WEB_ROUNDS_MAX,
+        initial=4,
+    )
+    pages_per_round = forms.IntegerField(
+        label=_("Seiten je Runde"),
+        min_value=1,
+        max_value=settings.JEEVES_WEB_PAGES_PER_ROUND_MAX,
+        initial=settings.JEEVES_WEB_PAGES_PER_ROUND,
+    )
+
+
+class WebResearchIssueForm(forms.Form):
+    """Pick the Agira project and type for an issue from a research (ADR 0087)."""
+
+    title = forms.CharField(label=_("Titel"), max_length=200)
+    project = forms.TypedChoiceField(label=_("Agira-Projekt"), coerce=int)
+    item_type = forms.TypedChoiceField(label=_("Typ"), coerce=int)
+
+    def __init__(self, *args, projects=(), types=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["project"].choices = [("", _("— Projekt wählen —"))] + [
+            (p["id"], p["name"]) for p in projects
+        ]
+        self.fields["item_type"].choices = [("", _("— Typ wählen —"))] + [
+            (t["id"], t["name"]) for t in types
+        ]
 
 
 class ProfileForm(forms.ModelForm):

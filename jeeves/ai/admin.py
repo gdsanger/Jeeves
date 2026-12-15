@@ -12,6 +12,7 @@ class ModelPriceAdmin(admin.ModelAdmin):
         "currency",
         "input_per_mtok",
         "output_per_mtok",
+        "per_request",
     ]
     list_filter = ["provider"]
 

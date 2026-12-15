@@ -299,6 +299,30 @@ JEEVES_CODE_RESEARCH_HISTORY_DEPTH = env.int("JEEVES_CODE_RESEARCH_HISTORY_DEPTH
 JEEVES_CODE_RESEARCH_CLONE_TIMEOUT = 120
 JEEVES_CODE_RESEARCH_HISTORY_TIMEOUT = 30
 JEEVES_CODE_RESEARCH_TIMEOUT = 20 * 60
+# Web research (ADR 0087): Brave Search through a connection of kind "web", pages fetched by
+# code. A research round (searches + pages, each a single attempt) stops starting new requests
+# after the budget; budget + one request + JEEVES_AI_HTTP_TIMEOUT x attempts stay below
+# LLM_TASK_TIMEOUT_MAX (contract test).
+JEEVES_WEB_CONNECTION = env("JEEVES_WEB_CONNECTION", default="web")
+JEEVES_WEB_SEARCH_PROVIDER = "brave"
+JEEVES_WEB_SEARCH_MODEL = "web-search"
+JEEVES_WEB_SEARCH_TIMEOUT = 8
+JEEVES_WEB_FETCH_TIMEOUT = 10
+JEEVES_WEB_ROBOTS_TIMEOUT = 5
+JEEVES_WEB_ROUND_BUDGET_SECONDS = 90
+JEEVES_WEB_MAX_REDIRECTS = 3
+JEEVES_WEB_PAGE_MAX_BYTES = 2 * 1024 * 1024
+JEEVES_WEB_PAGE_MAX_CHARS = env.int("JEEVES_WEB_PAGE_MAX_CHARS", default=12_000)
+# Per research round: queries the agent may ask for and pages read (default and ceiling).
+JEEVES_WEB_QUERIES_PER_ROUND = 3
+JEEVES_WEB_PAGES_PER_ROUND = env.int("JEEVES_WEB_PAGES_PER_ROUND", default=4)
+JEEVES_WEB_PAGES_PER_ROUND_MAX = 6
+JEEVES_WEB_ROUNDS_MAX = 8
+# The agent that researches and the skills it uses (ADR 0087); an empty agent switches the
+# research area off.
+JEEVES_WEB_RESEARCH_AGENT = env("JEEVES_WEB_RESEARCH_AGENT", default="web-research")
+JEEVES_WEB_RESEARCH_ROUND_SKILL = "web-research-round"
+JEEVES_WEB_RESEARCH_REPORT_SKILL = "research-report"
 # Matters ("Vorgänge", ADR 0065): how much of the items' text a skill on a matter gets (per item
 # and in total), and how many earlier mails from the same sender are suggested at most.
 JEEVES_MATTER_ITEM_MAX_CHARS = env.int("JEEVES_MATTER_ITEM_MAX_CHARS", default=6_000)

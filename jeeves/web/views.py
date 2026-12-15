@@ -48,6 +48,7 @@ from jeeves.orchestration import (
     support,
     support_rules,
     todos,
+    web_research,
 )
 from jeeves.orchestration import autonomy as autonomy_degree
 from jeeves.orchestration import briefing as morning
@@ -68,6 +69,7 @@ from jeeves.orchestration.models import (
     SupportCase,
     Task,
     Todo,
+    WebResearch,
 )
 from jeeves.rules.models import Rule
 from jeeves.skills import drafts as skill_drafts
@@ -1357,7 +1359,16 @@ def mail_new(request):
     """Write a new mail in the app ("Neue Mail", ADR 0077). It becomes the same category C
     proposal as a mail from the chat; Jeeves sends it only after approval."""
     mailboxes = outgoing_mail.senders()
-    form = NewMailForm(request.POST or None, mailboxes=mailboxes)
+    initial = {}
+    research_id = request.GET.get("recherche", "")
+    if request.method != "POST" and research_id.isdigit():
+        # Prefill from a web research (ADR 0087); the person still picks mailbox and recipient.
+        research = get_object_or_404(WebResearch, pk=int(research_id), on_behalf_of=request.user)
+        try:
+            initial = web_research.mail_initial(research)
+        except orchestration.OfferError:
+            initial = {}
+    form = NewMailForm(request.POST or None, mailboxes=mailboxes, initial=initial)
     if request.method == "POST" and form.is_valid():
         data = form.cleaned_data
         try:
@@ -1606,7 +1617,9 @@ def oauth_callback(request):
 @require_POST
 def connection_sync_tools(request, pk: int):
     connection = get_object_or_404(
-        Connection, pk=pk, kind__in=[Connection.Kind.MCP, Connection.Kind.M365]
+        Connection,
+        pk=pk,
+        kind__in=[Connection.Kind.MCP, Connection.Kind.M365, Connection.Kind.WEB],
     )
     try:
         sync_connection_tools(connection, on_behalf_of=request.user)

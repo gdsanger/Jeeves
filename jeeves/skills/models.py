@@ -86,3 +86,69 @@ class SkillDraft(models.Model):
     @property
     def urn(self) -> URN:
         return URN("jeeves", "skilldraft", str(self.pk))
+
+
+class WebSource(models.Model):
+    """A URL a web research came across (ADR 0087), per task.
+
+    The ledger is also the allow-list of ``fetch_page``: a page is read only if it is here for
+    the same task, found by a search of that task or given by the person. A URL the research
+    model writes is not fetched unless it is one of these. Metadata only: no page text.
+    """
+
+    class Origin(models.TextChoices):
+        SEARCH = "search", _("Suchtreffer")
+        PERSON = "person", _("Von Christian")
+
+    class Status(models.TextChoices):
+        FOUND = "found", _("Gefunden")
+        READ = "read", _("Gelesen")
+        REFUSED = "refused", _("Nicht gelesen")
+
+    task_urn = models.CharField(_("Auftrag"), max_length=200, db_index=True)
+    url = models.CharField(_("Adresse"), max_length=2000)
+    title = models.CharField(_("Titel"), max_length=300, blank=True)
+    snippet = models.CharField(_("Auszug"), max_length=600, blank=True)
+    origin = models.CharField(_("Herkunft"), max_length=10, choices=Origin.choices)
+    query = models.CharField(_("Suchanfrage"), max_length=400, blank=True)
+    round = models.PositiveSmallIntegerField(_("Runde"), default=0)
+    rank = models.PositiveSmallIntegerField(_("Rang"), default=0)
+    status = models.CharField(
+        _("Status"), max_length=10, choices=Status.choices, default=Status.FOUND
+    )
+    # Why a page was not read, as a code (``robots``, ``timeout`` …), never page text.
+    error_type = models.CharField(max_length=50, blank=True)
+    read_round = models.PositiveSmallIntegerField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    read_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = _("Webquelle")
+        verbose_name_plural = _("Webquellen")
+        ordering = ["task_urn", "round", "rank", "pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["task_urn", "url"], name="websource_unique_per_task")
+        ]
+
+    def __str__(self) -> str:
+        return self.url
+
+
+class WebQuery(models.Model):
+    """A search query a web research sent (ADR 0087), shown with the report so the person sees
+    what left Jeeves. Query text and number of hits only."""
+
+    task_urn = models.CharField(_("Auftrag"), max_length=200, db_index=True)
+    round = models.PositiveSmallIntegerField(_("Runde"))
+    query = models.CharField(_("Suchanfrage"), max_length=400)
+    hits = models.PositiveSmallIntegerField(_("Treffer"), default=0)
+    error_type = models.CharField(max_length=50, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("Suchanfrage")
+        verbose_name_plural = _("Suchanfragen")
+        ordering = ["task_urn", "round", "pk"]
+
+    def __str__(self) -> str:
+        return self.query

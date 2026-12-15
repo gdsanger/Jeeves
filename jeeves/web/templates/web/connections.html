@@ -17,12 +17,12 @@
       {% else %}<span class="muted">{% translate "kein Geheimnis" %}</span>{% endif %}
     </td>
     <td class="small">
-      {% if c.kind == 'mcp' or c.kind == 'm365' %}{{ row.tools }} {% translate "Werkzeuge" %}{% if row.unclassified %} · <a class="status-pending" href="?verbindung={{ c.pk }}&amp;einstufung=unclassified#werkzeuge">{{ row.unclassified }} {% translate "nicht eingestuft" %}</a>{% endif %}
+      {% if c.kind == 'mcp' or c.kind == 'm365' or c.kind == 'web' %}{{ row.tools }} {% translate "Werkzeuge" %}{% if row.unclassified %} · <a class="status-pending" href="?verbindung={{ c.pk }}&amp;einstufung=unclassified#werkzeuge">{{ row.unclassified }} {% translate "nicht eingestuft" %}</a>{% endif %}
       {% elif row.sync %}{{ row.sync.documents }} {% translate "Dokumente" %} · {{ row.sync.last_sync_at|date:"d.m. H:i" }}{% endif %}
     </td>
     <td><div class="btns">
       {% if c.kind == 'mcp' and row.uses_oauth %}<form method="post" action="{% url 'web:connection_login' c.pk %}">{% csrf_token %}<button class="btn primary small">{% if row.grant.status == 'active' %}{% translate "Neu anmelden" %}{% else %}{% translate "Anmelden" %}{% endif %}</button></form>{% endif %}
-      {% if c.kind == 'mcp' or c.kind == 'm365' %}<form method="post" action="{% url 'web:connection_tools' c.pk %}">{% csrf_token %}<button class="btn small">{% translate "Werkzeuge abgleichen" %}</button></form>{% endif %}
+      {% if c.kind == 'mcp' or c.kind == 'm365' or c.kind == 'web' %}<form method="post" action="{% url 'web:connection_tools' c.pk %}">{% csrf_token %}<button class="btn small">{% translate "Werkzeuge abgleichen" %}</button></form>{% endif %}
     </div></td>
   </tr>{% endwith %}
   {% empty %}<tr><td colspan="5" class="muted">{% translate "Noch keine Verbindungen." %}</td></tr>{% endfor %}</table>

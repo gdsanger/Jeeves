@@ -1,0 +1,20 @@
+runtime: jeeves
+model: {provider: anthropic, model: claude-sonnet-5-5, effort: low}
+max_tokens: 2048
+skills: [web-research-round, research-report]
+limits:
+  max_steps: 12
+  cost_limit_eur: 1.50
+input_schema:
+  type: object
+  properties:
+    question: {type: string, minLength: 1, maxLength: 4000}
+    guiding_questions: {type: array, maxItems: 10, items: {type: string, maxLength: 500}}
+    instructions: {type: string, maxLength: 2000}
+    urls: {type: array, maxItems: 10, items: {type: string, maxLength: 2000}}
+    allowed_domains: {type: array, maxItems: 20, items: {type: string, maxLength: 253}}
+    blocked_domains: {type: array, maxItems: 20, items: {type: string, maxLength: 253}}
+    max_rounds: {type: integer, minimum: 1, maximum: 8}
+    pages_per_round: {type: integer, minimum: 1, maximum: 6}
+  required: [question]
+  additionalProperties: false
