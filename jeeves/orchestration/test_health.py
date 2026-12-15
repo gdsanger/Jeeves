@@ -7,6 +7,7 @@ from unittest import mock
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -16,7 +17,7 @@ from django_q.models import Task as QTask
 from jeeves.approvals import service as approvals
 from jeeves.approvals.models import Proposal
 from jeeves.audit.models import AuditEntry
-from jeeves.connections.models import Connection, Mailbox, OAuthGrant, ToolInvocation
+from jeeves.connections.models import Connection, Mailbox, OAuthGrant, Tool, ToolInvocation
 from jeeves.orchestration import health, notices
 from jeeves.orchestration import schedules as schedule_defs
 from jeeves.orchestration.models import HealthCheck, Notice
@@ -167,6 +168,83 @@ class WriteLimitTests(HealthTestCase):
         health.run()
         self.conn.refresh_from_db()
         self.assertEqual(self.conn.daily_write_limit, 5)
+
+
+class WatchTests(HealthTestCase):
+    """A notice watch that would silently do nothing is reported (15.12., ISARtec)."""
+
+    def sentry(self, slug="sentry", classification=Tool.Classification.READ):
+        conn = Connection.objects.create(name="Sentry", slug=slug, kind=Connection.Kind.MCP)
+        Tool.objects.create(
+            connection=conn, name="search_issues", schema_hash="x", classification=classification
+        )
+        return conn
+
+    def call(self, conn, status=ToolInvocation.Status.OK, error_type="", minutes_ago=0):
+        invocation = ToolInvocation.objects.create(
+            connection=conn,
+            tool_name="search_issues",
+            status=status,
+            error_type=error_type,
+            on_behalf_of=self.user,
+        )
+        ToolInvocation.objects.filter(pk=invocation.pk).update(
+            created_at=timezone.now() - timedelta(minutes=minutes_ago)
+        )
+
+    def test_a_source_that_is_not_set_up_stays_silent(self):
+        health.run()
+        self.assertFalse(HealthCheck.objects.filter(key__startswith="watch:").exists())
+
+    def test_an_identifier_in_the_wrong_case_is_a_notice_at_once(self):
+        conn = Connection.objects.create(name="Sentry", slug="sentry", kind=Connection.Kind.MCP)
+        Connection.objects.filter(pk=conn.pk).update(slug="Sentry")  # as stored before 0011
+        health.run()
+        row = self.row("watch:sentry")
+        self.assertEqual(row.state, "error")
+        self.assertIn("„Sentry“ statt „sentry“", row.reason)
+        self.assertIsNotNone(self.open_notice("watch:sentry"))
+
+    def test_a_tool_not_classified_as_read_is_a_hint(self):
+        self.sentry(classification=Tool.Classification.UNCLASSIFIED)
+        health.run()
+        self.assertEqual(self.row("watch:sentry").state, "warn")
+        self.assertIsNone(self.open_notice("watch:sentry"))
+
+    def test_a_failing_call_is_an_error_from_the_second_run(self):
+        self.call(self.sentry(), ToolInvocation.Status.ERROR, "McpError")
+        health.run()
+        self.assertEqual(self.row("watch:sentry").state, "error")
+        self.assertIn("McpError", self.row("watch:sentry").reason)
+        self.assertIsNone(self.open_notice("watch:sentry"))
+        health.run()
+        self.assertIsNotNone(self.open_notice("watch:sentry"))
+
+    def test_no_call_for_a_while_is_a_hint(self):
+        self.call(self.sentry(), minutes_ago=settings.JEEVES_HEALTH_WATCH_STALE_MINUTES + 5)
+        health.run()
+        self.assertEqual(self.row("watch:sentry").state, "warn")
+
+    def test_a_recent_successful_call_is_ok(self):
+        self.call(self.sentry())
+        health.run()
+        self.assertEqual(self.row("watch:sentry").state, "ok")
+
+    def test_a_switched_off_connection_stays_silent(self):
+        conn = self.sentry()
+        conn.enabled = False
+        conn.save()
+        health.run()
+        self.assertIsNone(self.row("watch:sentry"))
+
+
+class ConnectionSlugTests(TestCase):
+    def test_the_identifier_is_lower_case(self):
+        conn = Connection(name="Sentry", slug="Sentry", kind=Connection.Kind.MCP)
+        with self.assertRaises(ValidationError):
+            conn.full_clean()
+        conn.slug = "sentry"
+        conn.full_clean()
 
 
 class LoginTests(HealthTestCase):

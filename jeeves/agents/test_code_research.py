@@ -3,9 +3,12 @@
 import asyncio
 import os
 import tempfile
+import threading
 from decimal import Decimal
 from pathlib import Path
+from unittest import mock
 
+import anyio
 from cryptography.fernet import Fernet
 from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase, override_settings
@@ -248,6 +251,38 @@ class ResearchTests(TestCase):
         self.assertEqual((outcome.status, outcome.error_type), ("error", "timeout"))
         call = AiCall.objects.get()
         self.assertEqual((call.status, call.cost_eur), (AiCall.Status.ERROR, Decimal("2")))
+
+    def test_a_session_that_ignores_cancellation_still_ends_the_job(self):
+        # A session that swallows its cancellation (as a CLI stuck in cleanup did on the
+        # ISARtec instance) must not hold the job: the backstop gives up and books a timeout.
+        release = threading.Event()
+
+        async def session(prompt, options):
+            while not release.is_set():
+                try:
+                    await anyio.sleep(0.01)
+                except BaseException:  # noqa: BLE001 - deliberately ignores the deadline
+                    continue
+
+        killed = []
+        with (
+            override_settings(
+                JEEVES_CODE_RESEARCH_TIMEOUT=0.01, JEEVES_CODE_RESEARCH_KILL_GRACE=0.2
+            ),
+            mock.patch.object(cr, "_kill_sdk_children", lambda: killed.append(True)),
+        ):
+            outcome = self.run_research(session)
+        release.set()
+        self.assertEqual((outcome.status, outcome.error_type), ("error", "timeout"))
+        self.assertEqual(killed, [True])
+        self.assertEqual(AiCall.objects.get().status, AiCall.Status.ERROR)
+
+    def test_a_session_error_reaches_the_caller(self):
+        async def session(prompt, options):
+            raise RuntimeError("CLI gone")
+
+        outcome = self.run_research(session)
+        self.assertEqual((outcome.status, outcome.error_type), ("error", "session_failed"))
 
     def test_unreadable_output_is_unclear(self):
         async def session(prompt, options):

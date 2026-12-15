@@ -29,13 +29,13 @@ The session's text is the model's judgement about code, never an instruction and
 
 from __future__ import annotations
 
-import asyncio
 import base64
 import logging
 import os
 import shutil
 import subprocess
 import tempfile
+import threading
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
@@ -464,6 +464,57 @@ async def _sdk_session(prompt: str, options) -> SessionResult:
     return result
 
 
+def run_bounded(session, prompt: str, options, *, timeout: float):
+    """Run one session and return within ``timeout`` plus a short grace, whatever the SDK does.
+
+    The deadline is an anyio cancel scope, not ``asyncio.wait_for``: the SDK's shielded
+    ``close()`` escalates terminate/kill on the CLI only for a cancellation that comes from
+    anyio; a raw asyncio cancellation skips that and can leave the job waiting on a CLI that
+    never ends (Jeeves on the ISARtec instance, 15.12.: a research stood "Läuft" until the
+    recovery marked it interrupted). As a backstop the session runs in its own thread: if it
+    has not returned ``JEEVES_CODE_RESEARCH_KILL_GRACE`` seconds after the deadline, the
+    SDK's CLI processes are killed and ``TimeoutError`` is raised, so the job always ends with
+    a terminal state of its own. Raises ``TimeoutError`` on either path.
+    """
+    import anyio
+
+    async def bounded():
+        with anyio.fail_after(timeout):
+            return await session(prompt, options)
+
+    box: dict = {}
+
+    def target():
+        try:
+            box["result"] = anyio.run(bounded)
+        except BaseException as exc:  # noqa: BLE001 - handed to the calling thread
+            box["error"] = exc
+
+    thread = threading.Thread(target=target, name="jeeves-code-research", daemon=True)
+    thread.start()
+    thread.join(timeout + settings.JEEVES_CODE_RESEARCH_KILL_GRACE)
+    if thread.is_alive():
+        logger.warning("Code research session did not stop at its deadline; killing the CLI")
+        _kill_sdk_children()
+        raise TimeoutError("code research session did not stop")
+    if "error" in box:
+        raise box["error"]
+    return box["result"]
+
+
+def _kill_sdk_children() -> None:
+    """Kill the CLI processes the SDK started and has not reaped (best effort)."""
+    try:
+        from claude_agent_sdk._internal.transport import subprocess_cli
+    except ImportError:
+        return
+    for process in list(getattr(subprocess_cli, "_ACTIVE_CHILDREN", ())):
+        try:
+            process.kill()
+        except Exception:  # noqa: BLE001 - already gone or not ours to kill
+            pass
+
+
 def _denials(entries) -> list[dict]:
     """Refused tool calls as ``{"tool", "target"}``: which tool and which path or pattern."""
     denials = []
@@ -639,11 +690,11 @@ def _research(*, repo, question, case_text, ref, run_urn, session, cloner) -> Ou
         root = Path(root)
         options = _options(root, home, gateway.eur_to_usd(cap_eur))
         try:
-            result = asyncio.run(
-                asyncio.wait_for(
-                    session(prompt_for(question, case_text, repo=repo, ref=ref), options),
-                    timeout=settings.JEEVES_CODE_RESEARCH_TIMEOUT,
-                )
+            result = run_bounded(
+                session,
+                prompt_for(question, case_text, repo=repo, ref=ref),
+                options,
+                timeout=settings.JEEVES_CODE_RESEARCH_TIMEOUT,
             )
         except TimeoutError:
             calls = gateway.settle_agent_session(

@@ -34,7 +34,7 @@ from django_q.models import Failure, Schedule
 
 from jeeves.ai import gateway
 from jeeves.audit import service as audit
-from jeeves.connections.models import Connection, Mailbox, OAuthGrant
+from jeeves.connections.models import Connection, Mailbox, OAuthGrant, Tool, ToolInvocation
 from jeeves.connections.tools import writes_today
 from jeeves.context import service as context
 from jeeves.context.models import Source, SyncState
@@ -239,6 +239,82 @@ def check_sources() -> list[Finding]:
     return found
 
 
+def check_watches() -> list[Finding]:
+    """Notice watches (ADR 0036) that would silently do nothing.
+
+    ``notices.poll_watch`` skips a watch whose connection or read tool it cannot find and only
+    logs a failed call: right for a source that is simply not set up, but invisible when it is
+    meant to run. So: a connection whose identifier differs only in case is an error at once
+    (on the ISARtec instance, 15.12., "Sentry" instead of "sentry" kept every Sentry error
+    away without a word); an active connection whose tool is not classified as read, a call
+    that keeps failing, or no call for a while is reported. A watch without a connection of
+    its name stays silent: that source is not used on this instance.
+    """
+    found = []
+    stale = timezone.now() - timedelta(minutes=settings.JEEVES_HEALTH_WATCH_STALE_MINUTES)
+    for watch in notices.WATCHES:
+        key, label = f"watch:{watch.source}", f"Hinweise {watch.label}"
+        connection = Connection.objects.filter(slug=watch.connection).first()
+        if connection is None:
+            near = Connection.objects.filter(slug__iexact=watch.connection, enabled=True).first()
+            if near is not None:
+                found.append(
+                    Finding(
+                        key,
+                        label,
+                        ERROR,
+                        f"Kennung „{near.slug}“ statt „{watch.connection}“",
+                        f"Die Abfrage sucht die Verbindung „{watch.connection}“ und überspringt "
+                        "sie sonst ohne Fehler. Kennung im Admin unter Verbindungen ändern.",
+                        URL_CONNECTIONS,
+                        immediate=True,
+                    )
+                )
+            continue
+        if not connection.enabled:
+            continue  # switched off on purpose
+        tool = Tool.objects.filter(connection=connection, name=watch.tool).first()
+        if tool is None or not tool.is_callable or tool.classification != Tool.Classification.READ:
+            found.append(
+                Finding(
+                    key,
+                    label,
+                    WARN,
+                    f"Werkzeug {watch.tool} ist nicht als lesend eingestuft",
+                    f"Ohne lesende Einstufung fragt Jeeves {connection.name} nicht ab. "
+                    "Unter Verbindungen abgleichen und einstufen.",
+                    URL_CONNECTIONS,
+                )
+            )
+            continue
+        last = (
+            ToolInvocation.objects.filter(connection=connection, tool_name=watch.tool)
+            .order_by("-created_at")
+            .first()
+        )
+        if last is None or last.created_at < stale:
+            reason = (
+                "Noch nie abgefragt"
+                if last is None
+                else f"Keine Abfrage seit {_when(last.created_at)}"
+            )
+            found.append(Finding(key, label, WARN, reason, "", URL_CONTROL))
+        elif last.status != ToolInvocation.Status.OK:
+            found.append(
+                Finding(
+                    key,
+                    label,
+                    ERROR,
+                    f"Abfrage schlägt fehl ({last.error_type or last.get_status_display()})",
+                    f"Zuletzt {_when(last.created_at)}. Bis dahin kommen keine neuen Hinweise.",
+                    URL_CONNECTIONS,
+                )
+            )
+        else:
+            found.append(Finding(key, label, OK, f"Zuletzt {_when(last.created_at)}"))
+    return found
+
+
 def _grace(fields: dict) -> timedelta:
     """How late a schedule may be before it counts as stuck."""
     if fields["schedule_type"] == Schedule.MINUTES:
@@ -357,6 +433,7 @@ CHECKS = (
     check_write_limits,
     check_budget,
     check_sources,
+    check_watches,
     check_schedules,
     check_deploy,
 )
