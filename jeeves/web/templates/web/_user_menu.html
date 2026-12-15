@@ -1,0 +1,11 @@
+{% load i18n %}{# Profile menu: who is signed in, personal settings, admin, sign out. #}
+<details class="nav-group user-menu" data-nav-group>
+  <summary class="avatar{% if nav == 'profile' %} on{% endif %}" title="{% translate 'Profil' %}" aria-label="{% translate 'Profil' %}">{{ user_initials }}</summary>
+  <div class="nav-menu right">
+    <div class="who"><strong>{{ user.get_full_name|default:user.get_username }}</strong>{% if user.email %}<span class="muted small">{{ user.email }}</span>{% endif %}</div>
+    <a href="{% url 'web:profile' %}">{% translate "Persönliche Einstellungen" %}<small>{% translate "Name und E-Mail" %}</small></a>
+    <a href="{% url 'web:push' %}">{% translate "Benachrichtigungen" %}<small>{% translate "Push auf diesem Gerät" %}</small></a>
+    {% if user.is_staff %}<a href="{% url 'admin:index' %}">{% translate "Administration" %}<small>{% translate "Django-Admin" %}</small></a>{% endif %}
+    <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="linkish">{% translate "Abmelden" %}</button></form>
+  </div>
+</details>
