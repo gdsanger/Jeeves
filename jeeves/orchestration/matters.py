@@ -20,6 +20,8 @@ writes matters (``jeeves.context.matters`` reads them):
   (``check_topics``, a scheduled job). The closest matters above a threshold get it as a
   suggestion with the measured similarity; a topic is never attached by itself, because similar
   is not the same.
+- **Suggest a file by topic** (ADR 0094): a file uploaded through the dock is compared the same
+  way once it is read (``suggest_upload``), and offered in the dock next to the skills.
 - **Files on the matter** (ADR 0084): the person uploads files right on the matter. Each one
   is stored and indexed like any other upload (``jeeves.storage.service.store``, the index job,
   the ``upload.received`` event) and attached at once; no skill is offered for it, because the
@@ -470,7 +472,39 @@ def _topic_candidates() -> dict[int, tuple[Matter, list[str]]]:
 
 def _suggest_by_topic(mail: MailMessage, candidates: dict) -> int | None:
     """Suggest one mail to its closest open matters. ``None`` if the embedding host is down."""
-    urn = str(mail.urn)
+    return _suggest_source(str(mail.urn), _topic_text(mail), candidates)
+
+
+def suggest_upload(upload) -> int:
+    """Suggest a file uploaded through the dock to its closest open matters (ADR 0094), the
+    same way as a new mail (ADR 0076): once, after the file is read, by embedding similarity,
+    only a suggestion. The dock and the "Vorgänge" card offer it with one click. A file
+    uploaded on a matter is already attached and is skipped."""
+    urn = str(upload.urn)
+    text = context.text_for(urn, max_chars=settings.JEEVES_MATTER_TOPIC_TEXT_CHARS)
+    text = " ".join(text.split())
+    if not text:
+        return 0
+    candidates = _topic_candidates()
+    if not candidates:
+        return 0
+    return _suggest_source(urn, f"{upload.original_name}\n\n{text}", candidates) or 0
+
+
+def upload_suggestions(urns) -> list[MatterItem]:
+    """Open matter suggestions for these uploads, closest first (for the dock)."""
+    return list(
+        MatterItem.objects.filter(
+            urn__in=list(urns),
+            state=MatterItem.State.SUGGESTED,
+            matter__status__in=Matter.OPEN,
+        )
+        .select_related("matter")
+        .order_by("-similarity", "pk")
+    )
+
+
+def _suggest_source(urn: str, topic: str, candidates: dict) -> int | None:
     source = Source.objects.filter(urn=urn).first()
     if source is None or source.status not in (Source.Status.INDEXED, Source.Status.KEYWORDS_ONLY):
         return 0  # hidden as noise, removed or without text: nothing to suggest
@@ -482,7 +516,7 @@ def _suggest_by_topic(mail: MailMessage, candidates: dict) -> int | None:
     if not open_ones:
         return 0
     measured = context.similarity_to(
-        _topic_text(mail),
+        topic,
         list({u for _, urns in open_ones.values() for u in urns if u != urn}),
     )
     if measured is None:

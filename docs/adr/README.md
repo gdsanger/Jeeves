@@ -79,6 +79,7 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0087](0087-web-research.md) | Web research with search, page reading and a research agent | Proposed |
 | [0089](0089-office-documents-in-the-brand-of-a-context.md) | Office documents in the brand of a context | Proposed |
 | [0090](0090-letters-and-uploads-as-word.md) | Letters and uploads as Word in the sender's brand | Proposed |
+| [0094](0094-upload-offers-judge-the-content.md) | Upload offers judge the content and include the matters a file may belong to | Accepted |
 | [0093](0093-sentry-analysis-taken-over-as-support-case.md) | A Sentry analysis can be taken over as a support case, with code research | Accepted |
 | [0092](0092-mail-attachments-travel-with-the-mail.md) | A mail's attachments travel with the mail to every skill | Accepted |
 | [0086](0086-support-rules-maintained-in-the-app.md) | Support rules are maintained in the app, picked from Agira | Proposed |

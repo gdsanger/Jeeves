@@ -7,7 +7,9 @@
   a short description, the text it can read and a rough document type. It writes nothing:
   ``apply_reading`` (code) indexes that as the upload's text, so search, MCP ``read_source`` and
   the ``<file>`` section of every later skill run find it.
-- Afterwards the suggestions offered for the upload are ranked again, now with the text.
+- Afterwards the suggestions offered for the upload are ranked, now with the text, and the file
+  is compared with the open matters (ADR 0094). A failed reading ranks them too: the ranking
+  then gets the file itself attached.
 - A failed or unclear reading leaves the upload without text (status "Kein Text", with the
   reason). It is never retried automatically; a new upload of the same file does not repeat
   it either once it succeeded.
@@ -21,8 +23,9 @@ from django.db import transaction
 from jeeves.audit import service as audit
 from jeeves.context import service as context
 from jeeves.skills.models import SkillRun
+from jeeves.storage.models import Upload
 
-from . import service
+from . import matters, service
 from .models import Task
 
 TEXT_MAX = 50_000
@@ -67,11 +70,13 @@ def apply_reading(task: Task, run) -> bool:
     if run is None or run.status != SkillRun.Status.OK or not isinstance(result, dict):
         reason = "vision_timeout" if run is None else f"vision_{run.status}"
         context.reading_failed(urn, reason)
+        service.rerank_offers(urn, by_user=task.on_behalf_of)
         return False
     description = _text(result.get("description"), DESCRIPTION_MAX)
     text = _text(result.get("text"), TEXT_MAX)
     if not description and not text:
         context.reading_failed(urn, "vision_empty")
+        service.rerank_offers(urn, by_user=task.on_behalf_of)
         return False
     source = context.index_reading(
         urn,
@@ -90,4 +95,8 @@ def apply_reading(task: Task, run) -> bool:
         details={"run": str(run.urn), "characters": len(text)},
     )
     service.rerank_offers(urn, by_user=task.on_behalf_of)
+    upload_id = urn.removeprefix(service.UPLOAD_URN_PREFIX)
+    upload = Upload.objects.filter(pk=upload_id).first() if upload_id.isdigit() else None
+    if upload is not None and service.has_offers(urn):
+        matters.suggest_upload(upload)
     return True

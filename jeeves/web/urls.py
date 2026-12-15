@@ -19,6 +19,7 @@ urlpatterns = [
     path("briefing/<int:pk>/", views.briefing_page, name="briefing_day"),
     path("briefing/<int:pk>/gelesen/", views.briefing_read, name="briefing_read"),
     path("teile/vorgaenge/", views.live_matters, name="live_matters"),
+    path("teile/vorschlaege/", views.live_assist, name="live_assist"),
     path("info/", views.info_page, name="info"),
     path("info/alle-gesehen/", views.info_all_seen, name="info_all_seen"),
     path("info/<int:pk>/", views.info_detail, name="info_detail"),

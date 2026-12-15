@@ -14,6 +14,7 @@ from jeeves.approvals.models import Proposal
 from jeeves.connections.catalogue import ToolSpec, classify_tool, sync_tools
 from jeeves.connections.mcp_client import ToolResult
 from jeeves.connections.models import Connection, Tool
+from jeeves.context.models import Source
 from jeeves.orchestration.models import Autonomy, Event, Suggestion, Task
 from jeeves.storage.models import Upload
 
@@ -311,9 +312,16 @@ class WebTests(TestCase):
         f = SimpleUploadedFile("rechnung.pdf", b"%PDF-1.4", "application/pdf")
         with override_settings(JEEVES_SUGGESTION_SKILL=""):
             response = self.client.post(reverse("web:upload"), {"file": f}, follow=True)
-        self.assertContains(response, "Darf ich vorschlagen")
-        self.assertContains(response, "VORSCHLAG 1")
+        # Not read yet (ADR 0094): the dock says it is looking and polls, no fixed list.
+        self.assertContains(response, "Ich sehe mir „rechnung.pdf“ an")
+        self.assertContains(response, reverse("web:live_assist"))
+        self.assertNotContains(response, "VORSCHLAG 1")
         suggestion = Suggestion.objects.get()
+        Source.objects.create(urn=suggestion.source_urn, kind="upload", status="indexed")
+        response = self.client.get(reverse("web:live_assist"))
+        self.assertContains(response, "VORSCHLAG 1")
+        self.assertContains(response, "Nur ablegen")
+        self.assertNotContains(response, "hx-trigger")
         with mock.patch("jeeves.orchestration.service.async_task"):
             response = self.client.post(
                 reverse("web:suggestion_accept", args=[suggestion.pk]), follow=True

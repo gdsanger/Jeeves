@@ -14,7 +14,7 @@ from jeeves.audit.models import AuditEntry
 from jeeves.context.models import Source
 from jeeves.orchestration import service, todos
 from jeeves.orchestration.models import Suggestion, Task, Todo
-from jeeves.orchestration.test_suggestions import offering_skill
+from jeeves.orchestration.test_suggestions import offering_skill, read
 from jeeves.orchestration.tests import Jobs
 from jeeves.skills.definition import lint_offer, valid_skills
 from jeeves.skills.definition import load as load_skill
@@ -201,6 +201,7 @@ class TodoTests(TempDefinitions):
             size=1,
             uploaded_by=self.user,
         )
+        read(upload)
         with Jobs(self) as q:
             todo = self.capture(q)
             with self.captureOnCommitCallbacks(execute=True):

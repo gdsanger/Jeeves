@@ -17,9 +17,10 @@ from jeeves.audit.models import AuditEntry
 from jeeves.connections.models import MailMessage
 from jeeves.context import service as context
 from jeeves.context.models import Matter, MatterItem, Source
-from jeeves.orchestration import matters
+from jeeves.orchestration import jobs, matters, service
 from jeeves.orchestration.schedules import SYSTEM
 from jeeves.orchestration.test_matters import Base
+from jeeves.storage.models import Upload
 
 
 class TopicProvider:
@@ -50,7 +51,7 @@ class TopicProvider:
 
 
 @override_settings(JEEVES_MATTER_TOPIC_DELAY_MINUTES=0)
-class TopicTests(Base):
+class TopicBase(Base):
     def setUp(self):
         super().setUp()
         ModelPrice.objects.create(
@@ -94,6 +95,9 @@ class TopicTests(Base):
     def item(self, matter, mail):
         return MatterItem.objects.filter(matter=matter, urn=str(mail.urn)).first()
 
+
+@override_settings(JEEVES_MATTER_TOPIC_DELAY_MINUTES=0)
+class TopicTests(TopicBase):
     def test_similar_mail_is_suggested_with_its_similarity_never_attached(self):
         mail = self.new_mail("t1", "Frage zur Verrechnung", "Die Verrechnung Gotschall passt so.")
         self.assertEqual(self.run_check(), 1)
@@ -250,3 +254,57 @@ class BoardTests(Base):
         page = self.client.get(reverse("web:source", args=[str(self.other.urn)]))
         self.assertContains(page, "Verrechnung Gotschall")
         self.assertContains(page, "% ähnlich")
+
+
+@override_settings(JEEVES_SUGGESTION_SKILL="")
+class UploadTopicTests(TopicBase):
+    """ADR 0094: a file uploaded through the dock is compared with the open matters once it is
+    read, like a new mail, and offered in the dock next to the skills."""
+
+    def upload(self, name, text, *, offer=True):
+        upload = Upload.objects.create(
+            file=f"uploads/{name}",
+            sha256=(name * 64)[:64],
+            original_name=name,
+            content_type="text/plain",
+            size=len(text),
+            uploaded_by=self.user,
+        )
+        context.index_text(str(upload.urn), kind="upload", title=name, text=text, embed=False)
+        if offer:
+            service.offer_for_upload(upload, by_user=self.user)
+        return upload
+
+    def look(self, upload):
+        with override_provider("embeddings", TopicProvider()):
+            context.reindex_pending(budget_seconds=60)
+            jobs.looked_at(upload)
+
+    def test_read_upload_is_suggested_to_its_matter_never_attached(self):
+        upload = self.upload("20260829123823_001.pdf", "Verrechnung Gotschall, Stand November.")
+        self.look(upload)
+        item = MatterItem.objects.get(urn=str(upload.urn))
+        self.assertEqual((item.matter, item.state, item.via), (self.matter, "suggested", "topic"))
+        self.assertEqual([i.pk for i in matters.upload_suggestions([str(upload.urn)])], [item.pk])
+
+    def test_unrelated_upload_and_upload_without_offer_get_nothing(self):
+        self.look(self.upload("server.txt", "Der Server ist neu gestartet."))
+        quiet = self.upload("anhang.txt", "Verrechnung Gotschall", offer=False)
+        self.look(quiet)
+        self.assertFalse(MatterItem.objects.filter(urn__startswith="jeeves:upload:").exists())
+
+    def test_dock_offers_the_matter_and_one_click_attaches(self):
+        self.client.force_login(self.user)
+        upload = self.upload("scan.pdf", "Verrechnung Gotschall, bitte prüfen.")
+        self.look(upload)
+        live = self.client.get(reverse("web:live_assist"))
+        self.assertContains(live, "Zum Vorgang „Verrechnung Gotschall“")
+        self.assertContains(live, "Nur ablegen")
+        item = MatterItem.objects.get(urn=str(upload.urn))
+        response = self.client.post(
+            reverse("web:matter_action", args=[self.matter.pk, "annehmen"]),
+            {"item": item.pk, "next": "home"},
+        )
+        self.assertRedirects(response, reverse("web:home"))
+        item.refresh_from_db()
+        self.assertEqual(item.state, MatterItem.State.ATTACHED)

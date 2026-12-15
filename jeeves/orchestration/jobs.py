@@ -218,7 +218,18 @@ def index_upload(upload_id: int) -> None:
     upload = Upload.objects.filter(pk=upload_id).first()
     if upload is not None:
         context.index_upload(upload)
-        vision.read_upload(upload)
+        if vision.read_upload(upload) is None:
+            # Read (or nothing to read): the offers are ranked on the content now and the file
+            # is compared with the open matters (ADR 0094). A scan waits for vision first.
+            looked_at(upload)
+
+
+def looked_at(upload) -> None:
+    """What follows once Jeeves knows what an upload offered in the dock says (ADR 0094)."""
+    if not service.has_offers(str(upload.urn)):
+        return  # a mail's attachment, a file on a matter or a support case: nothing offered
+    service.rank_upload_offers(upload)
+    matters.suggest_upload(upload)
 
 
 def reindex() -> None:
