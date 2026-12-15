@@ -54,7 +54,7 @@ REFUSALS = {
     "blocked_address": gettext_lazy("Adresse im eigenen Netz"),
     "timeout": gettext_lazy("Zeitüberschreitung"),
     "too_large": gettext_lazy("zu groß"),
-    "content_type": gettext_lazy("kein HTML, Text oder PDF"),
+    "content_type": gettext_lazy("Dateityp nicht lesbar (kein Text, HTML oder PDF)"),
     "no_text": gettext_lazy("kein lesbarer Text"),
     "dns": gettext_lazy("Name nicht auflösbar"),
     "redirects": gettext_lazy("zu viele Weiterleitungen"),

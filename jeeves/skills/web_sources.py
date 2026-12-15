@@ -61,7 +61,7 @@ REFUSALS = {
     "timeout": "Zeitüberschreitung",
     "network": "Netzwerkfehler",
     "too_large": "zu groß",
-    "content_type": "kein HTML, Text oder PDF",
+    "content_type": "Dateityp nicht lesbar (kein Text, HTML oder PDF)",
     "no_text": "kein lesbarer Text",
     "unreadable": "nicht lesbar",
     "redirects": "zu viele Weiterleitungen",
