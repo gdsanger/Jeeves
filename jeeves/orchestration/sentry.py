@@ -13,17 +13,31 @@ notice comes back only if Sentry resolves the issue and it later returns (a regr
 One analysis per Sentry issue: while a task for the same short id is open or finished, a second
 click starts nothing. Only a failed or cancelled run may be started again. Nothing here runs
 without the click, so an error storm in Sentry costs no tokens.
+
+"Als Support-Fall übernehmen" (ADR 0093): when the analysis stays hypothetical because the skill
+has no code, the open proposal becomes a support case (``take_over``). Code writes the case's
+request from the notice's data and the analysis; the proposal closes, so the issue comes from the
+case only. With "… und Code recherchieren" the read-only code research (ADR 0057) starts once
+the case is worked out, in the repository the support rules name for the product. If the
+person ticks "In Sentry als gelöst markieren", the same click resolves the issue in Sentry: one
+category C proposal with the action ``update_issue`` (short id from the run, status fixed by
+code), approved by that click. A regression brings the error back as a new notice.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from django.db import transaction
 
+from jeeves.agents import code_research
 from jeeves.approvals import service as approvals
 from jeeves.approvals.models import Proposal
+from jeeves.connections.models import Connection, Tool
 from jeeves.skills.models import SkillRun
 
-from .models import Notice, Task
+from . import support
+from .models import Notice, SupportCase, Task
 from .notices import SENTRY_SHORT_ID_RE, SENTRY_SKILL, dismiss
 from .service import OfferError, submit
 
@@ -166,3 +180,181 @@ def missing_rule_project(proposal: Proposal) -> str:
         return ""
     value = (run.inputs or {}).get("sentry_project")
     return value if isinstance(value, str) else ""
+
+
+TAKEN_OVER_NOTE = "Als Support-Fall übernommen"
+ANALYSIS_MAX = 8_000
+
+
+def support_case_of(short_id: str) -> SupportCase | None:
+    """The open support case taken over from this Sentry issue, if any."""
+    if not short_id:
+        return None
+    return (
+        SupportCase.objects.filter(sentry_issue=short_id, status__in=SupportCase.OPEN)
+        .order_by("-created_at")
+        .first()
+    )
+
+
+def can_take_over(proposal: Proposal) -> bool:
+    return (
+        bool(short_id_of(proposal))
+        and proposal.status in Proposal.OPEN
+        and bool(support.skill_name())
+    )
+
+
+def research_offered() -> bool:
+    """Whether "… und Code recherchieren" is offered (the research needs its setup)."""
+    return code_research.is_configured()
+
+
+def request_text(proposal: Proposal) -> str:
+    """The case's request, written by code: the Sentry data, then the analysis as hypothesis."""
+    run = run_of(proposal)
+    inputs = (run.inputs or {}) if run else {}
+    result = run.result if run is not None and isinstance(run.result, dict) else {}
+    short_id = short_id_of(proposal)
+    lines = [f"Sentry-Fehler {short_id}: {inputs.get('title') or proposal.title}".strip()]
+    for label, key in (
+        ("Sentry-Projekt", "sentry_project"),
+        ("Stelle laut Sentry", "sentry_culprit"),
+        ("Link", "sentry_url"),
+    ):
+        if isinstance(inputs.get(key), str) and inputs[key]:
+            lines.append(f"{label}: {inputs[key]}")
+    title = result.get("title") if isinstance(result.get("title"), str) else ""
+    description = result.get("description") if isinstance(result.get("description"), str) else ""
+    if title or description:
+        lines += [
+            "",
+            "Erste Analyse aus Sentry (ohne Quellcode, Hypothesen, im Code zu prüfen):",
+            "",
+        ]
+        if title:
+            lines.append(f"### {title.strip()}")
+        if description:
+            lines.append(description.strip()[:ANALYSIS_MAX])
+    return "\n".join(lines)[: support.REQUEST_MAX]
+
+
+RESOLVE_SKILL = "sentry-resolve"
+RESOLVE_TOOL = "update_issue"
+RESOLVED = "resolved"
+
+
+@dataclass(frozen=True)
+class TakeOver:
+    case: SupportCase
+    # The proposal that resolves the issue in Sentry, if the person asked for it.
+    resolution: Proposal | None = None
+
+    @property
+    def resolved(self) -> bool:
+        return self.resolution is not None and self.resolution.status == Proposal.Status.EXECUTED
+
+
+def _resolve_tool() -> Tool | None:
+    """Sentry's ``update_issue``, classified *write*, with the arguments code fills."""
+    tool = Tool.objects.filter(
+        connection__slug=SOURCE, name=RESOLVE_TOOL, classification=Tool.Classification.WRITE
+    ).first()
+    properties = (tool.input_schema or {}).get("properties") or {} if tool else {}
+    if tool is None or not {"issueId", "status"} <= set(properties):
+        return None
+    return tool
+
+
+def resolve_offered() -> bool:
+    """Whether "In Sentry als gelöst markieren" is offered with the take-over."""
+    return _resolve_tool() is not None
+
+
+def resolve_action(short_id: str) -> dict | None:
+    """The one declared action that resolves a Sentry issue. Every argument comes from code."""
+    tool = _resolve_tool()
+    if tool is None or not SENTRY_SHORT_ID_RE.match(short_id or ""):
+        return None
+    arguments = {"issueId": short_id, "status": RESOLVED}
+    connection = Connection.objects.filter(slug=SOURCE).first()
+    organization = (connection.config or {}).get("organization") if connection else None
+    properties = (tool.input_schema or {}).get("properties") or {}
+    if "organizationSlug" in properties and isinstance(organization, str) and organization:
+        arguments["organizationSlug"] = organization
+    return {
+        "name": "resolve_sentry_issue",
+        "connection": SOURCE,
+        "tool": RESOLVE_TOOL,
+        "arguments": arguments,
+        "target_args": sorted(set(tool.target_args or []) & set(arguments)),
+    }
+
+
+def resolve_in_sentry(short_id: str, case: SupportCase, *, by_user) -> Proposal:
+    """Resolve the Sentry issue, approved by the person's take-over click (category C).
+
+    If the write is refused (tool gate, daily limit), the proposal stays visible with its
+    execution status; nothing is retried.
+    """
+    action = resolve_action(short_id)
+    if action is None:
+        raise OfferError(
+            "Sentry update_issue ist nicht als schreibend eingestuft.", reason="unknown_tool"
+        )
+    proposal = approvals.create(
+        skill=RESOLVE_SKILL,
+        run_urn=str(case.urn),
+        category="C",
+        title=f"In Sentry als gelöst markieren: {short_id}",
+        actions=[action],
+        on_behalf_of=by_user,
+        summary=f"Als Support-Fall übernommen ({case.urn}). Tritt der Fehler erneut auf, "
+        "meldet Sentry ihn als Regression und er kommt als neuer Hinweis zurück.",
+    )
+    try:
+        return approvals.approve(
+            proposal,
+            by_user=by_user,
+            expected_fingerprint=proposal.fingerprint,
+            note="Mit der Übernahme als Support-Fall freigegeben.",
+        )
+    except approvals.ProposalError:
+        proposal.refresh_from_db()
+        return proposal
+
+
+def take_over(
+    proposal: Proposal, *, by_user, research: bool = False, resolve: bool = False
+) -> TakeOver:
+    """Take a Sentry proposal over as a support case (ADR 0093).
+
+    Returns the open case of the same Sentry issue if there already is one. The proposal closes
+    with a note naming the case, so the Agira issue comes from the case only. With ``resolve``
+    the issue is resolved in Sentry afterwards (``resolve_in_sentry``).
+    """
+    short_id = short_id_of(proposal)
+    if not short_id:
+        raise OfferError("Kein Vorschlag zu einem Sentry-Fehler.", reason="not_sentry")
+    if proposal.status not in Proposal.OPEN:
+        raise OfferError("Der Vorschlag ist schon entschieden.", reason="decided")
+    with transaction.atomic():
+        proposal = Proposal.objects.select_for_update().get(pk=proposal.pk)
+        if proposal.status not in Proposal.OPEN:
+            raise OfferError("Der Vorschlag ist schon entschieden.", reason="decided")
+        case = support_case_of(short_id)
+        if case is None:
+            run = run_of(proposal)
+            result = run.result if run is not None and isinstance(run.result, dict) else {}
+            product = result.get("product") if isinstance(result.get("product"), str) else ""
+            case = support.create(
+                request_text(proposal),
+                by_user=by_user,
+                product=product,
+                origin=SupportCase.Origin.SENTRY,
+                sentry_issue=short_id,
+                research_on_ready=research,
+            )
+        approvals.reject(proposal, by_user=by_user, note=f"{TAKEN_OVER_NOTE}: {case.urn}")
+    resolution = resolve_in_sentry(short_id, case, by_user=by_user) if resolve else None
+    return TakeOver(case=case, resolution=resolution)

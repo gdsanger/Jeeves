@@ -479,6 +479,7 @@ class SupportCase(models.Model):
         SOURCE = "source", _("An einer Quelle")
         APP = "app", _("Im Support-Bereich")
         CHAT = "chat", _("Aus dem Claude-Chat")
+        SENTRY = "sentry", _("Aus einem Sentry-Fehler")
 
     OPEN = (Status.ANALYSING, Status.READY, Status.FAILED)
     # Files a case started in the support area may carry (screenshots, logs, the customer's mail).
@@ -497,6 +498,12 @@ class SupportCase(models.Model):
     upload_urns = models.JSONField(default=list, blank=True)
     matter_urn = models.CharField(_("Vorgang"), max_length=200, blank=True)
     agira_item = models.PositiveIntegerField(_("Agira-Issue"), null=True, blank=True)
+    # The Sentry short id of a case taken over from a Sentry analysis (ADR 0093); one open case
+    # per Sentry issue.
+    sentry_issue = models.CharField(_("Sentry-Fehler"), max_length=100, blank=True, db_index=True)
+    # The person asked for the code research together with the take-over: code starts it once,
+    # right after the first analysis (ADR 0093). Cleared when it starts or cannot start.
+    research_on_ready = models.BooleanField(default=False)
     status = models.CharField(
         _("Status"), max_length=10, choices=Status.choices, default=Status.ANALYSING
     )

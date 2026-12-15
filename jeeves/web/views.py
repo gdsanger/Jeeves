@@ -359,6 +359,9 @@ def proposal_detail(request, pk: int):
             "retried_by": Proposal.objects.filter(retry_of=proposal).first(),
             "sentry_issue": sentry.short_id_of(proposal),
             "sentry_notice": sentry.notice_of(proposal),
+            "sentry_take_over": sentry.can_take_over(proposal),
+            "sentry_research": sentry.research_offered(),
+            "sentry_resolve": sentry.resolve_offered(),
             "kigis_send": kigis_drafts.send_view(proposal),
             "chat_mail": outgoing_mail.send_view(proposal),
             "hand_on": upload_hand_on.alternatives(proposal),
@@ -585,6 +588,43 @@ def proposal_reanalyse(request, pk: int):
         return redirect("web:proposal", pk=pk)
     messages.success(request, _("Sehr wohl, ich analysiere den Fehler noch einmal."))
     return redirect("web:home")
+
+
+@login_required
+@require_POST
+def proposal_take_over(request, pk: int):
+    """A Sentry analysis becomes a support case, optionally with code research (ADR 0093)."""
+    proposal = get_object_or_404(_own_proposals(request), pk=pk)
+    research = request.POST.get("research") == "1"
+    resolve = request.POST.get("resolve") == "1"
+    try:
+        outcome = sentry.take_over(
+            proposal, by_user=request.user, research=research, resolve=resolve
+        )
+    except orchestration.OfferError as exc:
+        _support_problem(request, exc)
+        return redirect("web:proposal", pk=pk)
+    except approvals.ProposalError as exc:
+        _report(request, exc)
+        return redirect("web:proposal", pk=pk)
+    if research:
+        messages.success(
+            request,
+            _(
+                "Sehr wohl, ich arbeite den Fall aus und sehe mir danach den Code an (nur lesend). "
+                "Das dauert einige Minuten."
+            ),
+        )
+    else:
+        messages.success(request, _("Sehr wohl, ich arbeite den Fall aus."))
+    if outcome.resolved:
+        messages.success(request, _("In Sentry als gelöst markiert."))
+    elif outcome.resolution is not None:
+        messages.error(
+            request,
+            _("Sentry konnte ich nicht auf gelöst setzen; Details stehen am Vorschlag."),
+        )
+    return redirect("web:support_case", pk=outcome.case.pk)
 
 
 @login_required
