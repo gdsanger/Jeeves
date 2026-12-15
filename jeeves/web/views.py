@@ -182,12 +182,40 @@ def home(request):
             "matters_board": _matters_board(request.user),
             "systems": dashboard.systems(),
             "quick_actions": orchestration.quick_actions(),
-            "suggestions": suggestions,
+            "assist": _assist(request.user, suggestions),
             "upload_form": UploadForm(),
             "todo_form": TodoCaptureForm(),
             "todo_count": todos.open_count(request.user),
         },
     )
+
+
+def _assist(user, suggestions=None) -> dict:
+    """What the dock offers for uploaded files (ADR 0093): while Jeeves reads and ranks a file
+    it says so (and the partial polls); then the ranked skills, the matters the file may belong
+    to and "Nur ablegen"."""
+    if suggestions is None:
+        suggestions = orchestration.offered_suggestions(user)
+    offers = orchestration.open_upload_offers(user)
+    reading = orchestration.uploads_being_read(user)
+    shown = {o.source_urn for o in offers if o.source_urn not in reading}
+    matter_offers = [
+        {"item": item, "percent": matter_service.percent(item)}
+        for item in matter_service.upload_suggestions(shown)[:MATTERS_IN_DOCK]
+    ]
+    first = next((o for o in offers if o.source_urn in shown), None)
+    return {
+        "reading": list(reading.values()),
+        "suggestions": suggestions,
+        "matters": matter_offers,
+        "dismiss": first,
+        "filename": first.inputs.get("filename", "") if first else "",
+    }
+
+
+@login_required
+def live_assist(request):
+    return render(request, "web/_assist.html", {"assist": _assist(request.user)})
 
 
 def _needs(request) -> dict:
@@ -1056,6 +1084,7 @@ def context_search(request):
 
 
 SOURCES_PER_PAGE = 30
+MATTERS_IN_DOCK = 2
 SOURCE_PROBLEMS = {
     "not_offered": gettext_lazy("Das geht bei dieser Quelle nicht."),
     "running": gettext_lazy("Dafür läuft schon ein Auftrag. Einen Moment bitte."),

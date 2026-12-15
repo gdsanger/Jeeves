@@ -63,17 +63,7 @@
 
 <div class="dock">
   <div class="dock-inner">
-    {% if suggestions %}
-    <div class="assist">
-      <div class="lead serif">{% translate "Darf ich vorschlagen …" %}</div>
-      {% for s in suggestions %}
-      <form method="post" action="{% url 'web:suggestion_accept' s.pk %}" class="sug">{% csrf_token %}
-        <button><span class="n">{% blocktranslate with n=forloop.counter %}VORSCHLAG {{ n }}{% endblocktranslate %}</span><span class="x">{{ s.label }}</span><span class="y">{% if s.fit == 'good' %}{% translate "Passt gut" %} · {% endif %}{% if s.reason %}{{ s.reason }}{% else %}{{ s.inputs.filename }}{% endif %}</span></button>
-      </form>
-      {% endfor %}
-      <form method="post" action="{% url 'web:suggestions_dismiss' suggestions.0.pk %}" class="inline" style="align-self:center">{% csrf_token %}<button class="btn no">{% translate "Keiner davon" %}</button></form>
-    </div>
-    {% endif %}
+    {% include "web/_assist.html" with assist=assist csrf_token=csrf_token only %}
     <form method="post" action="{% url 'web:upload' %}" enctype="multipart/form-data" class="bar-in">{% csrf_token %}
       {{ upload_form.file }}
       <input type="text" name="instruction" maxlength="4000" placeholder="{% translate 'Was soll ich damit tun? Freiwillig: ohne Anweisung schlage ich dir etwas vor …' %}">

@@ -259,6 +259,25 @@ class VisionFlowTests(TempDefinitions):
         source.refresh_from_db()
         self.assertEqual((source.status, source.error_type), ("empty", "vision_unclear"))
 
+    @override_settings(JEEVES_SUGGESTION_SKILL="ranker")
+    def test_a_failed_reading_still_ranks_with_the_file_attached(self):
+        offering_skill(self.root / "skills", "ranker", "Sortieren")
+        offering_skill(self.root / "skills", "a", "A", suggest_for=["upload"])
+        offering_skill(self.root / "skills", "b", "B", suggest_for=["upload"])
+        upload = self.upload(png(mode="RGB"))
+        with (
+            Jobs(self) as q,
+            override_provider("fake", SequenceProvider([envelope({}, "unclear")])),
+        ):
+            with self.captureOnCommitCallbacks(execute=True):
+                service.offer_for_upload(upload, by_user=self.user)
+            self.index(q, upload)
+            q.queue = [j for j in q.queue if j[1] == (Task.objects.get(followup="read_upload").pk,)]
+            q.drain(limit=1)
+        ranking = Task.objects.get(followup=Task.Followup.RANK_SUGGESTIONS)
+        self.assertEqual(ranking.status, Task.Status.QUEUED)
+        self.assertEqual(list(service.uploads_being_read(self.user)), [str(upload.urn)])
+
     def test_unreadable_format_costs_no_model_call(self):
         upload = self.upload(b"heic bytes", name="IMG.heic", content_type="image/heic")
         with Jobs(self) as q:
@@ -301,23 +320,24 @@ class VisionFlowTests(TempDefinitions):
         self.assertEqual(len(_attachments(load_skill("reader"), inputs)), 1)
 
     @override_settings(JEEVES_SUGGESTION_SKILL="ranker")
-    def test_offers_are_ranked_again_once_the_image_is_read(self):
+    def test_offers_are_ranked_once_the_image_is_read_not_before(self):
         offering_skill(self.root / "skills", "ranker", "Sortieren")
         offering_skill(self.root / "skills", "a", "A", suggest_for=["upload"])
         offering_skill(self.root / "skills", "b", "B", suggest_for=["upload"])
         upload = self.upload(png(mode="RGB"))
         provider = SequenceProvider([envelope(RECEIPT)])
+        reranks = Task.objects.filter(followup=Task.Followup.RANK_SUGGESTIONS)
         with Jobs(self) as q, override_provider("fake", provider):
             with self.captureOnCommitCallbacks(execute=True):
                 service.offer_for_upload(upload, by_user=self.user)
             self.index(q, upload)
-            Task.objects.filter(followup=Task.Followup.RANK_SUGGESTIONS).update(
-                status=Task.Status.DONE
-            )
+            # ADR 0093: no ranking on a file name; the dock says it is looking.
+            self.assertEqual(reranks.count(), 0)
+            self.assertEqual(list(service.uploads_being_read(self.user)), [str(upload.urn)])
+            self.assertEqual(service.offered_suggestions(self.user), [])
             q.queue = [j for j in q.queue if j[1] == (Task.objects.get(followup="read_upload").pk,)]
             q.drain(limit=1)
-        reranks = Task.objects.filter(followup=Task.Followup.RANK_SUGGESTIONS)
-        self.assertEqual(reranks.count(), 2)
+        self.assertEqual(reranks.count(), 1)
         latest = reranks.order_by("-pk").first()
         self.assertEqual({c["skill"] for c in latest.inputs["candidates"]}, {"a", "b"})
         self.assertNotIn("instruction", latest.inputs)
