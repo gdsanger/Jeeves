@@ -2343,18 +2343,30 @@ def _info_next(request, item=None):
     return redirect("web:info")
 
 
+def _info_list_context(user) -> dict:
+    return {
+        "nav": "info",
+        "items": info_mails.open_items(user),
+        "recent": info_mails.recently_acknowledged(user),
+        "days": settings.JEEVES_INFO_DAYS,
+    }
+
+
+def _info_swap(request):
+    """Answer an HTMX tick with the region it came from, instead of a redirect.
+
+    A full reload jumps back to the top of the page, and the next entry has to be scrolled to
+    again. The dashboard card is swapped as a whole (``#info``), the list page as its open and
+    recent sections (``#info-list``). Without HTMX the plain form post redirects as before.
+    """
+    if request.POST.get("next") == "home":
+        return render(request, "web/_info.html", {"info": info_mails.board(request.user)})
+    return render(request, "web/_info_list.html", _info_list_context(request.user))
+
+
 @login_required
 def info_page(request):
-    return render(
-        request,
-        "web/info.html",
-        {
-            "nav": "info",
-            "items": info_mails.open_items(request.user),
-            "recent": info_mails.recently_acknowledged(request.user),
-            "days": settings.JEEVES_INFO_DAYS,
-        },
-    )
+    return render(request, "web/info.html", _info_list_context(request.user))
 
 
 @login_required
@@ -2390,11 +2402,16 @@ def info_action(request, pk: int, action: str):
     item = info_mails.get(request.user, pk)
     if item is None:
         raise Http404
+    htmx = request.headers.get("HX-Request") == "true"
     if action == "gesehen":
         info_mails.acknowledge(item, by_user=request.user)
+        if htmx:
+            return _info_swap(request)
         messages.success(request, _("Zur Kenntnis genommen."))
     elif action == "zurueck":
         info_mails.reopen(item, by_user=request.user)
+        if htmx:
+            return _info_swap(request)
         messages.success(request, _("Die Info steht wieder in der Liste."))
     elif action == "aufgabe":
         text = request.POST.get("text") or info_mails.todo_text(item)

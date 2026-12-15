@@ -1,0 +1,17 @@
+{% load i18n %}{# The list page's swap region: an HTMX "Zur Kenntnis genommen" or "Zurückholen" answers with it, so the page keeps its scroll position. #}<div id="info-list">
+<section class="card">
+  <h2>{% translate "Info zum Drüberschauen" %}{% if items %}<span class="count">{{ items|length }}</span>{% endif %}</h2>
+  <p class="muted small">{% blocktranslate %}Mails der letzten {{ days }} Tage, die ich als Information eingeordnet habe: kein Vorschlag, nur die Outlook-Markierung. Hak sie ab, wenn du sie gesehen hast, oder stoße eine Folgeaktion an. Steckt ein möglicher Handlungsbedarf darin, steht er oben und ich biete dir eine Aufgabe an; von selbst lege ich keine an.{% endblocktranslate %}</p>
+  {% for item in items %}{% include "web/_info_item.html" with item=item next="list" csrf_token=csrf_token only %}
+  {% empty %}<p class="muted">{% translate "Nichts Neues zum Drüberschauen." %}</p>{% endfor %}
+  {% if items %}<form method="post" action="{% url 'web:info_all_seen' %}" class="btns">{% csrf_token %}<input type="hidden" name="next" value="list"><button class="btn">{% translate "Alle zur Kenntnis genommen" %}</button></form>{% endif %}
+</section>
+{% if recent %}<section class="card">
+  <h2>{% translate "Zuletzt zur Kenntnis genommen" %}</h2>
+  {% for item in recent %}{% with ack=item.acknowledgement %}<div class="item">
+    <a class="t" href="{% url 'web:info_detail' item.mail.pk %}">{{ item.mail.subject|default:_("(ohne Betreff)") }}</a>
+    <div class="s"><span class="tag {% if ack.outcome == 'seen' %}cat-A{% else %}ctx{% endif %}">{{ ack.get_outcome_display }}</span> <span class="muted small">{{ item.mail.sender }} · {{ ack.acknowledged_at|date:"d.m. H:i" }}</span></div>
+    <form method="post" action="{% url 'web:info_action' item.mail.pk 'zurueck' %}" class="inline" hx-post="{% url 'web:info_action' item.mail.pk 'zurueck' %}" hx-target="#info-list" hx-swap="outerHTML">{% csrf_token %}<input type="hidden" name="next" value="list"><button class="btn no small">{% translate "Zurückholen" %}</button></form>
+  </div>{% endwith %}{% endfor %}
+</section>{% endif %}
+</div>
