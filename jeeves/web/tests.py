@@ -755,7 +755,13 @@ class NavigationTests(TestCase):
         self.assertEqual(len(groups), 3)
         for url in ("web:inbox", "web:mail", "web:info", "web:context", "web:researches"):
             self.assertIn(f'href="{reverse(url)}"', groups[1])
-        for url in ("web:control_room", "web:memory", "web:connections", "web:studio"):
+        for url in (
+            "web:control_room",
+            "web:memory",
+            "web:connections",
+            "web:studio",
+            "web:brands",
+        ):
             self.assertIn(f'href="{reverse(url)}"', groups[2])
         self.assertIn('<summary class="on">Einstellungen', groups[2])
         self.assertIn('<summary class="">Kontext', groups[1])

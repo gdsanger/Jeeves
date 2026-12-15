@@ -19,7 +19,7 @@ Contract tests that guard these rules are named after the rule
 
 - Dependency direction is enforced by import-linter (`pyproject.toml`):
   `web | api | mcp_server` → `orchestration` → `agents` → `skills` →
-  `rules | approvals | context | memory` → `ai | connections | storage` →
+  `rules | approvals | context | memory | documents` → `ai | connections | storage` →
   `audit` → `core`. Nothing imports upwards.
 - Every building block has **one** entry point; its package docstring states the
   invariant. In short:
@@ -218,6 +218,12 @@ Contract tests that guard these rules are named after the rule
     Research settings come from the task's own inputs. Researches and their follow-ups (mail,
     Agira issue with project/type picked from Agira, todo, archive) live only in
     `jeeves.orchestration.web_research` and start by a click (ADR 0087).
+  - Office files are built only in `jeeves.documents` from its document model; a model delivers at
+    most that structure, colours, fonts, logo, header and footer come by code from a `Brand`. The
+    brand is chosen by code from the context labels (exactly one fits) or by the person, never by a
+    model; brands are instance data, never repository content. Document text is always a plain run,
+    never a field, formula, HTML or a link other than `https://`. Flows live only in
+    `jeeves.orchestration.office` (ADR 0089).
   - Reconcilers (`jeeves.orchestration.reconcile`) keep a business application in step without
     a model: a *read* tool finds the cases, each becomes one proposal with a declared action
     (idempotent per case via an event), rules decide, category A runs by rule unless paused.

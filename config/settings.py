@@ -31,6 +31,7 @@ JEEVES_APPS = [
     "jeeves.approvals",
     "jeeves.context",
     "jeeves.memory",
+    "jeeves.documents",
     "jeeves.skills",
     "jeeves.agents",
     "jeeves.orchestration",
