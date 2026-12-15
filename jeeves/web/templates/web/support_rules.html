@@ -1,0 +1,48 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{% translate "Support-Regeln" %} · Jeeves{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>{% translate "Support-Regeln" %}<span class="count">{{ rows|length }}</span></h2>
+  <p class="muted small">{% translate "Je Produkt: in welches Agira-Projekt ein Issue geht, mit welchem Typ, und welches Repository die Code-Recherche liest. Diese Ziele kommen nur aus Regeln, nie aus der KI." %} <a href="{% url 'web:support_cases' %}">{% translate "Zurück zum Support" %}</a></p>
+  {% if rows %}<table>
+    <tr><th>{% translate "Produkt" %}</th><th>{% translate "Agira-Projekt" %}</th><th>{% translate "Issue-Typ" %}</th><th>{% translate "Repository" %}</th><th>{% translate "Status" %}</th><th></th></tr>
+    {% for row in rows %}{% with r=row.item %}<tr{% if not r.enabled %} class="muted"{% endif %}>
+      {% if r.managed %}
+      <td><strong>{{ r.product }}</strong></td>
+      <td>{% if r.agira_project %}#{{ r.agira_project }} {{ row.project }}{% else %}–{% endif %}</td>
+      <td>{% if row.type %}{{ row.type }}{% elif r.agira_type %}#{{ r.agira_type }}{% else %}–{% endif %}</td>
+      <td>{% if r.github_repo %}<code>{{ r.github_repo }}</code>{% if r.github_ref %} <span class="muted small">({{ r.github_ref }})</span>{% endif %}{% else %}<span class="muted small">{% translate "keine Code-Recherche" %}</span>{% endif %}</td>
+      <td>{% if r.enabled %}{% translate "Aktiv" %}{% else %}{% translate "Pausiert" %}{% endif %}</td>
+      <td class="btns">
+        <a class="btn" href="{% url 'web:support_rule' r.pk %}">{% translate "Bearbeiten" %}</a>
+        <form method="post" action="{% url 'web:support_rule_action' r.pk r.enabled|yesno:'pausieren,aktivieren' %}" class="inline">{% csrf_token %}<button class="btn no">{% if r.enabled %}{% translate "Pausieren" %}{% else %}{% translate "Aktivieren" %}{% endif %}</button></form>
+      </td>
+      {% else %}
+      <td colspan="5">{{ r.rule.name }} <span class="muted small">{% translate "(andere Form, wird im Admin gepflegt)" %}</span></td>
+      <td class="btns"><a class="btn no" href="{% url 'admin:jeeves_rules_rule_change' r.pk %}">{% translate "Im Admin" %}</a></td>
+      {% endif %}
+    </tr>{% endwith %}{% endfor %}
+  </table>
+  {% else %}<p class="muted">{% translate "Noch keine Support-Regel." %}</p>{% endif %}
+</section>
+
+<section class="card" id="neu">
+  <h2>{% if editing %}{% blocktranslate with p=editing.product %}Regel „{{ p }}“ bearbeiten{% endblocktranslate %}{% else %}{% translate "Neue Regel" %}{% endif %}</h2>
+  {% if projects_problem %}<p class="why">{% blocktranslate with problem=projects_problem %}Agira-Projekte {{ problem }}. Ohne die Projektliste lässt sich keine Regel speichern; unter Verbindungen → agira das Werkzeug list_projects als „Lesend“ einstufen.{% endblocktranslate %}</p>
+  {% else %}
+  <form method="post" action="{% if editing %}{% url 'web:support_rule' editing.pk %}{% else %}{% url 'web:support_rules' %}{% endif %}">{% csrf_token %}
+    {{ form.non_field_errors }}
+    {% for field in form %}{% if field.name == "enabled" %}<label class="small">{{ field }} {{ field.label }}</label>{% else %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% endif %}{% if field.help_text %}<div class="muted small">{{ field.help_text }}</div>{% endif %}{% for e in field.errors %}<div class="msg error">{{ e }}</div>{% endfor %}{% endfor %}
+    <datalist id="support-rule-repos">{% for r in repos %}<option value="{{ r }}">{% endfor %}</datalist>
+    <div class="btns" style="margin-top:12px"><button class="btn primary">{% if editing %}{% translate "Speichern" %}{% else %}{% translate "Regel anlegen" %}{% endif %}</button>{% if editing %} <a class="btn no" href="{% url 'web:support_rules' %}">{% translate "Abbrechen" %}</a>{% endif %}</div>
+  </form>
+  {% endif %}
+  {% if editing %}
+  <form method="post" action="{% url 'web:support_rule_action' editing.pk 'loeschen' %}" style="margin-top:16px">{% csrf_token %}
+    <label class="small"><input type="checkbox" name="confirm" value="1" required> {% translate "Ja, diese Regel löschen" %}</label>
+    <div class="btns"><button class="btn no">{% translate "Löschen" %}</button></div>
+  </form>
+  {% endif %}
+  <p class="muted small">{% blocktranslate with s=skill %}Gespeichert wird eine normale Regel des Skills {{ s }} mit der Bedingung „Produkt ist gleich …“. Regeln anderer Form (weitere Bedingungen, Freigabe-Kategorie) bleiben im Admin.{% endblocktranslate %}</p>
+</section>
+{% endblock %}

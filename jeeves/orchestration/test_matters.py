@@ -689,5 +689,6 @@ class FilesAndAgiraTests(Base):
         )
         with mock.patch.object(sources, "_call", return_value=result):
             self.assertEqual(
-                sources.agira_project_list(self.user), [{"id": 25, "name": "Jeeves", "status": ""}]
+                sources.agira_project_list(self.user),
+                [{"id": 25, "name": "Jeeves", "status": "", "github_repo": ""}],
             )

@@ -510,3 +510,53 @@ class PushSettingsForm(forms.Form):
         if bool(data.get("quiet_from")) != bool(data.get("quiet_until")):
             raise forms.ValidationError(_("Für die Ruhezeit beide Uhrzeiten angeben oder keine."))
         return data
+
+
+class SupportRuleForm(forms.Form):
+    """A support rule (ADR 0086): product, Agira project and type picked from Agira's lists,
+    the repository typed or taken from the Agira project."""
+
+    product = forms.CharField(
+        label=_("Produkt"),
+        max_length=100,
+        help_text=_("So, wie es am Fall steht (Jeeves' Einschätzung oder deine Eingabe)."),
+    )
+    agira_project = forms.TypedChoiceField(label=_("Agira-Projekt"), coerce=int, choices=())
+    agira_type = forms.TypedChoiceField(label=_("Issue-Typ"), coerce=int, choices=())
+    github_repo = forms.CharField(
+        label=_("GitHub-Repository (optional)"),
+        max_length=201,
+        required=False,
+        widget=forms.TextInput(
+            attrs={"list": "support-rule-repos", "placeholder": "owner/repo", "autocomplete": "off"}
+        ),
+        help_text=_(
+            "Leer lassen: Jeeves nimmt das Repository, das im Agira-Projekt hinterlegt ist. "
+            "Ohne Repository gibt es keine Code-Recherche."
+        ),
+    )
+    github_ref = forms.CharField(
+        label=_("Branch (optional)"),
+        max_length=100,
+        required=False,
+        help_text=_("Leer lassen für den Standard-Branch."),
+    )
+    enabled = forms.BooleanField(label=_("Aktiv"), required=False, initial=True)
+
+    def __init__(self, *args, projects=(), types=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["agira_project"].choices = [("", "—")] + [
+            (p["id"], f"#{p['id']} {p['name']}" + (f" [{p['status']}]" if p["status"] else ""))
+            for p in projects
+        ]
+        if types is None:  # the type list is not available: a number still works
+            self.fields["agira_type"] = forms.IntegerField(
+                label=_("Issue-Typ (Nr.)"),
+                min_value=1,
+                help_text=_(
+                    "Agira liefert die Typen nicht (Werkzeug list_item_types fehlt oder ist "
+                    "nicht als lesend eingestuft). Trag die Typ-Nummer ein."
+                ),
+            )
+        else:
+            self.fields["agira_type"].choices = [("", "—")] + [(t["id"], t["name"]) for t in types]

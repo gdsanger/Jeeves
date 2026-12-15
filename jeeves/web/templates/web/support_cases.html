@@ -11,6 +11,7 @@
     <div class="btns" style="margin-top:12px"><button class="btn primary">{% translate "Ausarbeiten" %}</button></div>
   </form>
   <p class="muted small">{% translate "An einer Mail (Post) oder einer Quelle (Kontext) startest du einen Fall mit „Support ausarbeiten“; aus dem Claude-Chat mit dem Werkzeug „Support-Fall anlegen“." %}</p>
+  <p class="muted small">{% translate "Wohin Issues und Code-Recherche je Produkt gehen, legen die" %} <a href="{% url 'web:support_rules' %}">{% translate "Support-Regeln" %}</a> {% translate "fest." %}</p>
 </section>
 
 {% if busy %}<section class="card">

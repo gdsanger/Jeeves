@@ -69,6 +69,13 @@ urlpatterns = [
     ),
     path("support/", views.support_cases, name="support_cases"),
     path("support/neu/", views.support_start, name="support_start"),
+    path("support/regeln/", views.support_rule_list, name="support_rules"),
+    path("support/regeln/<int:pk>/", views.support_rule, name="support_rule"),
+    path(
+        "support/regeln/<int:pk>/<str:action>/",
+        views.support_rule_action,
+        name="support_rule_action",
+    ),
     path("support/<int:pk>/", views.support_case, name="support_case"),
     path("support/<int:pk>/rueckfrage/", views.support_ask, name="support_ask"),
     path("support/<int:pk>/antwort-mail/", views.support_answer_mail, name="support_answer_mail"),
