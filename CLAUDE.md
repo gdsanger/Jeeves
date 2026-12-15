@@ -198,7 +198,8 @@ Contract tests that guard these rules are named after the rule
     Claude Code's `StructuredOutput`, which only carries the answer back), no repository settings;
     the repository comes from a rule (`github_repo`), the GitHub token is read-only. Price and
     budget are checked before, the session is capped and booked from our price table; an
-    interrupted research is never restarted (ADR 0057). Every session leaves a diagnosis on the
+    interrupted research is never restarted (ADR 0057); its deadline is an anyio scope with a
+    thread backstop that kills the CLI, so a stuck session ends as `timeout` (ADR 0091). Every session leaves a diagnosis on the
     case (end, refused calls, schema errors, closing text), shown to the person, never audited
     (ADR 0085). Its recent history reaches it only as a
     plain file code writes before `.git` is removed; it never gets git or a shell (ADR 0083).
@@ -237,7 +238,9 @@ Contract tests that guard these rules are named after the rule
   - Jeeves checks itself only through `jeeves.orchestration.health` (schedule `jeeves:health`):
     code reads counts, timestamps, codes and the pull deployment's state files, stores one
     `HealthCheck` row per finding and raises a `health` notice for an error (deterministic ones
-    at once, others from the second run). A check repairs nothing; its only call besides
+    at once, others from the second run). A notice watch that would skip silently (identifier
+    in another case, tool not read, failing or missing calls) is reported (ADR 0091). A check
+    repairs nothing; its only call besides
     reading is one embedding probe while chunks wait. A page view never probes; stale checks
     (worker down) are judged at display time (ADR 0081).
   - The degree of autonomy is counted by code only in `jeeves.orchestration.autonomy`, from tasks

@@ -237,6 +237,7 @@ JEEVES_EXPERIENCE_WINDOW_DAYS = 90
 # when the dashboard calls the checks themselves stuck (3 intervals without a run).
 JEEVES_HEALTH_INTERVAL_MINUTES = 10
 JEEVES_HEALTH_MAIL_STALE_MINUTES = env.int("JEEVES_HEALTH_MAIL_STALE_MINUTES", default=30)
+JEEVES_HEALTH_WATCH_STALE_MINUTES = env.int("JEEVES_HEALTH_WATCH_STALE_MINUTES", default=30)
 JEEVES_HEALTH_EMBED_STALE_MINUTES = env.int("JEEVES_HEALTH_EMBED_STALE_MINUTES", default=60)
 JEEVES_HEALTH_PULL_STALE_MINUTES = env.int("JEEVES_HEALTH_PULL_STALE_MINUTES", default=60)
 JEEVES_HEALTH_LIMIT_WARN_PERCENT = env.int("JEEVES_HEALTH_LIMIT_WARN_PERCENT", default=80)
@@ -300,6 +301,8 @@ JEEVES_CODE_RESEARCH_HISTORY_DEPTH = env.int("JEEVES_CODE_RESEARCH_HISTORY_DEPTH
 JEEVES_CODE_RESEARCH_CLONE_TIMEOUT = 120
 JEEVES_CODE_RESEARCH_HISTORY_TIMEOUT = 30
 JEEVES_CODE_RESEARCH_TIMEOUT = 20 * 60
+# Seconds after the deadline before the session thread is given up and the CLI killed.
+JEEVES_CODE_RESEARCH_KILL_GRACE = 60
 # Web research (ADR 0087): Brave Search through a connection of kind "web", pages fetched by
 # code. A research round (searches + pages, each a single attempt) stops starting new requests
 # after the budget; budget + one request + JEEVES_AI_HTTP_TIMEOUT x attempts stay below

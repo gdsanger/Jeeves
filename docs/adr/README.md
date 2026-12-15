@@ -83,6 +83,7 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0085](0085-code-research-delivers-its-answer-and-explains-itself.md) | The code research delivers its answer and explains a session without one | Proposed |
 | [0084](0084-files-and-agira-project-on-a-matter.md) | Files are uploaded on a matter; a matter names its Agira project | Proposed |
 | [0083](0083-code-research-digs-deeper.md) | The code research digs deeper and reports hypotheses, steps and a workaround | Proposed |
+| [0091](0091-silent-notice-watches-and-a-hard-deadline-for-code-research.md) | Silent notice watches are reported; code research has a hard deadline | Proposed |
 | [0081](0081-jeeves-reports-its-own-health.md) | Jeeves reports its own health | Proposed |
 | [0082](0082-push-notifications-to-the-persons-devices.md) | Push notifications to the person's devices, only for what matters | Proposed |
 | [0079](0079-follow-up-on-sent-mail-without-an-answer.md) | Sent mail without an answer is followed up, by code, with one approved reminder | Proposed |

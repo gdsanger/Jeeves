@@ -6,6 +6,7 @@ import hashlib
 import json
 
 from django.conf import settings
+from django.core.validators import RegexValidator
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 
@@ -26,7 +27,19 @@ class Connection(models.Model):
         WEB = "web", _("Websuche (Brave)")
 
     name = models.CharField(_("Name"), max_length=100)
-    slug = models.SlugField(_("Kennung"), max_length=50, unique=True)
+    # Lower case only: watches, rules and skills name a connection by this exact identifier,
+    # and "Sentry" next to "sentry" looked right in the admin while nothing found it.
+    slug = models.SlugField(
+        _("Kennung"),
+        max_length=50,
+        unique=True,
+        validators=[
+            RegexValidator(
+                r"^[a-z0-9_-]+$",
+                _("Nur Kleinbuchstaben, Ziffern, Bindestrich und Unterstrich."),
+            )
+        ],
+    )
     kind = models.CharField(_("Art"), max_length=10, choices=Kind.choices)
     config = models.JSONField(
         _("Konfiguration"),

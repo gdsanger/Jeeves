@@ -96,6 +96,7 @@ class CodeResearchTimeoutNestingContract(SimpleTestCase):
             settings.JEEVES_CODE_RESEARCH_CLONE_TIMEOUT
             + settings.JEEVES_CODE_RESEARCH_HISTORY_TIMEOUT
             + settings.JEEVES_CODE_RESEARCH_TIMEOUT
+            + settings.JEEVES_CODE_RESEARCH_KILL_GRACE
         )
         self.assertLess(steps, settings.LLM_TASK_TIMEOUT_MAX)
         self.assertLess(settings.LLM_TASK_TIMEOUT_MAX, settings.Q_CLUSTER["retry"])
