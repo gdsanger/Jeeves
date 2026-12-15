@@ -2088,7 +2088,16 @@ SUPPORT_ERRORS = {
     "invalid_repo": gettext_lazy("Der Repository-Name in der Regel ist ungültig."),
     "error_max_turns": gettext_lazy("Die Recherche hat die Höchstzahl an Schritten erreicht."),
     "error_max_budget_usd": gettext_lazy("Die Recherche hat ihr Kostenlimit erreicht."),
-    "unreadable_output": gettext_lazy("Das Ergebnis war nicht lesbar."),
+    "unreadable_output": gettext_lazy(
+        "Claude Code hat keine Antwort im erwarteten Format geliefert (Details unten)."
+    ),
+    "model_unclear": gettext_lazy(
+        "Claude Code hat recherchiert, aber selbst kein klares Ergebnis gefunden."
+    ),
+    "error_max_structured_output_retries": gettext_lazy(
+        "Claude Code konnte seine Antwort nicht im erwarteten Format abgeben (Details unten)."
+    ),
+    "error_during_execution": gettext_lazy("Die Sitzung ist mit einem Fehler abgebrochen."),
     "session_failed": gettext_lazy("Die Sitzung ist abgebrochen (Claude Code)."),
     "interrupted": gettext_lazy("Die Recherche wurde durch einen Neustart unterbrochen."),
 }

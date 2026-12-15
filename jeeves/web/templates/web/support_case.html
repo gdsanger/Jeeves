@@ -48,7 +48,18 @@
   <p class="muted small">{% translate "Claude Code liest das Repository aus der Regel, nur lesend (Lesen, Suchen, keine Shell, kein Schreiben). Kosten laufen über den API-Schlüssel und das Monatsbudget." %}{% if case.research_repo %} {% translate "Repository:" %} <code>{{ case.research_repo }}</code>{% endif %}</p>
   {% if case.research_recommended and not case.research %}<p class="why">{% translate "Empfehlung: Hier hilft ein Blick in den Code." %}</p>{% endif %}
   {% if case.research == "running" %}<p class="why"{% if case.status != "analysing" %} hx-get="{% url 'web:support_case' case.pk %}" hx-trigger="every 15s" hx-select="main" hx-target="main" hx-swap="outerHTML"{% endif %}>{% translate "Läuft. Das dauert einige Minuten; die Seite aktualisiert sich von selbst." %}{% if research_task %} ({{ research_task.get_status_display }}){% endif %}</p>{% endif %}
-  {% if case.research == "failed" %}<p class="why">{% translate "Fehlgeschlagen:" %} {{ research_error_text }}</p>{% endif %}
+  {% if case.research == "failed" %}<p class="why">{% translate "Fehlgeschlagen:" %} {{ research_error_text }}</p>{% elif case.research == "unclear" and research_error_text %}<p class="why">{% translate "Warum:" %} {{ research_error_text }}</p>{% endif %}
+  {% with d=case.research_diagnostics %}{% if d and case.research != "running" %}
+  <details class="small"{% if case.research != "done" %} open{% endif %}>
+    <summary>{% translate "Diagnose der Sitzung" %}</summary>
+    <p class="muted">{% translate "Ende:" %} <code>{{ d.subtype|default:"–" }}</code> · {% blocktranslate with n=d.turns|default:0 %}{{ n }} Schritte{% endblocktranslate %} · {% if d.has_output %}{% translate "strukturierte Antwort geliefert" %}{% else %}{% translate "keine strukturierte Antwort" %}{% endif %}</p>
+    {% if d.denials %}<p>{% blocktranslate count n=d.denials|length %}{{ n }} Werkzeug-Aufruf wurde abgelehnt:{% plural %}{{ n }} Werkzeug-Aufrufe wurden abgelehnt:{% endblocktranslate %}</p>
+    <ul>{% for x in d.denials %}<li><code>{{ x.tool }}</code>{% if x.target %} <code>{{ x.target }}</code>{% endif %}</li>{% endfor %}</ul>{% endif %}
+    {% if d.schema_errors %}<p>{% translate "Abweichungen vom Antwortformat:" %}</p><ul>{% for e in d.schema_errors %}<li><code>{{ e }}</code></li>{% endfor %}</ul>{% endif %}
+    {% if d.errors %}<p>{% translate "Meldungen von Claude Code:" %}</p><ul>{% for e in d.errors %}<li><code>{{ e }}</code></li>{% endfor %}</ul>{% endif %}
+    {% if d.text %}<p>{% translate "Letzte Nachricht von Claude Code:" %}</p><div class="md">{{ d.text|markdown }}</div>{% endif %}
+  </details>
+  {% endif %}{% endwith %}
   {% with r=case.research_result %}{% if r %}
   <div class="result">
     {% if r.answer %}<div class="field"><span class="label">{% translate "Antwort" %}</span><div class="md">{{ r.answer|markdown }}</div></div>{% endif %}

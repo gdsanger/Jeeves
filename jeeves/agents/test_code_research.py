@@ -57,6 +57,15 @@ class GuardTests(SimpleTestCase):
         for tool in cr.READ_TOOLS:
             self.assertTrue(cr.tool_allowed(self.root, tool, {})[0], tool)
 
+    def test_the_structured_answer_passes_the_guard(self):
+        # Regression: the guard refused Claude Code's StructuredOutput tool, so every session
+        # ended without an answer ("Ohne klares Ergebnis"), whatever the case (ADR 0085).
+        self.assertTrue(cr.tool_allowed(self.root, cr.OUTPUT_TOOL, {"status": "ok"})[0])
+        hook = cr._hook(self.root)
+        self.assertEqual(
+            asyncio.run(hook({"tool_name": "StructuredOutput", "tool_input": {}}, "t", None)), {}
+        )
+
     def test_paths_stay_inside_the_checkout(self):
         allowed = [
             ("Read", {"file_path": "core/export.py"}),
@@ -246,6 +255,58 @@ class ResearchTests(TestCase):
 
         outcome = self.run_research(session)
         self.assertEqual((outcome.status, outcome.error_type), ("unclear", "unreadable_output"))
+        errors = outcome.diagnostics["schema_errors"]
+        self.assertTrue(any(e.startswith("answer:") for e in errors), errors)
+        self.assertTrue(any("'status' is a required property" in e for e in errors), errors)
+
+    def test_missing_output_explains_itself(self):
+        async def session(prompt, options):
+            return cr.SessionResult(
+                usage={"input_tokens": 5},
+                num_turns=12,
+                subtype="success",
+                text="Ich habe die Stelle gefunden: core/export.py",
+                denials=[{"tool": "StructuredOutput", "target": ""}],
+            )
+
+        outcome = self.run_research(session)
+        self.assertEqual((outcome.status, outcome.error_type), ("unclear", "unreadable_output"))
+        d = outcome.diagnostics
+        self.assertEqual((d["subtype"], d["turns"], d["has_output"]), ("success", 12, False))
+        self.assertEqual(d["schema_errors"], ["Keine strukturierte Antwort geliefert."])
+        self.assertEqual(d["denials"], [{"tool": "StructuredOutput", "target": ""}])
+        self.assertIn("core/export.py", d["text"])
+        # The audit log gets counts, never the model's text.
+        details = AuditEntry.objects.get(action="agents.code_research").details
+        self.assertEqual((details["denials"], details["schema_errors"]), (1, 1))
+        self.assertNotIn("core/export.py", str(details))
+
+    def test_model_unclear_keeps_its_reason(self):
+        async def session(prompt, options):
+            return cr.SessionResult(
+                structured_output={**GOOD, "status": "unclear"}, usage={"input_tokens": 5}
+            )
+
+        outcome = self.run_research(session)
+        self.assertEqual((outcome.status, outcome.error_type), ("unclear", "model_unclear"))
+        self.assertTrue(outcome.result["answer"])
+
+    def test_denials_from_the_sdk(self):
+        denials = cr._denials(
+            [
+                {"tool_name": "Read", "tool_use_id": "x", "tool_input": {"file_path": "/etc/x"}},
+                {"tool_name": "Bash", "tool_input": {"command": "env"}},
+                "kaputt",
+            ]
+        )
+        self.assertEqual(
+            denials,
+            [
+                {"tool": "Read", "target": "/etc/x"},
+                {"tool": "Bash", "target": ""},
+                {"tool": "", "target": ""},
+            ],
+        )
 
     def test_sdk_error_result(self):
         async def session(prompt, options):
@@ -311,6 +372,10 @@ class CodeResearchOnlyReadsContract(SimpleTestCase):
             options = cr._options(Path(tmp), Path(tmp), Decimal(1))
             self.assertFalse(cr.tool_allowed(Path(tmp), "Bash", {})[0])
             self.assertFalse(cr.tool_allowed(Path(tmp), "Write", {})[0])
+            # The one tool besides reading: Claude Code's structured answer, which only carries
+            # the result back (ADR 0085).
+            self.assertEqual(cr.OUTPUT_TOOL, "StructuredOutput")
+            self.assertTrue(cr.tool_allowed(Path(tmp), cr.OUTPUT_TOOL, {})[0])
         self.assertEqual(options.tools, ["Read", "Grep", "Glob"])
         self.assertEqual(options.allowed_tools, ["Read", "Grep", "Glob"])
         self.assertEqual(options.permission_mode, "dontAsk")
