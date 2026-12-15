@@ -46,6 +46,7 @@ from jeeves.orchestration import (
     skill_authoring,
     sources,
     support,
+    support_rules,
     todos,
 )
 from jeeves.orchestration import autonomy as autonomy_degree
@@ -102,6 +103,7 @@ from .forms import (
     SupportAskForm,
     SupportCaseForm,
     SupportNewForm,
+    SupportRuleForm,
     TodoCaptureForm,
     TodoForm,
     ToolClassifyForm,
@@ -2108,26 +2110,134 @@ def _support_problem(request, exc: orchestration.OfferError) -> None:
 
 
 def _support_rule_url(case: SupportCase) -> str:
-    """A prefilled admin link for the rule a case still lacks (targets only come from rules)."""
-    product = case.product or ""
-    conditions = [{"field": "result.product", "op": "eq", "value": product}] if product else []
-    query = urlencode(
-        {
-            "name": f"Support {product or '…'}",
-            "skill": support.skill_name(),
-            "conditions": json.dumps(conditions),
-            "effect": json.dumps(
-                {
-                    "targets": {
-                        "agira_project": 0,
-                        "agira_type": 0,
-                        "github_repo": "gdsanger/<repo>",
-                    }
-                }
-            ),
-        }
+    """Where the rule a case still lacks is made (ADR 0086): the product's support rule if there
+    is one, else the support rules page prefilled with the product."""
+    existing = support_rules.for_product(case.product)
+    if existing is not None:
+        return reverse("web:support_rule", args=[existing.pk])
+    url = reverse("web:support_rules")
+    return f"{url}?{urlencode({'produkt': case.product})}#neu" if case.product else f"{url}#neu"
+
+
+SUPPORT_RULE_PROBLEMS = {
+    "product": gettext_lazy("Das Produkt fehlt oder ist zu lang."),
+    "duplicate": gettext_lazy("Für dieses Produkt gibt es schon eine Regel."),
+    "agira_unavailable": gettext_lazy("Die Agira-Projekte sind gerade nicht abrufbar."),
+    "agira_project": gettext_lazy("Dieses Agira-Projekt kennt Agira nicht."),
+    "agira_type": gettext_lazy("Diesen Issue-Typ kennt Agira nicht."),
+    "github_repo": gettext_lazy("Das Repository muss die Form owner/repo haben."),
+    "github_ref": gettext_lazy("Dieser Branch-Name ist ungültig."),
+    "not_managed": gettext_lazy("Diese Regel wird im Admin gepflegt."),
+}
+
+
+def _support_rule_form(lists: dict, data=None, initial=None) -> SupportRuleForm:
+    projects, types = lists["projects"], lists["types"]
+    return SupportRuleForm(
+        data,
+        initial=initial,
+        projects=projects if isinstance(projects, list) else [],
+        types=types if isinstance(types, list) else None,
     )
-    return f"{reverse('admin:jeeves_rules_rule_add')}?{query}"
+
+
+def _support_rule_save(request, form: SupportRuleForm, lists: dict, rule=None):
+    """Save the form; on a refusal the reason goes onto the form and ``None`` comes back."""
+    if not form.is_valid():
+        return None
+    try:
+        return support_rules.save(by_user=request.user, rule=rule, lists=lists, **form.cleaned_data)
+    except support_rules.SupportRuleError as exc:
+        field = exc.reason if exc.reason in form.fields else None
+        form.add_error(field, SUPPORT_RULE_PROBLEMS.get(exc.reason, str(exc)))
+        return None
+
+
+def _support_rules_page(request, form, lists: dict, *, editing=None):
+    projects = lists["projects"]
+    return render(
+        request,
+        "web/support_rules.html",
+        {
+            "nav": "support",
+            "rows": support_rules.labels(support_rules.rules(), lists),
+            "form": form,
+            "editing": editing,
+            "projects_problem": projects if isinstance(projects, str) else "",
+            "types_problem": lists["types"] if isinstance(lists["types"], str) else "",
+            "repos": sorted(
+                {p["github_repo"] for p in projects if p["github_repo"]}
+                if isinstance(projects, list)
+                else set(),
+                key=str.lower,
+            ),
+            "skill": support.skill_name(),
+        },
+    )
+
+
+@login_required
+def support_rule_list(request):
+    """Support rules in the app (ADR 0086): which Agira project, issue type and repository a
+    product's cases go to. Agira's lists are read when this page opens, never elsewhere."""
+    lists = support_rules.choices(request.user)
+    if request.method == "POST":
+        form = _support_rule_form(lists, request.POST)
+        saved = _support_rule_save(request, form, lists)
+        if saved is not None:
+            messages.success(request, _("Regel für „%(p)s“ angelegt.") % {"p": saved.product})
+            return redirect("web:support_rules")
+    else:
+        product = request.GET.get("produkt", "")[:100]
+        form = _support_rule_form(lists, initial={"product": product, "enabled": True})
+    return _support_rules_page(request, form, lists)
+
+
+@login_required
+def support_rule(request, pk: int):
+    item = support_rules.get(pk)
+    if item is None or not item.managed:
+        raise Http404
+    lists = support_rules.choices(request.user)
+    if request.method == "POST":
+        form = _support_rule_form(lists, request.POST)
+        saved = _support_rule_save(request, form, lists, rule=item)
+        if saved is not None:
+            messages.success(request, _("Gespeichert."))
+            return redirect("web:support_rules")
+    else:
+        form = _support_rule_form(
+            lists,
+            initial={
+                "product": item.product,
+                "agira_project": item.agira_project,
+                "agira_type": item.agira_type,
+                "github_repo": item.github_repo,
+                "github_ref": item.github_ref,
+                "enabled": item.enabled,
+            },
+        )
+    return _support_rules_page(request, form, lists, editing=item)
+
+
+@login_required
+@require_POST
+def support_rule_action(request, pk: int, action: str):
+    item = support_rules.get(pk)
+    if item is None or not item.managed or action not in ("aktivieren", "pausieren", "loeschen"):
+        raise Http404
+    try:
+        if action == "loeschen":
+            if request.POST.get("confirm") != "1":
+                messages.error(request, _("Zum Löschen bitte bestätigen."))
+                return redirect("web:support_rule", pk=pk)
+            support_rules.delete(item, by_user=request.user)
+            messages.success(request, _("Regel gelöscht."))
+        else:
+            support_rules.set_enabled(item, action == "aktivieren", by_user=request.user)
+    except support_rules.SupportRuleError as exc:
+        messages.error(request, SUPPORT_RULE_PROBLEMS.get(exc.reason, str(exc)))
+    return redirect("web:support_rules")
 
 
 # Pages a failed start may lead back to (names only, never a URL from the request).

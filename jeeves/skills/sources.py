@@ -51,6 +51,8 @@ SENTRY_TOOL = "get_issue_details"
 AGIRA_CONNECTION = "agira"
 AGIRA_TOOL = "list_open_items"
 AGIRA_PROJECTS_TOOL = "list_projects"
+AGIRA_TYPES_TOOL = "list_item_types"
+AGIRA_MAX_TYPES = 100
 AGIRA_MAX_PROJECTS = 100
 TODO_QUERY_CHARS = 500
 SENTRY_MAX_CHARS = 12_000
@@ -65,6 +67,7 @@ AGIRA_DETAIL_CHARS = 2_500
 AGIRA_ITEM_CHARS = 6_000
 SOURCE_QUERY_CHARS = 600
 _WORD = re.compile(r"[\wäöüÄÖÜß]{4,}")
+_REPO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9_.][A-Za-z0-9_.-]{0,99}$")
 
 
 def _read_tool(slug: str, tool_name: str) -> Connection | None:
@@ -246,8 +249,46 @@ def agira_project_list(on_behalf_of) -> list[dict] | str:
         if not isinstance(name, str) or not name.strip():
             continue
         status = project.get("status") if isinstance(project.get("status"), str) else ""
-        projects.append({"id": project_id, "name": " ".join(name.split())[:200], "status": status})
+        projects.append(
+            {
+                "id": project_id,
+                "name": " ".join(name.split())[:200],
+                "status": status,
+                "github_repo": _github_repo(project),
+            }
+        )
     return projects[:AGIRA_MAX_PROJECTS]
+
+
+def _github_repo(project: dict) -> str:
+    """``owner/repo`` as Agira's project names it, or ``""``. Only a shape a repository can
+    have; whether it is the right one is the person's call where it is used."""
+    owner, repo = project.get("github_owner"), project.get("github_repo")
+    if not isinstance(owner, str) or not isinstance(repo, str):
+        return ""
+    value = f"{owner.strip()}/{repo.strip()}"
+    return value if _REPO.match(value) and ".." not in value else ""
+
+
+def agira_item_type_list(on_behalf_of) -> list[dict] | str:
+    """Agira's active item types as ``[{"id", "name", "key"}]`` through the *read* tool
+    ``list_item_types``, or a short German reason why there are none. ``id`` is the ``type_id``
+    of ``create_item``; used where a person picks the type of a support rule (ADR 0086)."""
+    answer = _call(AGIRA_CONNECTION, AGIRA_TYPES_TOOL, {}, on_behalf_of)
+    if isinstance(answer, str):
+        return answer
+    types = []
+    for item_type in _items(answer):
+        if not isinstance(item_type, dict):
+            continue
+        type_id, name = item_type.get("id"), item_type.get("name")
+        if not isinstance(type_id, int) or isinstance(type_id, bool):
+            continue
+        if not isinstance(name, str) or not name.strip():
+            continue
+        key = item_type.get("key") if isinstance(item_type.get("key"), str) else ""
+        types.append({"id": type_id, "name": " ".join(name.split())[:100], "key": key[:100]})
+    return types[:AGIRA_MAX_TYPES]
 
 
 def agira_projects(inputs: dict, *, on_behalf_of, contexts=(), skill: str = "") -> str:

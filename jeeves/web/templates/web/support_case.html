@@ -40,7 +40,7 @@
   <h2>{% translate "Regel fehlt" %}</h2>
   <p class="small">{% blocktranslate with p=case.product|default:"–" %}Für das Produkt „{{ p }}“ nennt keine Regel alle Ziele. Agira-Projekt, Issue-Typ und GitHub-Repository kommen nur aus Regeln, nie aus der KI.{% endblocktranslate %}
   {% translate "Fehlt:" %} {% for m in missing_rule %}<code>{{ m }}</code> {% endfor %}</p>
-  <div class="btns"><a class="btn" href="{{ rule_add_url }}">{% translate "Regel anlegen" %}</a></div>
+  <div class="btns"><a class="btn" href="{{ rule_add_url }}">{% translate "Support-Regel pflegen" %}</a></div>
 </section>{% endif %}
 
 <section class="card" id="code">
