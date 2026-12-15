@@ -96,6 +96,7 @@ from .forms import (
     MatterReferenceForm,
     MatterSkillForm,
     NewMailForm,
+    ProfileForm,
     PushSettingsForm,
     ReminderForm,
     SkillChatForm,
@@ -1956,6 +1957,17 @@ PUSH_PROBLEMS = {
 
 
 @login_required
+def profile_page(request):
+    """Personal settings of the signed-in person (name, e-mail); sign out sits in the menu."""
+    form = ProfileForm(request.POST or None, instance=request.user)
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        messages.success(request, _("Einstellungen gespeichert."))
+        return redirect("web:profile")
+    return render(request, "web/profile.html", {"nav": "profile", "form": form})
+
+
+@login_required
 def push_page(request):
     prefs = push_service.settings_for(request.user)
     if request.method == "POST":
@@ -1975,7 +1987,7 @@ def push_page(request):
         request,
         "web/push.html",
         {
-            "nav": "control",
+            "nav": "profile",
             "form": form,
             "prefs": prefs,
             "configured": webpush.configured(),

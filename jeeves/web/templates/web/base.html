@@ -16,6 +16,7 @@
 <script src="{% static 'jeeves/dock.js' %}" defer></script>
 <script src="{% static 'jeeves/mail_editor.js' %}" defer></script>
 <script src="{% static 'jeeves/push.js' %}" defer></script>
+<script src="{% static 'jeeves/nav.js' %}" defer></script>
 </head>
 <body class="{% if autonomy_paused %}halted{% endif %}" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
 <header>
@@ -24,28 +25,15 @@
     <h1 class="serif">Jeeves</h1>
   </a>
   {% if user.is_authenticated %}
-  <nav>
-    <a href="{% url 'web:home' %}" class="{% if nav == 'home' %}on{% endif %}">{% translate "Übersicht" %}</a>
-    <a href="{% url 'web:todos' %}" class="{% if nav == 'todos' %}on{% endif %}">{% translate "Aufgaben" %}</a>
-    <a href="{% url 'web:matters' %}" class="{% if nav == 'matters' %}on{% endif %}">{% translate "Vorgänge" %}</a>
-    <a href="{% url 'web:inbox' %}" class="{% if nav == 'inbox' %}on{% endif %}">{% translate "Eingang" %}</a>
-    <a href="{% url 'web:mail' %}" class="{% if nav == 'mail' %}on{% endif %}">{% translate "Post" %}</a>
-    <a href="{% url 'web:info' %}" class="{% if nav == 'info' %}on{% endif %}">{% translate "Info" %}</a>
-    <a href="{% url 'web:support_cases' %}" class="{% if nav == 'support' %}on{% endif %}">{% translate "Support" %}</a>
-    <a href="{% url 'web:researches' %}" class="{% if nav == 'research' %}on{% endif %}">{% translate "Recherche" %}</a>
-    <a href="{% url 'web:control_room' %}" class="{% if nav == 'control' %}on{% endif %}">{% translate "Leitstand" %}</a>
-    <a href="{% url 'web:context' %}" class="{% if nav == 'context' %}on{% endif %}">{% translate "Kontext" %}</a>
-    <a href="{% url 'web:memory' %}" class="{% if nav == 'memory' %}on{% endif %}">{% translate "Gedächtnis" %}</a>
-    <a href="{% url 'web:connections' %}" class="{% if nav == 'connections' %}on{% endif %}">{% translate "Verbindungen" %}</a>
-    <a href="{% url 'web:studio' %}" class="{% if nav == 'studio' %}on{% endif %}">{% translate "Studio" %}</a>
-  </nav>
+  <button type="button" class="nav-toggle" aria-controls="main-nav" aria-expanded="false" aria-label="{% translate 'Menü' %}" data-nav-toggle><span></span><span></span><span></span></button>
+  {% include "web/_nav.html" with nav=nav only %}
   <span class="spacer"></span>
   <a class="chip" href="{% url 'web:control_room' %}#gesundheit" title="{% translate 'Zustand der autonomen Arbeit und der Gesundheitsprüfungen' %}"><span class="dot {% if autonomy_paused or health_state == 'error' %}red{% elif health_state == 'warn' %}warn{% else %}green{% endif %}"></span>{% if autonomy_paused %}{% translate "Angehalten" %}{% elif health_state == "error" %}{% translate "Kern: Störung" %}{% elif health_state == "warn" %}{% translate "Kern: Hinweis" %}{% else %}{% translate "Kern bereit" %}{% endif %}</a>
   <form method="post" action="{% url 'web:autonomy_toggle' %}">{% csrf_token %}<input type="hidden" name="next" value="{% if nav == 'home' %}home{% else %}control{% endif %}">
     {% if autonomy_paused %}<input type="hidden" name="paused" value="0"><button class="btn ok">{% translate "Fortsetzen" %}</button>
     {% else %}<input type="hidden" name="paused" value="1"><button class="stop">{% translate "Not-Aus" %}</button>{% endif %}
   </form>
-  <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="btn no">{% translate "Abmelden" %}</button></form>
+  {% include "web/_user_menu.html" with nav=nav user=user user_initials=user_initials csrf_token=csrf_token only %}
   {% endif %}
 </header>
 <main class="{% block main_class %}{% endblock %}">

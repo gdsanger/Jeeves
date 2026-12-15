@@ -1,0 +1,26 @@
+{% load i18n %}{# Main navigation: seven entries, two of them groups. nav.js closes open groups; on a phone the whole list folds behind the menu button. #}
+<nav id="main-nav" aria-label="{% translate 'Hauptnavigation' %}">
+  <a href="{% url 'web:home' %}" class="{% if nav == 'home' %}on{% endif %}">{% translate "Übersicht" %}</a>
+  <a href="{% url 'web:todos' %}" class="{% if nav == 'todos' %}on{% endif %}">{% translate "Aufgaben" %}</a>
+  <a href="{% url 'web:matters' %}" class="{% if nav == 'matters' %}on{% endif %}">{% translate "Vorgänge" %}</a>
+  <a href="{% url 'web:support_cases' %}" class="{% if nav == 'support' %}on{% endif %}">{% translate "Support" %}</a>
+  <details class="nav-group" data-nav-group>
+    <summary class="{% if nav == 'inbox' or nav == 'mail' or nav == 'info' or nav == 'context' or nav == 'research' %}on{% endif %}">{% translate "Kontext" %}</summary>
+    <div class="nav-menu">
+      <a href="{% url 'web:inbox' %}" class="{% if nav == 'inbox' %}on{% endif %}">{% translate "Eingang" %}<small>{% translate "Vorschläge und Hinweise" %}</small></a>
+      <a href="{% url 'web:mail' %}" class="{% if nav == 'mail' %}on{% endif %}">{% translate "Post" %}<small>{% translate "Mails der Postfächer" %}</small></a>
+      <a href="{% url 'web:info' %}" class="{% if nav == 'info' %}on{% endif %}">{% translate "Info" %}<small>{% translate "Zur Kenntnis" %}</small></a>
+      <a href="{% url 'web:context' %}" class="{% if nav == 'context' %}on{% endif %}">{% translate "Kontext" %}<small>{% translate "Dateien und Suche" %}</small></a>
+      <a href="{% url 'web:researches' %}" class="{% if nav == 'research' %}on{% endif %}">{% translate "Recherche" %}<small>{% translate "Im Internet recherchieren" %}</small></a>
+    </div>
+  </details>
+  <details class="nav-group" data-nav-group>
+    <summary class="{% if nav == 'control' or nav == 'memory' or nav == 'connections' or nav == 'studio' %}on{% endif %}">{% translate "Einstellungen" %}</summary>
+    <div class="nav-menu">
+      <a href="{% url 'web:control_room' %}" class="{% if nav == 'control' %}on{% endif %}">{% translate "Leitstand" %}<small>{% translate "Autonomie, Gesundheit, Regeln" %}</small></a>
+      <a href="{% url 'web:memory' %}" class="{% if nav == 'memory' %}on{% endif %}">{% translate "Gedächtnis" %}<small>{% translate "Fakten und Erfahrung" %}</small></a>
+      <a href="{% url 'web:connections' %}" class="{% if nav == 'connections' %}on{% endif %}">{% translate "Verbindungen" %}<small>{% translate "Dienste und Werkzeuge" %}</small></a>
+      <a href="{% url 'web:studio' %}" class="{% if nav == 'studio' %}on{% endif %}">{% translate "Studio" %}<small>{% translate "Skills und Agenten" %}</small></a>
+    </div>
+  </details>
+</nav>

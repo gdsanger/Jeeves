@@ -1,5 +1,6 @@
 from django import forms
 from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
@@ -631,3 +632,12 @@ class WebResearchIssueForm(forms.Form):
         self.fields["item_type"].choices = [("", _("— Typ wählen —"))] + [
             (t["id"], t["name"]) for t in types
         ]
+
+
+class ProfileForm(forms.ModelForm):
+    """The signed-in person's own name and address; nothing that grants rights."""
+
+    class Meta:
+        model = get_user_model()
+        fields = ["first_name", "last_name", "email"]
+        labels = {"first_name": _("Vorname"), "last_name": _("Nachname"), "email": _("E-Mail")}

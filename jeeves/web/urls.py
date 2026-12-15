@@ -33,6 +33,7 @@ urlpatterns = [
     path("aufgaben/<int:pk>/<str:action>/", views.todo_action, name="todo_action"),
     path("manifest.webmanifest", views.manifest, name="manifest"),
     path("sw.js", views.service_worker, name="service_worker"),
+    path("profil/", views.profile_page, name="profile"),
     path("benachrichtigungen/", views.push_page, name="push"),
     path("benachrichtigungen/geraet/", views.push_subscribe, name="push_subscribe"),
     path("benachrichtigungen/abmelden/", views.push_unsubscribe, name="push_unsubscribe"),
