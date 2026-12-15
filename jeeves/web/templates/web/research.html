@@ -33,7 +33,8 @@
     {% endif %}
     {% if research.status != "running" %}<form method="post" action="{% url 'web:research_action' research.pk 'nochmal' %}" class="inline">{% csrf_token %}<button class="btn no">{% translate "Noch einmal recherchieren" %}</button></form>{% endif %}
   </div>
-  {% if research.status == "ready" %}<p class="small">{% translate "Herunterladen:" %} {% for f in formats %}<a href="{% url 'web:research_export' research.pk f %}">{{ f|upper }}</a>{% if not forloop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+  {% if research.status == "ready" %}<p class="small">{% translate "Herunterladen:" %} {% for f in formats %}<a href="{% url 'web:research_export' research.pk f %}">{{ f|upper }}</a>{% if not forloop.last %} · {% endif %}{% endfor %}
+    · {% url 'web:research_word' research.pk as word_url %}{% include "web/_word_form.html" with url=word_url brands=word_brands suggested=word_brand only %}</p>{% endif %}
   {% if research.archived_at %}<p class="small muted">{% translate "Im Kontext abgelegt am" %} {{ research.archived_at|date:"d.m.Y H:i" }}.</p>{% endif %}
   {% if research.todo_urn %}<p class="small muted">{% translate "Als Aufgabe erfasst:" %} {{ research.todo_urn }}</p>{% endif %}
   {% if issue_proposal %}<p class="small">{% translate "Issue-Vorschlag:" %} <a href="{% url 'web:proposal' issue_proposal.pk %}">{{ issue_proposal.title }}</a> <span class="tag status-{{ issue_proposal.status }}">{{ issue_proposal.get_status_display }}</span></p>{% endif %}

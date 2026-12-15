@@ -77,6 +77,7 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0080](0080-morning-briefing-built-by-code-mailed-to-christian.md) | The morning briefing is built by code and mailed to Christian without approval | Proposed |
 | [0088](0088-research-background.md) | A web research can be given background from Christian's world | Proposed |
 | [0087](0087-web-research.md) | Web research with search, page reading and a research agent | Proposed |
+| [0089](0089-office-documents-in-the-brand-of-a-context.md) | Office documents in the brand of a context | Proposed |
 | [0086](0086-support-rules-maintained-in-the-app.md) | Support rules are maintained in the app, picked from Agira | Proposed |
 | [0085](0085-code-research-delivers-its-answer-and-explains-itself.md) | The code research delivers its answer and explains a session without one | Proposed |
 | [0084](0084-files-and-agira-project-on-a-matter.md) | Files are uploaded on a matter; a matter names its Agira project | Proposed |

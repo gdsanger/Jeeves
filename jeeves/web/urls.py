@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import research_views, views
+from . import brand_views, research_views, views
 
 app_name = "web"
 
@@ -69,6 +69,11 @@ urlpatterns = [
         name="proposal_kigis_send",
     ),
     path("recherchen/", research_views.research_list, name="researches"),
+    path("recherchen/<int:pk>/word/", brand_views.research_word, name="research_word"),
+    path("erscheinungsbild/", brand_views.brands, name="brands"),
+    path("erscheinungsbild/<int:pk>/", brand_views.brand, name="brand"),
+    path("erscheinungsbild/<int:pk>/logo/", brand_views.brand_logo, name="brand_logo"),
+    path("erscheinungsbild/probe/<str:label>/", brand_views.brand_sample, name="brand_sample"),
     path("recherchen/<int:pk>/", research_views.research, name="research"),
     path(
         "recherchen/<int:pk>/export/<str:fmt>/",
@@ -102,6 +107,7 @@ urlpatterns = [
     path("vorgaenge/neu/", views.matter_create, name="matter_create"),
     path("vorgaenge/zuordnen/", views.matter_attach_source, name="matter_attach_source"),
     path("vorgaenge/<int:pk>/", views.matter_detail, name="matter"),
+    path("vorgaenge/<int:pk>/word/", brand_views.matter_word, name="matter_word"),
     path(
         "vorgaenge/<int:pk>/agira-projekte/",
         views.matter_agira_projects,

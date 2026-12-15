@@ -22,6 +22,7 @@
     {% if stand %}
       <div class="md">{{ stand.summary|markdown }}</div>
       {% if stand.open_points %}<div class="result"><div class="field"><span class="label">{% translate "Offen" %}</span><ul class="small">{% for p in stand.open_points %}<li>{{ p }}</li>{% endfor %}</ul></div></div>{% endif %}
+      <p class="small">{% url 'web:matter_word' matter.pk as word_url %}{% translate "Als Word herunterladen:" %} {% include "web/_word_form.html" with url=word_url brands=word_brands suggested=word_brand only %}</p>
       <p class="muted small">{% blocktranslate with d=stand.at|date:"d.m. H:i" %}Stand vom {{ d }}.{% endblocktranslate %}{% if stand.newer %} <b class="coral">{% blocktranslate count n=stand.newer %}Seitdem ist {{ n }} Element dazugekommen.{% plural %}Seitdem sind {{ n }} Elemente dazugekommen.{% endblocktranslate %}</b>{% endif %}</p>
     {% else %}
       <p class="muted small">{% translate "Noch keine Zusammenfassung. Unter „Was tun?“ fasse ich dir den Stand aus allen Elementen zusammen." %}</p>

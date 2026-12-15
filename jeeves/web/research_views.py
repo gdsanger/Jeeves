@@ -16,8 +16,8 @@ from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
 from django.views.decorators.http import require_POST
 
+from jeeves.orchestration import office, web_research
 from jeeves.orchestration import service as orchestration
-from jeeves.orchestration import web_research
 from jeeves.orchestration.models import WebResearch
 
 from . import exports
@@ -153,6 +153,8 @@ def research(request, pk: int):
             "issue_proposal": web_research.issue_proposal(item),
             "error_text": ERRORS.get(item.error_type, item.error_type),
             "formats": list(exports.FORMATS),
+            "word_brands": office.brands(),
+            "word_brand": office.suggested(item.contexts),
         },
     )
 

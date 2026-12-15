@@ -4,6 +4,7 @@ from django.contrib.auth import get_user_model
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
+from jeeves.documents.models import Brand
 from jeeves.orchestration.models import SupportCase, Todo
 from jeeves.skills.definition import all_skill_folders, disabled_skills, valid_skills
 
@@ -667,3 +668,42 @@ class ProfileForm(forms.ModelForm):
         model = get_user_model()
         fields = ["first_name", "last_name", "email"]
         labels = {"first_name": _("Vorname"), "last_name": _("Nachname"), "email": _("E-Mail")}
+
+
+class BrandForm(forms.ModelForm):
+    """One brand (Erscheinungsbild) of a context label (ADR 0089)."""
+
+    logo = forms.FileField(
+        label=_("Logo (PNG oder JPEG)"),
+        required=False,
+        widget=forms.ClearableFileInput(attrs={"accept": "image/png,image/jpeg"}),
+    )
+    remove_logo = forms.BooleanField(label=_("Logo entfernen"), required=False)
+
+    class Meta:
+        model = Brand
+        fields = [
+            "label",
+            "name",
+            "primary_color",
+            "secondary_color",
+            "accent_color",
+            "text_color",
+            "light_color",
+            "heading_font",
+            "body_font",
+            "sender",
+            "footer",
+        ]
+        widgets = {
+            "primary_color": forms.TextInput(attrs={"type": "color"}),
+            "secondary_color": forms.TextInput(attrs={"type": "color"}),
+            "accent_color": forms.TextInput(attrs={"type": "color"}),
+            "text_color": forms.TextInput(attrs={"type": "color"}),
+            "light_color": forms.TextInput(attrs={"type": "color"}),
+            "sender": forms.Textarea(attrs={"rows": 4}),
+            "footer": forms.Textarea(attrs={"rows": 4}),
+        }
+
+    def clean_label(self):
+        return (self.cleaned_data.get("label") or "").strip().lower()
