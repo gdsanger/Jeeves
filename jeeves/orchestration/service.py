@@ -380,24 +380,28 @@ def _takes_instruction(skill) -> bool:
     )
 
 
-def offer_for_upload(upload, *, by_user, instruction: str = "") -> list[Suggestion]:
+def offer_for_upload(
+    upload, *, by_user, instruction: str = "", replace_others: bool = True
+) -> list[Suggestion]:
     """AI-first upload: offer every skill that declares ``suggest_for: [upload]``.
 
     The suggestions exist at once in a fixed order; with two or more candidates a ranking
     skill (``JEEVES_SUGGESTION_SKILL``) orders them in the background. The model only ranks:
     it cannot add a skill, and the inputs are built here, from the upload. An ``instruction``
     the person typed is optional: it guides the ranking and reaches the chosen skill. A new
-    upload replaces older open offers for files; offers for todos and mails stay.
+    upload replaces older open offers for files; offers for todos and mails stay. A mail's
+    attachments are offered side by side (``replace_others=False``, ADR 0092).
     """
     inputs = upload_inputs(upload)
     with transaction.atomic():
-        Suggestion.objects.filter(
-            on_behalf_of=by_user,
-            status=Suggestion.Status.OFFERED,
-            source_urn__startswith=UPLOAD_URN_PREFIX,
-        ).exclude(source_urn=str(upload.urn)).update(
-            status=Suggestion.Status.DISMISSED, decided_at=timezone.now()
-        )
+        if replace_others:
+            Suggestion.objects.filter(
+                on_behalf_of=by_user,
+                status=Suggestion.Status.OFFERED,
+                source_urn__startswith=UPLOAD_URN_PREFIX,
+            ).exclude(source_urn=str(upload.urn)).update(
+                status=Suggestion.Status.DISMISSED, decided_at=timezone.now()
+            )
         return offer(
             str(upload.urn),
             upload_candidates(),

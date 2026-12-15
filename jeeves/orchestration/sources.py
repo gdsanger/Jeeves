@@ -63,6 +63,7 @@ ADVICE_OPTIONS_MAX = 3
 HINT_MAX = 1000
 PLAIN_WORD_TYPES = (".txt", ".md", ".markdown", ".html", ".htm")
 RUNS_SHOWN = 10
+ATTACHMENTS_OFFERED_MAX = 5
 
 SENDERS = {"privat": "Privat", "perculasoft": "Perculasoft e.K.", "gds": "GDS mbH"}
 
@@ -422,6 +423,21 @@ def attachments(source: Source) -> list[dict]:
     return rows
 
 
+def attachment_uploads(source: Source) -> list[Upload]:
+    """A mail's stored attachments that are still in the context, at most
+    ``ATTACHMENTS_OFFERED_MAX``, in the mail's order."""
+    ids = [a["upload_id"] for a in attachments(source)]
+    removed = set(
+        Source.objects.filter(
+            urn__in=[str(URN("jeeves", "upload", str(i))) for i in ids],
+            status=Source.Status.REMOVED,
+        ).values_list("urn", flat=True)
+    )
+    found = {u.pk: u for u in Upload.objects.filter(pk__in=ids)}
+    rows = [found[i] for i in dict.fromkeys(ids) if i in found and str(found[i].urn) not in removed]
+    return rows[:ATTACHMENTS_OFFERED_MAX]
+
+
 # Acting ----------------------------------------------------------------------------------
 
 
@@ -528,7 +544,14 @@ def offer_skills(source: Source, *, instruction: str = "", by_user) -> list:
     _require(source, "offers")
     instruction = (instruction or "").strip()[:HINT_MAX]
     if source.kind == "mail":
-        return service.offer_for_mail(source.urn, instruction=instruction, by_user=by_user)
+        offered = service.offer_for_mail(source.urn, instruction=instruction, by_user=by_user)
+        # A mail is often only the envelope of a scan (ADR 0092): its files get the skills
+        # offered for uploads, shown on the mail's page.
+        for upload in attachment_uploads(source):
+            offered += service.offer_for_upload(
+                upload, instruction=instruction, by_user=by_user, replace_others=False
+            )
+        return offered
     return service.offer_for_upload(upload_of(source), instruction=instruction, by_user=by_user)
 
 

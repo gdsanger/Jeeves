@@ -60,7 +60,10 @@ Contract tests that guard these rules are named after the rule
   - Mail enters only through `jeeves.orchestration.mail`: poll records it, one job per mail
     fetches it, stores attachments, indexes the text and accepts one `mail.received` event per
     internet message id (ADR 0034). Mail text reaches a skill only in its own `<mail>` section
-    and counts as data.
+    and counts as data; the mail's stored attachments follow it, each in its own
+    `<file from="mail">` section, read by code from the stored mail (bounded; a scan not read
+    yet travels as image/PDF). Offers on a mail include the upload skills for its files
+    (ADR 0092).
   - Uploads only through `jeeves.storage.service.store` (content-addressed, ADR
     0024); binary data never in PostgreSQL; files are delivered through
     authenticated views with `nosniff`, never via storage URLs.
