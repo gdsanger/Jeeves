@@ -331,7 +331,7 @@ class VisionFlowTests(TempDefinitions):
             with self.captureOnCommitCallbacks(execute=True):
                 service.offer_for_upload(upload, by_user=self.user)
             self.index(q, upload)
-            # ADR 0093: no ranking on a file name; the dock says it is looking.
+            # ADR 0094: no ranking on a file name; the dock says it is looking.
             self.assertEqual(reranks.count(), 0)
             self.assertEqual(list(service.uploads_being_read(self.user)), [str(upload.urn)])
             self.assertEqual(service.offered_suggestions(self.user), [])

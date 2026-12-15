@@ -8,7 +8,7 @@
   ``apply_reading`` (code) indexes that as the upload's text, so search, MCP ``read_source`` and
   the ``<file>`` section of every later skill run find it.
 - Afterwards the suggestions offered for the upload are ranked, now with the text, and the file
-  is compared with the open matters (ADR 0093). A failed reading ranks them too: the ranking
+  is compared with the open matters (ADR 0094). A failed reading ranks them too: the ranking
   then gets the file itself attached.
 - A failed or unclear reading leaves the upload without text (status "Kein Text", with the
   reason). It is never retried automatically; a new upload of the same file does not repeat

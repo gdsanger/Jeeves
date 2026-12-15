@@ -393,7 +393,7 @@ def offer_for_upload(
     upload replaces older open offers for files; offers for todos and mails stay. A mail's
     attachments are offered side by side (``replace_others=False``, ADR 0092).
 
-    The ranking judges the file's content, not its name (ADR 0093): while the upload is not
+    The ranking judges the file's content, not its name (ADR 0094): while the upload is not
     read yet (no index entry, or vision still reading) it is not queued here; the index job
     (``rank_upload_offers``) or the end of the reading queues it. Until then the dock shows
     that Jeeves is looking at the file instead of the unranked list.
@@ -572,7 +572,7 @@ def has_offers(source_urn: str) -> bool:
 
 
 def rank_upload_offers(upload) -> Task | None:
-    """Rank the offers for an upload once the index job has read it (ADR 0093). Nothing if
+    """Rank the offers for an upload once the index job has read it (ADR 0094). Nothing if
     no offer waits, vision still reads the file (the reading ranks when it ends) or a ranking
     is already on its way."""
     urn = str(upload.urn)
@@ -663,7 +663,7 @@ def apply_ranking(source_urn: str, result) -> int:
 def offered_suggestions(user) -> list[Suggestion]:
     """Open offers for the dock: uploads only (a todo's and a mail's offers stay on their own
     page), without those the ranking found unlikely and without those of an upload Jeeves is
-    still looking at (ADR 0093): an unranked list in declaration order says nothing about the
+    still looking at (ADR 0094): an unranked list in declaration order says nothing about the
     file."""
     waiting = list(uploads_being_read(user))
     return list(

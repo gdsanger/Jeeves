@@ -38,7 +38,7 @@ def offering_skill(root, name, label, **extra):
 
 
 def read(upload, status=Source.Status.INDEXED):
-    """The index job has been through the upload (ADR 0093): offers are ranked at once."""
+    """The index job has been through the upload (ADR 0094): offers are ranked at once."""
     Source.objects.update_or_create(
         urn=str(upload.urn),
         defaults={"kind": "upload", "title": upload.original_name, "status": status},
@@ -164,7 +164,7 @@ class SuggestionTests(TempDefinitions):
         offered = service.open_upload_offers(self.user)
         self.assertEqual({s.source_urn for s in offered}, {str(other.urn)})
         self.assertEqual(len(offered), 3)
-        # Its ranking is under way: the dock says it is looking (ADR 0093).
+        # Its ranking is under way: the dock says it is looking (ADR 0094).
         self.assertEqual(service.uploads_being_read(self.user), {str(other.urn): "b.pdf"})
         self.assertEqual(service.offered_suggestions(self.user), [])
 
@@ -379,7 +379,7 @@ class FittingSkillTests(TempDefinitions):
     JEEVES_SUGGESTION_SKILL="ranker",
 )
 class ReadBeforeRankingTests(TempDefinitions):
-    """ADR 0093: an upload's offers are ranked on its content, not on its name, and the dock
+    """ADR 0094: an upload's offers are ranked on its content, not on its name, and the dock
     says it is looking instead of showing them unranked."""
 
     def setUp(self):

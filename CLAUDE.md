@@ -154,7 +154,10 @@ Contract tests that guard these rules are named after the rule
     document id, no recipient and fixed category C, in `jeeves.orchestration.kigis_drafts`; no
     model, no rule lowers the category, the notice steps back while the proposal holds the case
     (ADR 0058). Only a person's click on a Sentry notice starts its analysis skill, once per
-    Sentry issue (ADR 0040). One Sentry error is one entry under "Braucht dich": the notice steps
+    Sentry issue (ADR 0040); a click takes its proposal over as a support case (request written
+    by code, proposal closed, code research once after the analysis only if the click asked for
+    it; if ticked, the same click approves one C proposal resolving the issue through Sentry's
+    `update_issue`, arguments from code, ADR 0093). One Sentry error is one entry under "Braucht dich": the notice steps
     back once an analysis or its proposal exists; a dismissed notice stays dismissed until the
     source resolves the case (ADR 0041).
   - Model-written text is shown escaped; Markdown is rendered only by
@@ -318,7 +321,7 @@ Contract tests that guard these rules are named after the rule
   An upload's offers are ranked only after the file is read (index job, or the end of the
   vision reading); until then the dock says it is looking instead of showing them unranked.
   A file uploaded through the dock is compared with the open matters like a new mail and only
-  suggested to them (ADR 0093).
+  suggested to them (ADR 0094).
 - Emergency stop: while paused, autonomous tasks are held and category A is not approved by
   rule. Only the app switches it.
 - Rules: most restrictive matching category wins; a run that is not `ok` is

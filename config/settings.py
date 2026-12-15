@@ -269,7 +269,7 @@ JEEVES_AGENTS_DIR = env("JEEVES_AGENTS_DIR", default=str(BASE_DIR / "agents"))
 # Skill that orders upload suggestions (ADR 0027); empty disables ranking.
 JEEVES_SUGGESTION_SKILL = env("JEEVES_SUGGESTION_SKILL", default="suggest-skills")
 # How long the dock waits for Jeeves to read and rank an upload before it shows the offers
-# unranked (ADR 0093): a held or stuck reading must not hide them for good.
+# unranked (ADR 0094): a held or stuck reading must not hide them for good.
 JEEVES_SUGGESTION_WAIT_SECONDS = env.int("JEEVES_SUGGESTION_WAIT_SECONDS", default=180)
 # Skill that archives a private upload (ADR 0061): code labels the source and stores the fields.
 JEEVES_ARCHIVE_SKILL = env("JEEVES_ARCHIVE_SKILL", default="archive-private")

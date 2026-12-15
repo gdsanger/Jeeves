@@ -258,7 +258,7 @@ class BoardTests(Base):
 
 @override_settings(JEEVES_SUGGESTION_SKILL="")
 class UploadTopicTests(TopicBase):
-    """ADR 0093: a file uploaded through the dock is compared with the open matters once it is
+    """ADR 0094: a file uploaded through the dock is compared with the open matters once it is
     read, like a new mail, and offered in the dock next to the skills."""
 
     def upload(self, name, text, *, offer=True):

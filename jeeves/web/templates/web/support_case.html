@@ -8,7 +8,7 @@
   <div class="s">
     {% if case.assessment %}<span class="tag">{{ case.get_assessment_display }}</span>{% endif %}
     {% if case.product %}<span class="tag ctx">{{ case.product }}</span>{% endif %}
-    {% if case.source_urn %}<span class="muted small">{% translate "Quelle:" %} {% if source_link %}<a href="{{ source_link }}">{{ case.source_title }}</a>{% else %}{{ case.source_title }}{% endif %} <span class="muted">({{ case.source_urn }})</span></span>{% else %}<span class="muted small">{{ case.get_origin_display }} · {{ case.created_at|date:"d.m.Y H:i" }}</span>{% endif %}
+    {% if case.source_urn %}<span class="muted small">{% translate "Quelle:" %} {% if source_link %}<a href="{{ source_link }}">{{ case.source_title }}</a>{% else %}{{ case.source_title }}{% endif %} <span class="muted">({{ case.source_urn }})</span></span>{% else %}<span class="muted small">{{ case.get_origin_display }}{% if case.sentry_issue %} {{ case.sentry_issue }}{% endif %} · {{ case.created_at|date:"d.m.Y H:i" }}</span>{% endif %}
   </div>
   {% if case.request_text %}<details{% if not case.summary %} open{% endif %}><summary class="muted small">{% translate "Frage / Problem" %}</summary><div class="prose">{{ case.request_text|linebreaksbr }}</div></details>{% endif %}
   {% if files or matter or case.agira_item %}<div class="s small">

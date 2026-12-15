@@ -312,7 +312,7 @@ class WebTests(TestCase):
         f = SimpleUploadedFile("rechnung.pdf", b"%PDF-1.4", "application/pdf")
         with override_settings(JEEVES_SUGGESTION_SKILL=""):
             response = self.client.post(reverse("web:upload"), {"file": f}, follow=True)
-        # Not read yet (ADR 0093): the dock says it is looking and polls, no fixed list.
+        # Not read yet (ADR 0094): the dock says it is looking and polls, no fixed list.
         self.assertContains(response, "Ich sehe mir „rechnung.pdf“ an")
         self.assertContains(response, reverse("web:live_assist"))
         self.assertNotContains(response, "VORSCHLAG 1")

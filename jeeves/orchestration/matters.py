@@ -20,7 +20,7 @@ writes matters (``jeeves.context.matters`` reads them):
   (``check_topics``, a scheduled job). The closest matters above a threshold get it as a
   suggestion with the measured similarity; a topic is never attached by itself, because similar
   is not the same.
-- **Suggest a file by topic** (ADR 0093): a file uploaded through the dock is compared the same
+- **Suggest a file by topic** (ADR 0094): a file uploaded through the dock is compared the same
   way once it is read (``suggest_upload``), and offered in the dock next to the skills.
 - **Files on the matter** (ADR 0084): the person uploads files right on the matter. Each one
   is stored and indexed like any other upload (``jeeves.storage.service.store``, the index job,
@@ -476,7 +476,7 @@ def _suggest_by_topic(mail: MailMessage, candidates: dict) -> int | None:
 
 
 def suggest_upload(upload) -> int:
-    """Suggest a file uploaded through the dock to its closest open matters (ADR 0093), the
+    """Suggest a file uploaded through the dock to its closest open matters (ADR 0094), the
     same way as a new mail (ADR 0076): once, after the file is read, by embedding similarity,
     only a suggestion. The dock and the "Vorgänge" card offer it with one click. A file
     uploaded on a matter is already attached and is skipped."""
