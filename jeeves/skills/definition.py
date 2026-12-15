@@ -47,6 +47,7 @@ CONTEXT_SOURCES = (
     "skill_catalogue",
     "web",
     "web_findings",
+    "research_background",
 )
 #: Sources that put internet text into the prompt (ADR 0087). A skill that declares one of them
 #: may not declare actions, may not be offered on an element (``suggest_for``) and gets no memory.
@@ -338,6 +339,8 @@ def lint(folder: Path) -> list[str]:
             problems.append("A skill that reads the web (context_sources) may not declare actions.")
         if meta.get("suggest_for"):
             problems.append("A skill that reads the web may not be offered (suggest_for).")
+        if "web" in sources and "research_background" in sources:
+            problems.append("Raw web pages and Christian's background never share a prompt.")
     if not isinstance(meta.get("vision", False), bool):
         problems.append("vision must be true or false.")
     return problems

@@ -183,6 +183,28 @@ class FetchTests(SimpleTestCase):
             web.fetch("https://example.org/x.zip", client=client(routes))
         self.assertEqual(ctx.exception.reason, "content_type")
 
+    def test_markdown_json_and_feeds_are_read_as_text(self):
+        for content_type, body in (
+            ("text/markdown; charset=utf-8", "# Release notes\n\n- neu"),
+            ("application/json", '{"version": "5.5"}'),
+            ("application/rss+xml", "<rss><item>Neu</item></rss>"),
+            ("text/csv", "a;b\n1;2"),
+        ):
+            with self.subTest(content_type=content_type):
+                cache.clear()
+                routes = {
+                    "https://example.org/x": httpx.Response(
+                        200, headers={"content-type": content_type}, text=body
+                    )
+                }
+                result = web.fetch("https://example.org/x", client=client(routes))
+                self.assertEqual(result.text, body)
+
+    def test_scripts_and_style_sheets_stay_refused(self):
+        for content_type in ("text/javascript", "text/css", "image/png"):
+            with self.subTest(content_type=content_type):
+                self.assertFalse(web.is_readable_type(content_type))
+
     @override_settings(JEEVES_WEB_PAGE_MAX_CHARS=20)
     def test_long_text_is_cut(self):
         routes = {"https://example.org/": html("<p>" + "wort " * 50 + "</p>")}

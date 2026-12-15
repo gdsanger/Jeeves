@@ -13,6 +13,7 @@
   </div>
   <div class="btns" style="margin-top:10px">
     {% for value, label in statuses %}<form method="post" action="{% url 'web:matter_action' matter.pk 'status' %}" class="inline">{% csrf_token %}<input type="hidden" name="status" value="{{ value }}"><button class="btn{% if matter.status == value %} primary{% endif %}"{% if matter.status == value %} disabled{% endif %}>{{ label }}</button></form>{% endfor %}
+    <a class="btn" href="{% url 'web:researches' %}?vorgang={{ matter.pk }}#neu">{% translate "Im Internet recherchieren" %}</a>
   </div>
   {% if matter.notes %}<div class="prose">{{ matter.notes|linebreaksbr }}</div>{% endif %}
 

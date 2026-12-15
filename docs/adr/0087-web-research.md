@@ -32,7 +32,7 @@ must not let Jeeves reach its own network (SSRF).
   credentials in the URL, every address the name resolves to must be public, checked at connect
   time by our own network backend (no proxy from the environment, so DNS rebinding cannot slip
   through), at most 3 redirects, each checked again, robots.txt for `JeevesBot` honoured
-  (RFC 9309: 4xx allows, an unreachable file forbids), no cookies kept, HTML/text/PDF only, at
+  (RFC 9309: 4xx allows, an unreachable file forbids), no cookies kept, HTML, PDF and text-like types (Markdown, JSON, XML, CSV) only, at
   most 2 MB and 12,000 characters of text, scripts, navigation and footers dropped.
 - **Only known URLs are read.** Every research task keeps a ledger (`WebSource`): hits of its
   own searches and URLs the person typed. A URL a model names is read only if it is in that

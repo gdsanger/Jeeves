@@ -184,6 +184,9 @@ class WebLintTests(TempSkills):
             self.meta(context_sources=["web_findings"], actions=[], suggest_for=["mail"])
         )
         self.assertEqual(self.meta(context_sources=["web"], actions=[], category="A"), [])
+        self.assertTrue(
+            self.meta(context_sources=["web", "research_background"], actions=[], category="A")
+        )
 
 
 @override_settings(JEEVES_ENCRYPTION_KEYS=[Fernet.generate_key().decode()])

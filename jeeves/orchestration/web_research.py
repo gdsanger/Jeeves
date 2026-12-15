@@ -28,6 +28,7 @@ from jeeves.audit import service as audit
 from jeeves.connections.models import Tool
 from jeeves.connections.web import Refused, normalize
 from jeeves.context import service as context_service
+from jeeves.context.models import Matter, Source
 from jeeves.core.urn import URN, InvalidURN
 from jeeves.skills import web_sources
 from jeeves.skills.models import SkillRun, WebQuery, WebSource
@@ -73,7 +74,69 @@ def task_inputs(research: WebResearch) -> dict:
             inputs[key] = list(getattr(research, key))
     if research.instructions:
         inputs["instructions"] = research.instructions
+    if research.background:
+        inputs["background"] = research.background
+    if research.matter_urn:
+        inputs["matter_urn"] = research.matter_urn
+    if research.source_urns:
+        inputs["source_urns"] = list(research.source_urns)
     return inputs
+
+
+BACKGROUND_MAX = 4000
+SOURCES_MAX = 5
+
+
+def background_choices(by_user, source_urns=()) -> tuple[list[Matter], list[Source]]:
+    """What the start form offers as background: the person's open matters, and the sources
+    named (from a source page or the posted form) that are still in the context."""
+    open_matters = list(
+        Matter.objects.filter(on_behalf_of=by_user, status__in=Matter.OPEN).order_by("title")
+    )
+    wanted = [str(u) for u in source_urns if u][: SOURCES_MAX + 1]
+    sources = {
+        s.urn: s
+        for s in Source.objects.filter(urn__in=wanted).exclude(status=Source.Status.REMOVED)
+    }
+    return open_matters, [sources[u] for u in dict.fromkeys(wanted) if u in sources]
+
+
+def matter_of(research: WebResearch) -> Matter | None:
+    pk = research.matter_urn.removeprefix("jeeves:matter:")
+    if not pk.isdigit():
+        return None
+    return Matter.objects.filter(pk=int(pk), on_behalf_of=research.on_behalf_of).first()
+
+
+def _matter_urn(matter, by_user) -> str:
+    """A matter the person owns, as URN; accepts a Matter, its pk or URN, or nothing."""
+    if matter in (None, ""):
+        return ""
+    if isinstance(matter, Matter):
+        pk = matter.pk
+    else:
+        text = str(matter).removeprefix("jeeves:matter:")
+        pk = int(text) if text.isdigit() else None
+    found = Matter.objects.filter(pk=pk, on_behalf_of=by_user).first() if pk else None
+    if found is None:
+        raise OfferError("Diesen Vorgang gibt es nicht.", reason="matter")
+    return str(found.urn)
+
+
+def _source_urns(urns) -> list[str]:
+    """Sources from the context, as the person picked them; removed ones are refused."""
+    found = []
+    for urn in urns or []:
+        urn = str(urn).strip()
+        if not urn or urn in found:
+            continue
+        source = Source.objects.filter(urn=urn).first()
+        if source is None or source.status == Source.Status.REMOVED:
+            raise OfferError("Diese Quelle gibt es im Kontext nicht.", reason="source")
+        found.append(urn)
+    if len(found) > SOURCES_MAX:
+        raise OfferError("Höchstens fünf Quellen.", reason="too_many_sources")
+    return found
 
 
 def start(
@@ -88,6 +151,9 @@ def start(
     max_rounds: int = 4,
     pages_per_round: int | None = None,
     contexts=(),
+    background: str = "",
+    matter=None,
+    source_urns=(),
 ) -> WebResearch:
     """Store the research and submit the agent. Raises ``OfferError`` on bad input."""
     if not agent_name():
@@ -108,6 +174,11 @@ def start(
     rounds_max = settings.JEEVES_WEB_ROUNDS_MAX
     pages_max = settings.JEEVES_WEB_PAGES_PER_ROUND_MAX
     pages = pages_per_round or settings.JEEVES_WEB_PAGES_PER_ROUND
+    background = (background or "").strip()
+    if len(background) > BACKGROUND_MAX:
+        raise OfferError("Der Hintergrund ist zu lang.", reason="too_long")
+    matter_urn = _matter_urn(matter, by_user)
+    sources = _source_urns(source_urns)
     if not 1 <= int(max_rounds) <= rounds_max or not 1 <= int(pages) <= pages_max:
         raise OfferError("Runden oder Seiten außerhalb der Grenzen.", reason="limits")
     with transaction.atomic():
@@ -118,6 +189,9 @@ def start(
             urls=url_list,
             allowed_domains=web_sources._domains(_lines(allowed_domains, limit=20, length=253)),
             blocked_domains=web_sources._domains(_lines(blocked_domains, limit=20, length=253)),
+            background=background,
+            matter_urn=matter_urn,
+            source_urns=sources,
             max_rounds=int(max_rounds),
             pages_per_round=int(pages),
             contexts=list(contexts),
@@ -144,6 +218,9 @@ def start(
                 "task": str(task.urn),
                 "max_rounds": research.max_rounds,
                 "urls": len(url_list),
+                "background": bool(background),
+                "matter": bool(matter_urn),
+                "sources": len(sources),
             },
         )
     return research
@@ -162,6 +239,9 @@ def again(research: WebResearch, *, by_user) -> WebResearch:
         max_rounds=research.max_rounds,
         pages_per_round=research.pages_per_round,
         contexts=research.contexts,
+        background=research.background,
+        matter=research.matter_urn,
+        source_urns=research.source_urns,
     )
 
 

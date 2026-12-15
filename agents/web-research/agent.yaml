@@ -14,6 +14,9 @@ input_schema:
     urls: {type: array, maxItems: 10, items: {type: string, maxLength: 2000}}
     allowed_domains: {type: array, maxItems: 20, items: {type: string, maxLength: 253}}
     blocked_domains: {type: array, maxItems: 20, items: {type: string, maxLength: 253}}
+    background: {type: string, maxLength: 4000}
+    matter_urn: {type: string, pattern: "^jeeves:matter:[0-9]+$"}
+    source_urns: {type: array, maxItems: 5, items: {type: string, maxLength: 200}}
     max_rounds: {type: integer, minimum: 1, maximum: 8}
     pages_per_round: {type: integer, minimum: 1, maximum: 6}
   required: [question]

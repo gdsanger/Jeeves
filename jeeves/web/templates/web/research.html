@@ -9,6 +9,9 @@
     <div class="prose">{{ research.question|linebreaksbr }}</div>
     {% if research.guiding_questions %}<ul class="small">{% for q in research.guiding_questions %}<li>{{ q }}</li>{% endfor %}</ul>{% endif %}
     {% if research.instructions %}<p class="small muted">{{ research.instructions }}</p>{% endif %}
+    {% if research.background %}<p class="small"><span class="muted">{% translate "Hintergrund:" %}</span> {{ research.background|linebreaksbr }}</p>{% endif %}
+    {% if matter %}<p class="small"><span class="muted">{% translate "Vorgang:" %}</span> <a href="{% url 'web:matter' matter.pk %}">{{ matter.title }}</a></p>{% endif %}
+    {% if background_sources %}<p class="small"><span class="muted">{% translate "Quellen als Hintergrund:" %}</span> {% for s in background_sources %}<a class="tag" href="{% url 'web:source' s.urn %}">{{ s.title|default:s.urn }}</a> {% endfor %}</p>{% endif %}
     <p class="small muted">{% blocktranslate with r=research.max_rounds p=research.pages_per_round %}Höchstens {{ r }} Runden, {{ p }} Seiten je Runde.{% endblocktranslate %}
       {% if research.allowed_domains %}{% translate "Nur:" %} {{ research.allowed_domains|join:", " }}.{% endif %}
       {% if research.blocked_domains %}{% translate "Ohne:" %} {{ research.blocked_domains|join:", " }}.{% endif %}

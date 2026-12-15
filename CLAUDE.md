@@ -217,7 +217,9 @@ Contract tests that guard these rules are named after the rule
     such a skill declares no actions, is never offered, gets no memory and proposes no facts.
     Research settings come from the task's own inputs. Researches and their follow-ups (mail,
     Agira issue with project/type picked from Agira, todo, archive) live only in
-    `jeeves.orchestration.web_research` and start by a click (ADR 0087).
+    `jeeves.orchestration.web_research` and start by a click (ADR 0087). Background a person
+    gives a research (text, own matter, context sources) reaches only the report through
+    `research_background`; it never shares a prompt with raw web pages (ADR 0088).
   - Office files are built only in `jeeves.documents` from its document model; a model delivers at
     most that structure, colours, fonts, logo, header and footer come by code from a `Brand`. The
     brand is chosen by code from the context labels (exactly one fits) or by the person, never by a
