@@ -1093,11 +1093,17 @@ def _source_page(request, source, *, forms_in=None, status=200):
     mailboxes = todos.reminder_mailboxes()
     offered = sources.options(source)
     mail = sources.mail_of(source)
+    # A mail's page also shows what is offered for its attachments (ADR 0092).
+    files = {str(u.urn): u.original_name for u in sources.attachment_uploads(source)}
     suggestions = list(
         Suggestion.objects.filter(
-            source_urn=source.urn, on_behalf_of=request.user, status=Suggestion.Status.OFFERED
-        )
+            source_urn__in=[source.urn, *files],
+            on_behalf_of=request.user,
+            status=Suggestion.Status.OFFERED,
+        ).order_by("source_urn", "rank", "pk")  # the mail's own offers first
     )
+    for suggestion in suggestions:
+        suggestion.attachment_name = files.get(suggestion.source_urn, "")
     return render(
         request,
         "web/source.html",

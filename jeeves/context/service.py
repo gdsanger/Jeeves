@@ -358,6 +358,11 @@ def title_for(urn: str) -> str:
     return upload.original_name if upload is not None else ""
 
 
+def is_removed(urn: str) -> bool:
+    """Whether a person took ``urn`` out of the context (ADR 0056)."""
+    return Source.objects.filter(urn=str(urn), status=Source.Status.REMOVED).exists()
+
+
 def text_for(urn: str, *, max_chars: int | None = None) -> str:
     """Full text of a source, from the index or, for an upload not indexed yet, read now."""
     source = Source.objects.filter(urn=str(urn)).first()

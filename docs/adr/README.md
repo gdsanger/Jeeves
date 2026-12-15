@@ -79,6 +79,7 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0087](0087-web-research.md) | Web research with search, page reading and a research agent | Proposed |
 | [0089](0089-office-documents-in-the-brand-of-a-context.md) | Office documents in the brand of a context | Proposed |
 | [0090](0090-letters-and-uploads-as-word.md) | Letters and uploads as Word in the sender's brand | Proposed |
+| [0092](0092-mail-attachments-travel-with-the-mail.md) | A mail's attachments travel with the mail to every skill | Accepted |
 | [0086](0086-support-rules-maintained-in-the-app.md) | Support rules are maintained in the app, picked from Agira | Proposed |
 | [0085](0085-code-research-delivers-its-answer-and-explains-itself.md) | The code research delivers its answer and explains a session without one | Proposed |
 | [0084](0084-files-and-agira-project-on-a-matter.md) | Files are uploaded on a matter; a matter names its Agira project | Proposed |
