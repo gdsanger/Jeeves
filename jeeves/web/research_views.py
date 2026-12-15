@@ -28,6 +28,10 @@ PROBLEMS = {
     "bad_url": gettext_lazy("Eine der Adressen ist keine öffentliche https-Adresse."),
     "too_many_urls": gettext_lazy("Höchstens zehn Adressen."),
     "limits": gettext_lazy("Runden oder Seiten außerhalb der Grenzen."),
+    "matter": gettext_lazy("Diesen Vorgang gibt es nicht."),
+    "source": gettext_lazy("Eine der Quellen gibt es im Kontext nicht mehr."),
+    "too_many_sources": gettext_lazy("Höchstens fünf Quellen."),
+    "too_long": gettext_lazy("Frage oder Hintergrund ist zu lang."),
     "not_ready": gettext_lazy("Die Recherche hat noch keinen Bericht."),
     "already": gettext_lazy("Daraus ist schon eine Aufgabe entstanden."),
     "agira_unavailable": gettext_lazy("Agira ist gerade nicht erreichbar oder nicht eingestuft."),
@@ -72,7 +76,10 @@ def _mine(request, pk: int) -> WebResearch:
 @login_required
 def research_list(request):
     if request.method == "POST":
-        form = WebResearchForm(request.POST)
+        matters, sources = web_research.background_choices(
+            request.user, request.POST.getlist("source_urns")
+        )
+        form = WebResearchForm(request.POST, matters=matters, sources=sources)
         if form.is_valid():
             try:
                 research = web_research.start(by_user=request.user, **form.cleaned_data)
@@ -82,7 +89,18 @@ def research_list(request):
                 messages.success(request, _("Sehr wohl, ich recherchiere."))
                 return redirect("web:research", pk=research.pk)
     else:
-        form = WebResearchForm()
+        # Started from a matter (``?vorgang=``) or a source (``?quelle=``): prefilled background.
+        matters, sources = web_research.background_choices(
+            request.user, request.GET.getlist("quelle")
+        )
+        matter = request.GET.get("vorgang", "")
+        if matter and not any(str(m.pk) == matter for m in matters):
+            matter = ""
+        form = WebResearchForm(
+            matters=matters,
+            sources=sources,
+            initial={"matter": matter, "source_urns": [s.urn for s in sources]},
+        )
     items = list(WebResearch.objects.filter(on_behalf_of=request.user)[:100])
     for item in items:
         web_research.refresh(item)
@@ -127,6 +145,10 @@ def research(request, pk: int):
             "refused": refused,
             "rounds": web_research.rounds(item),
             "issue_form": issue_form,
+            "matter": web_research.matter_of(item),
+            "background_sources": web_research.background_choices(request.user, item.source_urns)[
+                1
+            ],
             "issue_problem": next((v for v in choices.values() if isinstance(v, str)), ""),
             "issue_proposal": web_research.issue_proposal(item),
             "error_text": ERRORS.get(item.error_type, item.error_type),

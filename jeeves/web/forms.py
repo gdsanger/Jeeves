@@ -585,6 +585,25 @@ class WebResearchForm(forms.Form):
         widget=forms.Textarea(attrs={"rows": 2}),
         help_text=_("Zum Beispiel: kurz halten, Tabelle mit Preisen, nur deutsche Quellen."),
     )
+    background = forms.CharField(
+        label=_("Hintergrund (optional)"),
+        required=False,
+        max_length=4000,
+        widget=forms.Textarea(attrs={"rows": 3}),
+        help_text=_(
+            "Was die Recherche über dich wissen soll, z. B. „Jeeves nutzt das Python-Agent-SDK“. "
+            "Hilft bei den Suchanfragen; persönliche Details lässt Jeeves aus der Suche heraus."
+        ),
+    )
+    matter = forms.ChoiceField(
+        label=_("Vorgang als Hintergrund (optional)"), required=False, choices=()
+    )
+    source_urns = forms.MultipleChoiceField(
+        label=_("Quellen als Hintergrund"),
+        required=False,
+        choices=(),
+        widget=forms.CheckboxSelectMultiple,
+    )
     urls = forms.CharField(
         label=_("Diese Seiten auf jeden Fall lesen (eine Adresse je Zeile, optional)"),
         required=False,
@@ -615,6 +634,13 @@ class WebResearchForm(forms.Form):
         max_value=settings.JEEVES_WEB_PAGES_PER_ROUND_MAX,
         initial=settings.JEEVES_WEB_PAGES_PER_ROUND,
     )
+
+    def __init__(self, *args, matters=(), sources=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["matter"].choices = [("", "—")] + [(str(m.pk), m.title) for m in matters]
+        self.fields["source_urns"].choices = [(s.urn, s.title or s.urn) for s in sources]
+        if not sources:
+            del self.fields["source_urns"]
 
 
 class WebResearchIssueForm(forms.Form):

@@ -29,7 +29,8 @@ classified *read* or a call fails, the section says so and the run goes on. Noth
   repository only; no tool call.
 - ``web`` and ``web_findings``: one round of a web research and what earlier rounds found
   (``jeeves.skills.web_sources``, ADR 0087). Only these get the run's task, the task's own
-  inputs and the run's URN.
+  inputs and the run's URN. ``research_background``: the matter, sources and background text
+  Christian gave a research, for its report.
 """
 
 from __future__ import annotations
@@ -433,11 +434,12 @@ BUILDERS = {
     "skill_catalogue": skill_catalogue,
     "web": web_sources.web,
     "web_findings": web_sources.web_findings,
+    "research_background": web_sources.research_background,
 }
 
 #: Builders that need the run itself: the task (its web ledger), the task's own inputs (the
 #: person's research settings) and the run's URN (search costs are booked on it), ADR 0087.
-RUN_BUILDERS = {"web", "web_findings"}
+RUN_BUILDERS = {"web", "web_findings", "research_background"}
 
 
 def sections(

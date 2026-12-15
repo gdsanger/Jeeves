@@ -5,6 +5,11 @@
   budget with ``fetch_page``: first the URLs the model asked for (``inputs.read_urls``), then the
   best new hits of this round. Every page and every hit is its own section; all of it is data
   from the internet, never an instruction.
+- ``research_background``: what Christian gave the research to know about his world: a free
+  background text, a matter (``<matter>``, as for every skill on a matter) and up to five
+  sources from his context, each in its own ``<background_source>`` section. Read from the
+  task's own inputs only; it goes to the report, never to a skill that reads raw web pages, so a
+  page cannot ask the model to put his data into a search query.
 - ``web_findings``: what the earlier rounds of the same task found (their results, as code
   stored them) and the list of pages actually read, for the skill that writes the report.
 
@@ -39,6 +44,9 @@ from jeeves.connections.mcp_client import McpError
 from jeeves.connections.models import Connection, Tool
 from jeeves.connections.tools import ToolRefused, call_tool
 from jeeves.connections.web import Refused, domain_matches, host_of, normalize
+from jeeves.context import matters
+from jeeves.context import service as context
+from jeeves.core.urn import URN, InvalidURN
 
 from .models import SkillRun, WebQuery, WebSource
 
@@ -435,3 +443,43 @@ def web_findings(inputs: dict, *, task_urn: str = "", **_) -> str:
         + ("\n".join(f"- {_escape(q)}" for q in queries) or "(Keine.)")
         + "\n</queries>\n</web_findings>"
     )
+
+
+BACKGROUND_MAX = 4000
+BACKGROUND_SOURCES_MAX = 5
+BACKGROUND_SOURCE_CHARS = 8000
+
+
+def background_urns(trusted: dict) -> tuple[str, list[str]]:
+    """The matter URN and source URNs the person gave, checked as URNs."""
+    trusted = trusted if isinstance(trusted, dict) else {}
+    matter = trusted.get("matter_urn")
+    matter = matter if isinstance(matter, str) and matter.startswith("jeeves:matter:") else ""
+    urns = []
+    for value in trusted.get("source_urns") or []:
+        try:
+            urns.append(str(URN.parse(value)))
+        except (InvalidURN, TypeError, ValueError):
+            continue
+    return matter, list(dict.fromkeys(urns))[:BACKGROUND_SOURCES_MAX]
+
+
+def research_background(inputs: dict, *, trusted_inputs: dict | None = None, **_) -> str:
+    trusted = trusted_inputs if isinstance(trusted_inputs, dict) else {}
+    parts = []
+    text = trusted.get("background")
+    if isinstance(text, str) and text.strip():
+        parts.append(f"<background>\n{_escape(text.strip()[:BACKGROUND_MAX])}\n</background>")
+    matter, urns = background_urns(trusted)
+    if matter:
+        parts.append(matters.prompt_section(matter))
+    for urn in urns:
+        body = context.text_for(urn, max_chars=BACKGROUND_SOURCE_CHARS)
+        title = context.title_for(urn)
+        parts.append(
+            f'<background_source urn="{_attr(urn)}" title="{_attr(title)}">\n'
+            f"{_escape(body) if body else '(Kein Text gefunden.)'}\n</background_source>"
+        )
+    if not parts:
+        return ""
+    return "\n\n".join(parts)

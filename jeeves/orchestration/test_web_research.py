@@ -14,7 +14,8 @@ from jeeves.approvals.models import Proposal
 from jeeves.connections import web
 from jeeves.connections.catalogue import ToolSpec, classify_tool, sync_tools
 from jeeves.connections.models import Connection, Mailbox, Tool
-from jeeves.context.models import Source
+from jeeves.context import service as context_service
+from jeeves.context.models import Matter, Source
 from jeeves.orchestration import web_research
 from jeeves.orchestration.models import Task, Todo, WebResearch
 from jeeves.orchestration.service import OfferError
@@ -89,7 +90,7 @@ class WebResearchTests(TestCase):
         self.provider = provider
         return research
 
-    def ready(self):
+    def ready(self, **kw):
         return self.run_research(
             [
                 decision(
@@ -104,7 +105,8 @@ class WebResearchTests(TestCase):
                 decision("run_skill", "research-report", {"question": "Lohnt sich?"}),
                 envelope(REPORT),
                 decision("finish", summary="Fertig."),
-            ]
+            ],
+            **kw,
         )
 
     def test_rounds_and_report_end_in_the_research(self):
@@ -122,6 +124,44 @@ class WebResearchTests(TestCase):
         self.assertIn("Wärmepumpen lohnen sich.", prompts[1])
         self.assertNotIn("Wärmepumpen lohnen sich.", prompts[2])
         self.assertIn("<web_findings>", prompts[3])
+
+    def test_background_reaches_the_report_but_never_the_round(self):
+        matter = Matter.objects.create(
+            title="Jeeves", notes="Code-Recherche mit Agent SDK", on_behalf_of=self.user
+        )
+        context_service.index_text(
+            "outline:doc:adr-0057",
+            kind="outline",
+            title="ADR 0057",
+            text="Jeeves nutzt claude-agent-sdk für Python.",
+            embed=False,
+        )
+        research = self.ready(
+            background="Jeeves ist in Python geschrieben.",
+            matter=str(matter.pk),
+            source_urns=["outline:doc:adr-0057"],
+        )
+        self.assertEqual(research.matter_urn, str(matter.urn))
+        task = Task.objects.get(name="web-research")
+        self.assertEqual(task.inputs["background"], "Jeeves ist in Python geschrieben.")
+        self.assertEqual(task.inputs["source_urns"], ["outline:doc:adr-0057"])
+        prompts = [r.messages[0].content for r in self.provider.requests]
+        round_prompt, report_prompt = prompts[1], prompts[3]
+        for marker in ("<background>", "Code-Recherche mit Agent SDK", "claude-agent-sdk"):
+            self.assertIn(marker, report_prompt)
+            self.assertNotIn(marker, round_prompt)
+
+    def test_background_of_someone_else_or_removed_is_refused(self):
+        other = get_user_model().objects.create_user("fremd")
+        foreign = Matter.objects.create(title="Fremd", on_behalf_of=other)
+        with self.assertRaises(OfferError) as ctx:
+            web_research.start("Frage", by_user=self.user, matter=foreign.pk)
+        self.assertEqual(ctx.exception.reason, "matter")
+        Source.objects.create(urn="outline:doc:weg", kind="outline", status="removed")
+        with self.assertRaises(OfferError) as ctx:
+            web_research.start("Frage", by_user=self.user, source_urns=["outline:doc:weg"])
+        self.assertEqual(ctx.exception.reason, "source")
+        self.assertFalse(WebResearch.objects.exists())
 
     def test_task_inputs_are_only_the_persons_settings(self):
         research = self.run_research(
@@ -220,6 +260,19 @@ class WebResearchPageTests(TestCase):
             report="## Teil\n\n- **wichtig** ✓\n- zwei\n\n1. eins\n2. zwei",
             on_behalf_of=self.user,
         )
+
+    def test_start_from_matter_or_source_prefills_the_background(self):
+        matter = Matter.objects.create(title="Mein Vorgang", on_behalf_of=self.user)
+        Source.objects.create(urn="outline:doc:x", kind="outline", title="Doku X", status="indexed")
+        page = self.client.get(reverse("web:matter", args=[matter.pk]))
+        self.assertContains(page, f"?vorgang={matter.pk}")
+        response = self.client.get(
+            reverse("web:researches") + f"?vorgang={matter.pk}&quelle=outline:doc:x"
+        )
+        form = response.context["form"]
+        self.assertEqual(form.initial["matter"], str(matter.pk))
+        self.assertEqual(form.initial["source_urns"], ["outline:doc:x"])
+        self.assertContains(response, "Doku X")
 
     def test_list_and_start(self):
         self.assertEqual(self.client.get(reverse("web:researches")).status_code, 200)
