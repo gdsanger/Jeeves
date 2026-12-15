@@ -225,7 +225,10 @@ Contract tests that guard these rules are named after the rule
     brand is chosen by code from the context labels (exactly one fits) or by the person, never by a
     model; brands are instance data, never repository content. Document text is always a plain run,
     never a field, formula, HTML or a link other than `https://`. Flows live only in
-    `jeeves.orchestration.office` (ADR 0089).
+    `jeeves.orchestration.office` (ADR 0089). A letter's sender is a context label the person
+    picked; letterhead, date and typed name come by code. Uploaded TXT, Markdown and HTML become
+    Word by code; a structure from `structure-document` (writes nothing) is stored as its run's
+    result and rendered by code on each click (ADR 0090).
   - Reconcilers (`jeeves.orchestration.reconcile`) keep a business application in step without
     a model: a *read* tool finds the cases, each becomes one proposal with a declared action
     (idempotent per case via an event), rules decide, category A runs by rule unless paused.

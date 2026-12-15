@@ -12,8 +12,11 @@ link to the original. Every write to another system goes through a skill and its
   recipient the person typed.
 - **Share or answer by mail** (uploads, Outline documents): ``source-mail`` or, with the file
   attached, ``source-mail-with-file``; mailbox and recipient are typed by the person.
-- **Letter**: ``source-letter`` drafts the text, privately or for Perculasoft; nothing is
-  written anywhere, the text is shown on the source page.
+- **Letter**: ``source-letter`` drafts the text, privately, for Perculasoft or for GDS; nothing
+  is written anywhere, the text is shown on the source page and can be downloaded as a Word
+  letter in the sender's brand (``jeeves.orchestration.office``, ADR 0090).
+- **Structure as Word**: ``structure-document`` gives an upload's or a mail's text headings,
+  lists and tables; it writes nothing, code renders the Word file from its stored result.
 - **Recommendation**: ``source-advice`` picks up to three of the options code offers for this
   source; the page shows them as links to the actions, nothing runs before a click.
 - **Analyse again** (mail): the mail butler runs again for the mail's event, with today's
@@ -47,6 +50,9 @@ from .models import Event, Task, Todo
 
 ADVICE_SKILL = "source-advice"
 LETTER_SKILL = "source-letter"
+STRUCTURE_SKILL = "structure-document"
+# A longer text does not fit one model answer as a whole document (max_tokens of the skill).
+STRUCTURE_MAX_CHARS = 40_000
 MAIL_SKILL = "source-mail"
 MAIL_FILE_SKILL = "source-mail-with-file"
 FORWARD_SKILL = "forward-mail"
@@ -55,9 +61,10 @@ BUTLER_AGENT = "mail-butler"
 REMOVABLE = ("mail", "upload", "outline")
 ADVICE_OPTIONS_MAX = 3
 HINT_MAX = 1000
+PLAIN_WORD_TYPES = (".txt", ".md", ".markdown", ".html", ".htm")
 RUNS_SHOWN = 10
 
-SENDERS = {"privat": "Privat", "perculasoft": "Perculasoft e.K."}
+SENDERS = {"privat": "Privat", "perculasoft": "Perculasoft e.K.", "gds": "GDS mbH"}
 
 # Every option a recommendation may choose from: key -> (label, description). Which of them a
 # source offers is decided by ``options``; the model never adds one.
@@ -66,7 +73,7 @@ OPTIONS = {
     "forward": ("Weiterleiten", "Die Mail mit Anhängen als Entwurf an jemanden weiterleiten."),
     "share": ("Teilen per Mail", "Als Mail-Entwurf an jemanden schicken, eine Datei im Anhang."),
     "answer_mail": ("Antwort per Mail", "Auf das Schreiben per Mail-Entwurf antworten."),
-    "letter": ("Brief ausarbeiten", "Antwort als Brief (privat oder Perculasoft) entwerfen."),
+    "letter": ("Brief ausarbeiten", "Antwort als Brief (privat, Perculasoft oder GDS) entwerfen."),
     "todo": ("Aufgabe anlegen", "Eine Aufgabe in Jeeves dazu anlegen und qualifizieren lassen."),
     "offers": (
         "Passende Skills vorschlagen",
@@ -319,7 +326,9 @@ def letters(source: Source, limit: int = 3) -> list[dict]:
         result = run.result if isinstance(run.result, dict) else {}
         rows.append(
             {
+                "run_id": run.pk,
                 "at": run.started_at,
+                "label": str((run.inputs or {}).get("sender") or ""),
                 "sender": SENDERS.get((run.inputs or {}).get("sender"), ""),
                 "recipient": str(result.get("recipient") or ""),
                 "subject": str(result.get("subject") or ""),
@@ -327,6 +336,69 @@ def letters(source: Source, limit: int = 3) -> list[dict]:
             }
         )
     return rows
+
+
+def letter_run(source: Source, run_id: int) -> SkillRun:
+    """One successful letter draft of this source (for its Word file)."""
+    return _run_of(source, LETTER_SKILL, run_id)
+
+
+def _run_of(source: Source, skill: str, run_id: int) -> SkillRun:
+    task_urns = [
+        str(t.urn)
+        for t in Task.objects.filter(kind=Task.Kind.SKILL, name=skill, origin_urn=source.urn)
+    ]
+    run = SkillRun.objects.filter(
+        pk=run_id, task_urn__in=task_urns, status=SkillRun.Status.OK
+    ).first()
+    if run is None or not isinstance(run.result, dict):
+        raise SourceError("No such result for this source.", reason="no_result")
+    return run
+
+
+def word_offers(source: Source) -> dict:
+    """Which Word files this source offers: ``plain`` (an uploaded TXT, Markdown or HTML file,
+    turned into Word by code) and ``structure`` (the structuring skill on its text)."""
+    if source.status == Source.Status.REMOVED:
+        return {"plain": False, "structure": False}
+    upload = upload_of(source)
+    plain = upload is not None and upload.original_name.lower().endswith(PLAIN_WORD_TYPES)
+    text = context.full_text(source.urn) if source.kind in ("upload", "mail") else ""
+    structure = bool(text.strip()) and len(text) <= STRUCTURE_MAX_CHARS
+    return {"plain": plain, "structure": structure, "too_long": len(text) > STRUCTURE_MAX_CHARS}
+
+
+def structured(source: Source, limit: int = 3) -> list[dict]:
+    """Structured versions of this source, newest first (the skill's stored results)."""
+    task_urns = [
+        str(t.urn)
+        for t in Task.objects.filter(
+            kind=Task.Kind.SKILL, name=STRUCTURE_SKILL, origin_urn=source.urn
+        )
+    ]
+    rows = []
+    for run in SkillRun.objects.filter(task_urn__in=task_urns, status=SkillRun.Status.OK).order_by(
+        "-started_at"
+    )[:limit]:
+        result = run.result if isinstance(run.result, dict) else {}
+        blocks = result.get("blocks") if isinstance(result.get("blocks"), list) else []
+        rows.append(
+            {
+                "run_id": run.pk,
+                "at": run.started_at,
+                "title": str(result.get("title") or ""),
+                "blocks": len(blocks),
+                "headings": sum(
+                    1 for b in blocks if isinstance(b, dict) and b.get("type") == "heading"
+                ),
+                "hint": str((run.inputs or {}).get("hint") or ""),
+            }
+        )
+    return rows
+
+
+def structure_run(source: Source, run_id: int) -> SkillRun:
+    return _run_of(source, STRUCTURE_SKILL, run_id)
 
 
 def attachments(source: Source) -> list[dict]:
@@ -362,6 +434,17 @@ def advise(source: Source, *, by_user) -> Task:
         "options": [{"key": k, "label": OPTIONS[k][0], "description": OPTIONS[k][1]} for k in keys],
     }
     return _submit(source, ADVICE_SKILL, inputs, by_user=by_user, action="advice")
+
+
+def structure(source: Source, *, hint: str = "", by_user) -> Task:
+    """Let the structuring skill give the source's text a structure for a Word file."""
+    offers = word_offers(source)
+    if offers.get("too_long"):
+        raise SourceError("The text is too long to structure at once.", reason="too_long")
+    if not offers["structure"]:
+        raise SourceError("Nothing to structure.", reason="not_offered")
+    inputs = {**skill_inputs(source), **_hint(hint)}
+    return _submit(source, STRUCTURE_SKILL, inputs, by_user=by_user, action="structure")
 
 
 def draft_letter(source: Source, *, sender: str, hint: str = "", by_user) -> Task:

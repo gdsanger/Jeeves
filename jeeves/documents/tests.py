@@ -9,7 +9,7 @@ import zipfile
 from django.test import SimpleTestCase
 from docx import Document
 
-from jeeves.documents import markdown, word
+from jeeves.documents import html, markdown, word
 from jeeves.documents.model import MAX_TABLE_ROWS, DocumentInvalid, validate
 from jeeves.documents.models import Brand
 
@@ -166,3 +166,128 @@ class WordTests(SimpleTestCase):
         content = word.render(doc, Brand.neutral())
         header = self.xml(content, "word/header1.xml")
         self.assertIn("Jeeves", header)
+
+
+def text_of(runs) -> str:
+    return "".join(run["text"] for run in runs)
+
+
+class HtmlTests(SimpleTestCase):
+    PAGE = """<html><head><title>Notiz</title><style>p{color:red}</style>
+<script>alert(1)</script></head><body>
+<h1>Notiz</h1><h2>Teil</h2><h5>Tief</h5>
+<p>Ein <b>fetter</b> und <i>kursiver</i> Satz mit <a href="https://example.org/x">Link</a>
+und <a href="javascript:alert(1)">bösem Link</a>.<br>Neue Zeile</p>
+<ul><li>eins<ul><li>darunter</li></ul></li><li>zwei</li></ul>
+<ol><li>erstens</li></ol>
+<table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>=SUMME(A1)</td></tr></table>
+<blockquote>Zitat</blockquote><pre>roh  <b>x</b></pre>
+</body></html>"""
+
+    def test_blocks_from_html(self):
+        content, title = html.blocks(self.PAGE)
+        self.assertEqual(title, "Notiz")
+        kinds = [b["type"] for b in content]
+        self.assertEqual(
+            kinds,
+            [
+                "heading",
+                "heading",
+                "heading",
+                "paragraph",
+                "list",
+                "list",
+                "table",
+                "quote",
+                "code",
+            ],
+        )
+        self.assertNotIn("alert", str(content[:3]) + str(content[3]))
+        paragraph = content[3]["text"]
+        self.assertTrue(any(r.get("bold") and r["text"] == "fetter" for r in paragraph))
+        self.assertTrue(any(r.get("italic") for r in paragraph))
+        links = [r.get("url") for r in paragraph if r.get("url")]
+        self.assertEqual(links, ["https://example.org/x"])
+        self.assertIn("\n", text_of(paragraph))
+        items = content[4]["items"]
+        self.assertEqual([i["level"] for i in items], [0, 1, 0])
+        self.assertTrue(content[5]["ordered"])
+        table = content[6]
+        self.assertEqual([text_of(c) for c in table["header"]], ["A", "B"])
+        self.assertEqual(text_of(table["rows"][0][1]), "=SUMME(A1)")
+        self.assertIn("roh", content[8]["code"])
+
+    def test_document_from_html_validates(self):
+        content, title = html.blocks(self.PAGE)
+        doc = markdown.assemble(content, title=title, date="15.12.2026")
+        self.assertNotEqual(doc["blocks"][0].get("text"), [{"text": "Notiz"}])
+        self.assertTrue(all(b.get("level", 1) <= 3 for b in doc["blocks"]))
+        Document(io.BytesIO(word.render(doc, brand())))
+
+    def test_broken_html_never_raises(self):
+        content, title = html.blocks("<p>offen <b>fett <table><tr><td>x")
+        self.assertEqual(title, "")
+        self.assertTrue(content)
+
+
+class PlainTextTests(SimpleTestCase):
+    def test_paragraphs_by_blank_lines_and_no_markup(self):
+        content = markdown.plain_blocks(
+            "Erste Zeile\nzweite Zeile\n\n\n**nicht fett** # kein Titel"
+        )
+        self.assertEqual(len(content), 2)
+        self.assertEqual(text_of(content[0]["text"]), "Erste Zeile\nzweite Zeile")
+        self.assertEqual(content[1]["text"], [{"text": "**nicht fett** # kein Titel"}])
+
+
+class LetterTests(SimpleTestCase):
+    def letter(self, **fields):
+        doc = markdown.assemble(
+            markdown.plain_blocks("Sehr geehrte Damen und Herren,\n\nich widerspreche."),
+            title="Widerspruch",
+            date="15. Dezember 2026",
+            kind="brief",
+        )
+        doc["recipient"] = ["Beispiel Versicherung AG", "Postfach 1", "12345 Musterstadt"]
+        doc.update(fields)
+        validate(doc)
+        return Document(io.BytesIO(word.render(doc, brand(**self.brand_fields))))
+
+    brand_fields = {"sender": "Max Muster\nMusterweg 1\n12345 Musterstadt", "signature": ""}
+
+    def text(self, document):
+        parts = [p.text for p in document.paragraphs]
+        for table in document.tables:
+            for row in table.rows:
+                parts.extend(cell.text for cell in row.cells)
+        return "\n".join(parts)
+
+    def test_letter_has_address_subject_date_and_signature(self):
+        document = self.letter()
+        text = self.text(document)
+        self.assertIn("Beispiel Versicherung AG", text)
+        self.assertIn("Max Muster · Musterweg 1 · 12345 Musterstadt", text)
+        self.assertIn("15. Dezember 2026", text)
+        self.assertIn("Widerspruch", text)
+        self.assertIn("ich widerspreche.", text)
+        # Without a signature the first sender line signs the letter.
+        self.assertEqual(document.paragraphs[-1].text, "Max Muster")
+        section = document.sections[0]
+        self.assertTrue(section.different_first_page_header_footer)
+        header = "\n".join(
+            cell.text
+            for table in section.first_page_header.tables
+            for row in table.rows
+            for cell in row.cells
+        )
+        self.assertIn("Beispiel GmbH", header)
+
+    def test_signature_of_brand(self):
+        self.assertEqual(word.signature_of(brand(signature="Christian")), "Christian")
+        self.assertEqual(word.signature_of(brand(sender="")), "Beispiel GmbH")
+
+    def test_recipient_is_limited(self):
+        doc = markdown.assemble([], title="Brief", kind="brief")
+        doc["recipient"] = ["x"] * 11
+        with self.assertRaises(DocumentInvalid):
+            validate(doc)

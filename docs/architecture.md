@@ -21,7 +21,7 @@ Jeeves is Layer 2 of a four-layer setup:
 | `jeeves.approvals` | Proposals awaiting approval, corrections, expiry |
 | `jeeves.context` | Retrieval: vector search, relations, live lookups |
 | `jeeves.memory` | Working memory, facts and preferences, experience |
-| `jeeves.documents` | Brands per context, document model, Word renderer (ADR 0089) |
+| `jeeves.documents` | Brands per context, document model, Markdown/HTML converters, Word renderer incl. letters (ADR 0089, ADR 0090) |
 | `jeeves.ai` | Gateway to language models, cost booking |
 | `jeeves.connections` | Microsoft 365, MCP client, Home Assistant, GitHub; tool catalogue |
 | `jeeves.storage` | Uploads, object storage (shared S3 of KiGis) |

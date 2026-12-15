@@ -57,6 +57,12 @@ class Brand(models.Model):
     )
     sender = models.TextField(_("Absender"), blank=True, max_length=600)
     footer = models.TextField(_("Fußzeile"), blank=True, max_length=600)
+    signature = models.CharField(
+        _("Name unter Briefen"),
+        max_length=200,
+        blank=True,
+        help_text=_("Leer: die erste Zeile des Absenders."),
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

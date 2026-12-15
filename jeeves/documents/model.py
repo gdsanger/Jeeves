@@ -5,6 +5,9 @@ Plain JSON so a skill can deliver it later (stage D2) and code can check it. A d
     {"version": 1, "kind": "bericht", "title": "...", "subtitle": "...", "date": "15.12.2026",
      "blocks": [...]}
 
+A letter (``kind: brief``) adds ``recipient`` (address lines) and ``signature``; its ``title`` is
+the subject line.
+
 Blocks: ``heading`` (``level`` 1–3, ``text``), ``paragraph`` (``text``), ``list`` (``ordered``,
 ``items`` of ``{"level": 0|1, "text"}``), ``table`` (``header``, ``rows`` of cells), ``quote``
 (``text``), ``code`` (``code``: plain string) and ``page_break``. ``text`` is a list of runs
@@ -19,7 +22,7 @@ import re
 import jsonschema
 
 VERSION = 1
-KINDS = ("bericht",)
+KINDS = ("bericht", "brief")
 MAX_BLOCKS = 3000
 MAX_CHARS = 250_000
 MAX_TABLE_ROWS = 500
@@ -49,6 +52,14 @@ SCHEMA = {
         "title": {"type": "string", "minLength": 1, "maxLength": 300},
         "subtitle": {"type": "string", "maxLength": 600},
         "date": {"type": "string", "maxLength": 40},
+        # Letters only: the address block and the name under the greeting. The sender, its
+        # letterhead and footer come from the brand, never from the document.
+        "recipient": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {"type": "string", "maxLength": 200},
+        },
+        "signature": {"type": "string", "maxLength": 200},
         "blocks": {
             "type": "array",
             "maxItems": MAX_BLOCKS,

@@ -1,9 +1,10 @@
-"""Office documents in the brand of a context (ADR 0089).
+"""Office documents in the brand of a context (ADR 0089, ADR 0090).
 
 Only here: which brand applies (code from the context labels, or the person), brands being
-saved, the one-off reading of a brand from KiGis and the Word files of a research report and a
-matter's summary. Stage D1 needs no model: the texts are Markdown already and
-``jeeves.documents`` turns them into the document model and the file.
+saved, the one-off reading of a brand from KiGis and the Word files: a research report, a
+matter's summary, a letter draft, an uploaded TXT/Markdown/HTML file and a source's text as the
+skill ``structure-document`` structured it. Only that last one had a model; it delivered
+structure, which is stored as its run's result, and code renders the file from it on each click.
 """
 
 from __future__ import annotations
@@ -19,13 +20,15 @@ from jeeves.audit import service as audit
 from jeeves.connections.mcp_client import McpError
 from jeeves.connections.models import Connection, Tool
 from jeeves.connections.tools import ToolRefused, call_tool
+from jeeves.documents import html as document_html
 from jeeves.documents import markdown as document_markdown
 from jeeves.documents import word
+from jeeves.documents.model import DocumentInvalid
 from jeeves.documents.models import Brand
 from jeeves.storage import service as storage
 
 from . import matters as matter_service
-from . import web_research
+from . import sources, web_research
 from .models import WebResearch
 from .service import OfferError
 
@@ -48,6 +51,7 @@ BRAND_FIELDS = (
     "body_font",
     "sender",
     "footer",
+    "signature",
 )
 
 SAMPLE = """# Probedokument
@@ -327,3 +331,159 @@ def sample_word(brand: Brand) -> tuple[str, bytes]:
         SAMPLE, title="Probedokument", subtitle=brand.name, date=_today(), brand=brand
     )
     return f"probe-{brand.label or NEUTRAL}.docx", content
+
+
+# Letters and sources (ADR 0090) ----------------------------------------------------------
+
+MONTHS = (
+    "Januar",
+    "Februar",
+    "März",
+    "April",
+    "Mai",
+    "Juni",
+    "Juli",
+    "August",
+    "September",
+    "Oktober",
+    "November",
+    "Dezember",
+)
+UPLOAD_MAX_BYTES = 2 * 1024 * 1024
+
+
+def long_date(day=None) -> str:
+    day = day or timezone.localdate()
+    return f"{day.day}. {MONTHS[day.month - 1]} {day.year}"
+
+
+def _source_error(exc: sources.SourceError) -> OfferError:
+    return OfferError(str(exc), reason=exc.reason)
+
+
+def letter_brand(label: str) -> Brand:
+    """The sender of a letter is a context label: its brand, else the neutral look under the
+    sender's name."""
+    brand = Brand.objects.filter(label=label).first()
+    if brand is None:
+        brand = Brand.neutral()
+        brand.name = sources.SENDERS.get(label, brand.name)
+    return brand
+
+
+def letter_word(source, run_id: int) -> tuple[str, bytes]:
+    """A letter draft of this source as a Word letter (DIN 5008) in the sender's brand."""
+    try:
+        run = sources.letter_run(source, run_id)
+    except sources.SourceError as exc:
+        raise _source_error(exc) from None
+    result = run.result
+    subject = str(result.get("subject") or "").strip() or "Brief"
+    recipient = [
+        line.strip() for line in str(result.get("recipient") or "").splitlines() if line.strip()
+    ][:10]
+    document = document_markdown.assemble(
+        document_markdown.plain_blocks(str(result.get("text") or "")),
+        title=subject,
+        date=long_date(timezone.localtime(run.started_at).date()),
+        kind="brief",
+    )
+    document["recipient"] = [line[:200] for line in recipient]
+    brand = letter_brand(str((run.inputs or {}).get("sender") or ""))
+    return f"brief-{_filename(subject)}", word.render(document, brand)
+
+
+def _decode(content: bytes) -> str:
+    for encoding in ("utf-8-sig", "cp1252"):
+        try:
+            return content.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    return content.decode("utf-8", errors="replace")
+
+
+def upload_word(source, brand: Brand) -> tuple[str, bytes]:
+    """An uploaded TXT, Markdown or HTML file as Word, by code and without a model."""
+    upload = sources.upload_of(source)
+    if upload is None or not sources.word_offers(source)["plain"]:
+        raise OfferError("Diese Datei lässt sich nicht direkt umwandeln.", reason="not_offered")
+    if upload.size > UPLOAD_MAX_BYTES:
+        raise OfferError("Die Datei ist zu groß.", reason="too_large")
+    with upload.file.open("rb") as handle:
+        text = _decode(handle.read())
+    name = upload.original_name.lower()
+    title = source.title or upload.original_name.rsplit(".", 1)[0]
+    if name.endswith((".html", ".htm")):
+        content, html_title = document_html.blocks(text)
+        title = html_title or title
+    elif name.endswith((".md", ".markdown")):
+        content = document_markdown.blocks(text)
+    else:
+        content = document_markdown.plain_blocks(text)
+    return _checked(content, title=title, brand=brand)
+
+
+def _checked(content: list[dict], *, title: str, subtitle: str = "", brand: Brand):
+    try:
+        document = document_markdown.assemble(
+            content, title=title, subtitle=subtitle, date=_today()
+        )
+    except DocumentInvalid:
+        raise OfferError("Der Text ist zu groß für ein Dokument.", reason="too_large") from None
+    return _filename(document["title"]), word.render(document, brand)
+
+
+def blocks_from_skill(result: dict) -> list[dict]:
+    """The structuring skill's blocks as document blocks. Its text is inline Markdown, read by
+    code; anything that does not fit is skipped, nothing raises."""
+    inline = document_markdown.inline
+    out = []
+    for block in result.get("blocks") or []:
+        if not isinstance(block, dict):
+            continue
+        kind, text = block.get("type"), str(block.get("text") or "")
+        if kind == "heading" and text.strip():
+            level = block.get("level") if block.get("level") in (1, 2, 3) else 1
+            out.append({"type": "heading", "level": level, "text": inline(text)})
+        elif kind in ("paragraph", "quote") and text.strip():
+            out.append({"type": kind, "text": inline(text)})
+        elif kind == "code" and text.strip():
+            out.append({"type": "code", "code": text})
+        elif kind == "list":
+            items = [
+                {"level": 1 if i.get("level") == 1 else 0, "text": inline(str(i.get("text") or ""))}
+                for i in block.get("items") or []
+                if isinstance(i, dict) and str(i.get("text") or "").strip()
+            ]
+            if items:
+                out.append({"type": "list", "ordered": bool(block.get("ordered")), "items": items})
+        elif kind == "table":
+            header = [inline(str(c)) for c in block.get("header") or []][:12]
+            width = len(header) or max(
+                (len(r) for r in block.get("rows") or [] if isinstance(r, list)), default=0
+            )
+            rows = [
+                [inline(str(c)) for c in (r + [""] * width)[:width]]
+                for r in block.get("rows") or []
+                if isinstance(r, list)
+            ]
+            if width and (header or rows):
+                out.append(
+                    {"type": "table", "header": header or [[] for _ in range(width)], "rows": rows}
+                )
+    return out
+
+
+def structured_word(source, run_id: int, brand: Brand) -> tuple[str, bytes]:
+    """The source's text as the structuring skill structured it, rendered by code."""
+    try:
+        run = sources.structure_run(source, run_id)
+    except sources.SourceError as exc:
+        raise _source_error(exc) from None
+    result = run.result
+    return _checked(
+        blocks_from_skill(result),
+        title=str(result.get("title") or source.title or "Dokument"),
+        subtitle=str(result.get("subtitle") or ""),
+        brand=brand,
+    )

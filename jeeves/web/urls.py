@@ -116,6 +116,17 @@ urlpatterns = [
     path("vorgaenge/<int:pk>/<str:action>/", views.matter_action, name="matter_action"),
     path("kontext/quelle/<str:urn>/", views.source_detail, name="source"),
     path("kontext/quelle/<str:urn>/original/", views.source_original, name="source_original"),
+    path("kontext/quelle/<str:urn>/word/", brand_views.source_word, name="source_word"),
+    path(
+        "kontext/quelle/<str:urn>/brief/<int:run_id>/word/",
+        brand_views.source_letter_word,
+        name="source_letter_word",
+    ),
+    path(
+        "kontext/quelle/<str:urn>/gegliedert/<int:run_id>/word/",
+        brand_views.source_structured_word,
+        name="source_structured_word",
+    ),
     path("kontext/quelle/<str:urn>/<str:action>/", views.source_action, name="source_action"),
     path("post/", views.mail_page, name="mail"),
     path("post/neu/", views.mail_new, name="mail_new"),

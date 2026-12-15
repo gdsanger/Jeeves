@@ -7,7 +7,7 @@ context_sources: [search]
 input_schema:
   type: object
   properties:
-    sender: {type: string, enum: [privat, perculasoft]}
+    sender: {type: string, enum: [privat, perculasoft, gds]}
     hint: {type: string, maxLength: 1000}
     title: {type: string, maxLength: 300}
     kind: {type: string, maxLength: 20}
