@@ -562,6 +562,7 @@ def start_research(case: SupportCase, *, by_user) -> Task:
         case.research = SupportCase.Research.RUNNING
         case.research_repo = repo
         case.research_error = ""
+        case.research_diagnostics = {}
         case.research_task_urn = str(task.urn)
         case.save()
     return task
@@ -613,6 +614,7 @@ def apply_research(task: Task, outcome) -> None:
                 }.get(outcome.status, SupportCase.Research.FAILED)
                 case.research_result = outcome.result or {}
                 case.research_error = outcome.error_type
+                case.research_diagnostics = getattr(outcome, "diagnostics", None) or {}
                 case.save()
         failed = outcome.status == "error"
         finish_task(

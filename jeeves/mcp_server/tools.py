@@ -668,6 +668,8 @@ def get_support_case(user, case_id: int):
             "state": case.research or None,
             "repo": case.research_repo or None,
             "result": case.research_result or None,
+            "error": case.research_error or None,
+            "diagnostics": case.research_diagnostics or None,
         },
         "conversation": [
             {"role": m.role, "text": m.text, "at": m.created_at.isoformat()}

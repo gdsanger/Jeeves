@@ -52,6 +52,10 @@ logger = logging.getLogger(__name__)
 
 SKILL = "code-research"
 READ_TOOLS = ("Read", "Grep", "Glob")
+# Claude Code's own tool for the structured answer (``output_format``): the model calls it with
+# the result as its input; it reads and writes nothing. The guard must let it through, or every
+# session ends without an answer (ADR 0085).
+OUTPUT_TOOL = "StructuredOutput"
 # Arguments of the read tools that name a path; all must stay inside the checkout.
 PATH_ARGS = ("file_path", "path")
 PATTERN_ARGS = ("pattern", "glob")
@@ -60,6 +64,9 @@ REF_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_./-]{0,99}$"
 QUESTION_MAX = 4000
 CONTEXT_MAX = 8000
 LOCATIONS_MAX = 20
+DENIALS_MAX = 20
+SCHEMA_ERRORS_MAX = 10
+TEXT_MAX = 4000
 
 LIKELIHOOD = ["hoch", "mittel", "niedrig"]
 HISTORY_FILE = ".jeeves-recent-commits.txt"
@@ -194,6 +201,9 @@ class Outcome:
     error_type: str = ""
     cost_eur: Decimal = Decimal(0)
     turns: int = 0
+    # Why it went as it went (subtype, refused calls, schema errors, closing text); see
+    # ``diagnostics``. Empty when the session never started.
+    diagnostics: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -206,6 +216,11 @@ class SessionResult:
     is_error: bool = False
     subtype: str = ""
     num_turns: int = 0
+    # For the person's diagnosis only (never audited): the session's closing text, the tool
+    # calls the guard or the permissions refused, and the CLI's own error lines.
+    text: str = ""
+    denials: list = field(default_factory=list)
+    errors: list = field(default_factory=list)
 
 
 def _choice() -> gateway.ModelChoice:
@@ -336,6 +351,8 @@ def pattern_allowed(value) -> bool:
 
 def tool_allowed(root: Path, tool_name: str, tool_input: dict) -> tuple[bool, str]:
     """The single decision on every tool call of a research session."""
+    if tool_name == OUTPUT_TOOL:
+        return True, ""
     if tool_name not in READ_TOOLS:
         return False, "Only Read, Grep and Glob inside the repository are available."
     tool_input = tool_input if isinstance(tool_input, dict) else {}
@@ -435,6 +452,9 @@ async def _sdk_session(prompt: str, options) -> SessionResult:
                     is_error=message.is_error,
                     subtype=subtype,
                     num_turns=message.num_turns or 0,
+                    text=message.result if isinstance(message.result, str) else "",
+                    denials=_denials(message.permission_denials),
+                    errors=[str(e)[:500] for e in (message.errors or [])[:5]],
                 )
     except ResultError:
         if result is None:
@@ -442,6 +462,42 @@ async def _sdk_session(prompt: str, options) -> SessionResult:
     if result is None:
         return SessionResult(is_error=True, subtype="no_result")
     return result
+
+
+def _denials(entries) -> list[dict]:
+    """Refused tool calls as ``{"tool", "target"}``: which tool and which path or pattern."""
+    denials = []
+    for entry in (entries or [])[:DENIALS_MAX]:
+        entry = entry if isinstance(entry, dict) else getattr(entry, "__dict__", {})
+        tool_input = entry.get("tool_input") if isinstance(entry.get("tool_input"), dict) else {}
+        target = next(
+            (str(tool_input[k]) for k in PATH_ARGS + PATTERN_ARGS if tool_input.get(k)), ""
+        )
+        denials.append({"tool": str(entry.get("tool_name", ""))[:100], "target": target[:300]})
+    return denials
+
+
+def diagnostics(result: SessionResult, *, schema_errors=()) -> dict:
+    """What a person needs to see why a session gave no usable answer. Shown on the case, never
+    written to the audit log (it holds model text)."""
+    return {
+        "subtype": (result.subtype or "")[:100],
+        "turns": result.num_turns,
+        "has_output": result.structured_output is not None,
+        "schema_errors": [str(e)[:300] for e in list(schema_errors)[:SCHEMA_ERRORS_MAX]],
+        "denials": result.denials[:DENIALS_MAX],
+        "errors": result.errors[:5],
+        "text": (result.text or "").strip()[:TEXT_MAX],
+    }
+
+
+def _schema_errors(data) -> list[str]:
+    if not isinstance(data, dict):
+        return ["Keine strukturierte Antwort geliefert." if data is None else "Kein Objekt."]
+    return [
+        f"{'/'.join(str(p) for p in error.absolute_path) or '(Wurzel)'}: {error.message}"
+        for error in Draft202012Validator(RESULT_SCHEMA).iter_errors(data)
+    ]
 
 
 def _int(value) -> int:
@@ -520,6 +576,9 @@ def _audit(*, repo, outcome: Outcome, run_urn, on_behalf_of) -> None:
             "status": outcome.status,
             "error_type": outcome.error_type,
             "turns": outcome.turns,
+            "subtype": outcome.diagnostics.get("subtype", ""),
+            "denials": len(outcome.diagnostics.get("denials") or []),
+            "schema_errors": len(outcome.diagnostics.get("schema_errors") or []),
         },
     )
 
@@ -608,21 +667,32 @@ def _research(*, repo, question, case_text, ref, run_urn, session, cloner) -> Ou
         )
         cost = _sum(calls)
         if result.is_error:
-            return Outcome("error", error_type=error_type, cost_eur=cost, turns=result.num_turns)
-        data = result.structured_output
-        if not isinstance(data, dict) or list(
-            Draft202012Validator(RESULT_SCHEMA).iter_errors(data)
-        ):
             return Outcome(
-                "unclear", error_type="unreadable_output", cost_eur=cost, turns=result.num_turns
+                "error",
+                error_type=error_type,
+                cost_eur=cost,
+                turns=result.num_turns,
+                diagnostics=diagnostics(result),
+            )
+        data = result.structured_output
+        schema_errors = _schema_errors(data)
+        if schema_errors:
+            return Outcome(
+                "unclear",
+                error_type="unreadable_output",
+                cost_eur=cost,
+                turns=result.num_turns,
+                diagnostics=diagnostics(result, schema_errors=schema_errors),
             )
         cleaned = _clean(data, root)
         cleaned["turns"] = result.num_turns
         return Outcome(
             "ok" if data["status"] == "ok" else "unclear",
             result=cleaned,
+            error_type="" if data["status"] == "ok" else "model_unclear",
             cost_eur=cost,
             turns=result.num_turns,
+            diagnostics=diagnostics(result),
         )
     finally:
         shutil.rmtree(workdir, ignore_errors=True)

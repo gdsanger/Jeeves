@@ -194,10 +194,13 @@ Contract tests that guard these rules are named after the rule
     rules, `draft_mail` to the mail's sender, or for a case without a mail a new mail through
     `outgoing_mail` to the address the person typed). The code research
     (`jeeves.agents.code_research`, the one Agent SDK runtime) only reads: `Read`/`Grep`/`Glob`
-    inside a fresh shallow clone, a `PreToolUse` guard on every call, no repository settings;
+    inside a fresh shallow clone, a `PreToolUse` guard on every call (its one other tool is
+    Claude Code's `StructuredOutput`, which only carries the answer back), no repository settings;
     the repository comes from a rule (`github_repo`), the GitHub token is read-only. Price and
     budget are checked before, the session is capped and booked from our price table; an
-    interrupted research is never restarted (ADR 0057). Its recent history reaches it only as a
+    interrupted research is never restarted (ADR 0057). Every session leaves a diagnosis on the
+    case (end, refused calls, schema errors, closing text), shown to the person, never audited
+    (ADR 0085). Its recent history reaches it only as a
     plain file code writes before `.git` is removed; it never gets git or a shell (ADR 0083).
   - Reconcilers (`jeeves.orchestration.reconcile`) keep a business application in step without
     a model: a *read* tool finds the cases, each becomes one proposal with a declared action

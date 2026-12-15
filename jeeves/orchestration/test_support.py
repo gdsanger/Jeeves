@@ -320,6 +320,46 @@ class SupportCaseTests(SupportBase):
             (case.research, case.research_error), (SupportCase.Research.FAILED, "clone_failed")
         )
 
+    def test_an_unclear_research_shows_why(self):
+        case = self.worked_out()
+        self.rule(github_repo="gdsanger/Agira")
+        self.github()
+        outcome = code_research.Outcome(
+            "unclear",
+            error_type="unreadable_output",
+            diagnostics={
+                "subtype": "success",
+                "turns": 31,
+                "has_output": False,
+                "schema_errors": ["Keine strukturierte Antwort geliefert."],
+                "denials": [{"tool": "Bash", "target": ""}],
+                "errors": [],
+                "text": "Die Ursache liegt in `Startup.cs`.",
+            },
+        )
+        with (
+            Jobs(self) as q,
+            mock.patch.object(support.code_research, "research", lambda **kw: outcome),
+        ):
+            with self.captureOnCommitCallbacks(execute=True):
+                support.start_research(case, by_user=self.user)
+            q.drain()
+        case.refresh_from_db()
+        self.assertEqual(case.research, SupportCase.Research.UNCLEAR)
+        self.assertEqual(case.research_diagnostics["turns"], 31)
+        self.client.force_login(self.user)
+        page = self.client.get(reverse("web:support_case", args=[case.pk])).content.decode()
+        self.assertIn("Diagnose der Sitzung", page)
+        self.assertIn("keine Antwort im erwarteten Format", page)
+        self.assertIn("Keine strukturierte Antwort geliefert.", page)
+        self.assertIn("<code>Bash</code>", page)
+        self.assertIn("<code>Startup.cs</code>", page)
+        # A new research starts without the old diagnosis.
+        with Jobs(self), self.captureOnCommitCallbacks(execute=False):
+            support.start_research(case, by_user=self.user)
+        case.refresh_from_db()
+        self.assertEqual(case.research_diagnostics, {})
+
     def test_an_interrupted_research_is_never_restarted(self):
         case = self.worked_out()
         self.rule(github_repo="gdsanger/Agira")

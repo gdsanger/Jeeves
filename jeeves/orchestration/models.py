@@ -520,6 +520,9 @@ class SupportCase(models.Model):
     # questions), or ``{}``. Written by code from the validated session output.
     research_result = models.JSONField(default=dict, blank=True)
     research_error = models.CharField(max_length=100, blank=True)
+    # How the last research session went, for the person's diagnosis (ADR 0085): its end, turns,
+    # refused tool calls, schema errors and closing text. Shown on the case, never audited.
+    research_diagnostics = models.JSONField(default=dict, blank=True)
     analysis_task_urn = models.CharField(max_length=200, blank=True)
     research_task_urn = models.CharField(max_length=200, blank=True)
     issue_proposal_urn = models.CharField(max_length=200, blank=True)
