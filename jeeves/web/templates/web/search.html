@@ -1,0 +1,77 @@
+{% extends "web/base.html" %}{% load i18n jeeves_text %}
+{% block title %}{% if query %}{{ query }} · {% endif %}{% translate "Suche" %} · Jeeves{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>{% translate "Suche" %}</h2>
+  <p class="muted small">{% translate "Sucht überall: Mails, Dateien und Outline im Kontext, dazu Vorgänge, Aufgaben, Support-Fälle, Recherchen und das Gedächtnis. Stichwörter findet Jeeves wörtlich, Fragen nach ihrer Bedeutung." %}</p>
+  <form method="get" action="{% url 'web:search' %}">
+    <div class="btns"><input type="search" name="q" value="{{ query }}" placeholder="{% translate 'z. B. „Allianz“ oder „Was habe ich mit der Allianz zu tun?“' %}" style="flex:1" autofocus><button class="btn primary">{% translate "Suchen" %}</button></div>
+  </form>
+  {% if query and result.terms %}<p class="muted small search-terms">{% translate "Stichwörter:" %} {% for t in result.terms %}<span class="tag">{{ t }}</span>{% endfor %} · {% translate "dazu inhaltlich Ähnliches zur ganzen Frage." %}</p>{% endif %}
+</section>
+
+{% if query %}
+{% if not result.total and not result.weak_sources %}<section class="card"><p class="muted">{% translate "Nichts gefunden." %}</p></section>{% endif %}
+
+{% if result.sources or result.weak_sources %}
+<section class="card">
+  <h2>{% translate "Kontext" %}<span class="count">{{ result.sources|length }}</span></h2>
+  <p class="muted small">{% translate "Mails, Dateien und Outline-Dokumente, nach Relevanz." %}</p>
+  {% for hit in result.sources %}{% include "web/_search_hit.html" with hit=hit only %}
+  {% empty %}<p class="muted">{% translate "Kein deutlicher Treffer." %}</p>{% endfor %}
+  <div class="btns" style="margin-top:8px"><a class="btn" href="{% url 'web:context' %}?q={{ query|urlencode }}">{% if result.weak_sources %}{% blocktranslate count n=result.weak_sources %}Alle Treffer mit Filtern (dazu {{ n }} schwacher){% plural %}Alle Treffer mit Filtern (dazu {{ n }} schwache){% endblocktranslate %}{% else %}{% translate "Alle Treffer mit Filtern" %}{% endif %} →</a></div>
+</section>
+{% endif %}
+
+{% if result.matters %}
+<section class="card">
+  <h2>{% translate "Vorgänge" %}<span class="count">{{ result.matters|length }}</span></h2>
+  {% for hit in result.matters %}<div class="item">
+    <div class="t"><a href="{% url 'web:matter' hit.obj.pk %}">{{ hit.obj.title }}</a> <span class="tag">{{ hit.obj.get_status_display }}</span>{% for c in hit.obj.contexts %}<span class="tag ctx">{{ c }}</span> {% endfor %}</div>
+    {% if hit.via %}<div class="s">{% blocktranslate with t=hit.via|truncatechars:80 %}Enthält „{{ t }}“{% endblocktranslate %}</div>{% elif hit.snippet %}<div class="s">{{ hit.snippet }}</div>{% endif %}
+  </div>{% endfor %}
+</section>
+{% endif %}
+
+{% if result.todos %}
+<section class="card">
+  <h2>{% translate "Aufgaben" %}<span class="count">{{ result.todos|length }}</span></h2>
+  {% for hit in result.todos %}<div class="item">
+    <div class="t"><a href="{% url 'web:todo' hit.obj.pk %}">{{ hit.obj.title|default:hit.obj.text|truncatechars:120 }}</a> <span class="tag">{{ hit.obj.get_status_display }}</span>{% if hit.obj.due_on %}<span class="muted small">{% translate "fällig" %} {{ hit.obj.due_on|date:"d.m.Y" }}</span>{% endif %}</div>
+    {% if hit.snippet %}<div class="s">{{ hit.snippet }}</div>{% endif %}
+  </div>{% endfor %}
+</section>
+{% endif %}
+
+{% if result.support_cases %}
+<section class="card">
+  <h2>{% translate "Support-Fälle" %}<span class="count">{{ result.support_cases|length }}</span></h2>
+  {% for hit in result.support_cases %}<div class="item">
+    <div class="t"><a href="{% url 'web:support_case' hit.obj.pk %}">{{ hit.obj.title|default:hit.obj.request_text|truncatechars:120 }}</a> <span class="tag">{{ hit.obj.get_status_display }}</span>{% if hit.obj.product %}<span class="tag">{{ hit.obj.product }}</span>{% endif %}<span class="muted small">{{ hit.obj.created_at|date:"d.m.Y" }}</span></div>
+    {% if hit.snippet %}<div class="s">{{ hit.snippet }}</div>{% endif %}
+  </div>{% endfor %}
+</section>
+{% endif %}
+
+{% if result.researches %}
+<section class="card">
+  <h2>{% translate "Recherchen" %}<span class="count">{{ result.researches|length }}</span></h2>
+  {% for hit in result.researches %}<div class="item">
+    <div class="t"><a href="{% url 'web:research' hit.obj.pk %}">{{ hit.obj.display_title }}</a> <span class="tag">{{ hit.obj.get_status_display }}</span><span class="muted small">{{ hit.obj.created_at|date:"d.m.Y" }}</span></div>
+    {% if hit.snippet %}<div class="s">{{ hit.snippet }}</div>{% endif %}
+  </div>{% endfor %}
+</section>
+{% endif %}
+
+{% if result.facts %}
+<section class="card">
+  <h2>{% translate "Gedächtnis" %}<span class="count">{{ result.facts|length }}</span></h2>
+  <p class="muted small">{% translate "Bestätigte Fakten." %}</p>
+  {% for fact in result.facts %}<div class="item"><div class="t">{{ fact.text }}</div>{% if fact.contexts %}<div class="s">{% for c in fact.contexts %}<span class="tag ctx">{{ c }}</span> {% endfor %}</div>{% endif %}</div>{% endfor %}
+  <div class="btns" style="margin-top:8px"><a class="btn" href="{% url 'web:memory' %}">{% translate "Zum Gedächtnis" %} →</a></div>
+</section>
+{% endif %}
+
+{% if result.total %}<p class="muted small">{% translate "Eine Antwort in ganzen Sätzen mit Belegen gibt dir Claude im Chat über den Connector „Angerlabs MCP“." %}</p>{% endif %}
+{% endif %}
+{% endblock %}

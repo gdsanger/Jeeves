@@ -40,6 +40,7 @@ from jeeves.ai import gateway
 from jeeves.core.urn import URN
 from jeeves.storage.models import Upload
 
+from . import query as query_terms
 from . import visual
 from .chunking import chunk_text
 from .extraction import ExtractionError, extract, readable_by_code
@@ -507,8 +508,7 @@ class SourceHit:
 def query_words(query: str) -> list[str]:
     """The words of a query for the literal match: case folded, without surrounding quotes and
     punctuation, at least two characters."""
-    words = (w.strip("\"'„“”‚‘’«»()[]{}.,;:!?").casefold() for w in (query or "").split())
-    return [w for w in words if len(w) >= 2]
+    return query_terms.query_words(query)
 
 
 def is_exact(words: list[str], *texts: str) -> bool:
@@ -559,7 +559,8 @@ def search_sources(
     (ADR 0064): a source counts with its best passage, and passages are shown best first.
     With ``urns`` only those sources are searched (the items of a matter, ADR 0065)."""
     hits = search(query, contexts=contexts, kinds=kinds, limit=limit * 3, urns=urns)
-    words = query_words(query)
+    # A hit is literal if the words the query is about stand in the text (ADR 0095).
+    words = query_terms.focus_terms(query)
     grouped: dict[str, list[tuple[int, str, Hit]]] = {}
     for hit in hits:
         value, match = _rate(hit, words)
@@ -660,7 +661,11 @@ def search(
             chunks[chunk.pk] = chunk
             similarity[chunk.pk] = 1 - float(chunk.distance)
             ranked[chunk.pk] = ranked.get(chunk.pk, 0) + 1 / (RRF_K + rank + 1)
-    ts_query = SearchQuery(query, config="german", search_type="websearch")
+    # The keyword legs look for what the query is about, without question and filler words; the
+    # vector leg above takes the whole sentence (ADR 0095).
+    ts_query = SearchQuery(
+        query_terms.keyword_query(query), config="german", search_type="websearch"
+    )
     vector = SearchVector("text", config="german")
     # Filter on the match itself: ``ts_rank`` gives 1e-20, not 0, to a chunk that does not match,
     # so ``rank > 0`` would let every chunk in as a keyword hit (ADR 0064).
@@ -675,7 +680,7 @@ def search(
         ranked[chunk.pk] = ranked.get(chunk.pk, 0) + 1 / (RRF_K + rank + 1)
     # Literal leg: the German parser keeps ``Rechnung_RE0061_03.11.2026.pdf`` as one token, so a
     # document number inside a file name or URL is found only by a substring match.
-    words = query_words(query)
+    words = query_terms.focus_terms(query)
     if words and len(words) <= LITERAL_MAX_WORDS:
         literal = base
         for word in words:

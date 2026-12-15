@@ -28,6 +28,9 @@
   <button type="button" class="nav-toggle" aria-controls="main-nav" aria-expanded="false" aria-label="{% translate 'Menü' %}" data-nav-toggle><span></span><span></span><span></span></button>
   {% include "web/_nav.html" with nav=nav only %}
   <span class="spacer"></span>
+  {% if nav != "search" %}<form class="global-search" method="get" action="{% url 'web:search' %}" role="search">
+    <input type="search" name="q" placeholder="{% translate 'Suchen …' %}" aria-label="{% translate 'Überall suchen' %}" title="{% translate 'Überall suchen (Taste /)' %}" data-global-search>
+  </form>{% endif %}
   <a class="chip" href="{% url 'web:control_room' %}#gesundheit" title="{% translate 'Zustand der autonomen Arbeit und der Gesundheitsprüfungen' %}"><span class="dot {% if autonomy_paused or health_state == 'error' %}red{% elif health_state == 'warn' %}warn{% else %}green{% endif %}"></span>{% if autonomy_paused %}{% translate "Angehalten" %}{% elif health_state == "error" %}{% translate "Kern: Störung" %}{% elif health_state == "warn" %}{% translate "Kern: Hinweis" %}{% else %}{% translate "Kern bereit" %}{% endif %}</a>
   <form method="post" action="{% url 'web:autonomy_toggle' %}">{% csrf_token %}<input type="hidden" name="next" value="{% if nav == 'home' %}home{% else %}control{% endif %}">
     {% if autonomy_paused %}<input type="hidden" name="paused" value="0"><button class="btn ok">{% translate "Fortsetzen" %}</button>

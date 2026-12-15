@@ -21,6 +21,7 @@ from django.conf import settings
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
+from pgvector.django import CosineDistance
 
 from jeeves.ai import gateway
 from jeeves.audit import service as audit
@@ -306,6 +307,38 @@ def confirmed_facts(contexts=()) -> list[Fact]:
             : settings.JEEVES_MEMORY_MAX_FACTS_IN_PROMPT
         ]
     )
+
+
+def search_facts(query: str, terms: list[str], *, on_behalf_of, limit: int = 5) -> list[Fact]:
+    """Confirmed facts for the global search (ADR 0095), read only: a fact that contains one of
+    ``terms`` (the words the query is about) or is close in meaning to the whole ``query``
+    (cosine at least ``JEEVES_GLOBAL_SEARCH_FACT_SIMILARITY``). Facts with more terms first,
+    then the closer ones. Without embeddings (host down) only the words count."""
+    facts = Fact.objects.filter(status=Fact.Status.CONFIRMED, on_behalf_of=on_behalf_of)
+    words = [t for t in terms if t]
+    scored: dict[int, tuple[int, float, Fact]] = {}
+    if words:
+        condition = Q()
+        for word in words:
+            condition |= Q(text__icontains=word)
+        for fact in facts.filter(condition)[: limit * 4]:
+            text = fact.text.casefold()
+            scored[fact.pk] = (sum(1 for w in words if w in text), 0.0, fact)
+    vectors = _embed([query]) if (query or "").strip() else None
+    if vectors:
+        close = (
+            facts.filter(embedding__isnull=False, embedding_model=settings.JEEVES_EMBEDDINGS_MODEL)
+            .annotate(distance=CosineDistance("embedding", vectors[0]))
+            .order_by("distance")[: limit * 2]
+        )
+        for fact in close:
+            cosine = 1 - float(fact.distance)
+            if cosine < settings.JEEVES_GLOBAL_SEARCH_FACT_SIMILARITY:
+                continue
+            count = scored.get(fact.pk, (0, 0.0, fact))[0]
+            scored[fact.pk] = (count, cosine, fact)
+    ranked = sorted(scored.values(), key=lambda entry: (entry[0], entry[1]), reverse=True)
+    return [fact for _, _, fact in ranked[:limit]]
 
 
 def _skill_name(value: str) -> str:

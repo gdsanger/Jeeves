@@ -57,6 +57,7 @@ from jeeves.orchestration import info as info_mails
 from jeeves.orchestration import mail as mail_intake
 from jeeves.orchestration import matters as matter_service
 from jeeves.orchestration import push as push_service
+from jeeves.orchestration import search as global_search
 from jeeves.orchestration import service as orchestration
 from jeeves.orchestration import unclear as unclear_proposals
 from jeeves.orchestration import uploads as upload_hand_on
@@ -1119,6 +1120,23 @@ def context_search(request):
             "page_params": params.urlencode(),
             "kind_labels": KIND_LABELS,
             "syncs": SyncState.objects.select_related("connection"),
+        },
+    )
+
+
+@login_required
+def search_page(request):
+    """The global search (ADR 0095): one field in the header, hits from every area of the app,
+    grouped by area. Read only; the context page keeps the filters and the full hit list."""
+    result = global_search.search(request.GET.get("q") or "", user=request.user)
+    return render(
+        request,
+        "web/search.html",
+        {
+            "nav": "search",
+            "query": result.query,
+            "result": result,
+            "kind_labels": KIND_LABELS,
         },
     )
 
