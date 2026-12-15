@@ -59,8 +59,34 @@ ROBOTS_MAX_BYTES = 512 * 1024
 ROBOTS_CACHE_SECONDS = 3600
 PDF_MAX_PAGES = 40
 HTML_TYPES = ("text/html", "application/xhtml+xml")
-TEXT_TYPES = ("text/plain",)
 PDF_TYPES = ("application/pdf",)
+# Text-like answers are read as they are (Markdown docs, JSON, XML feeds, CSV). Script and
+# style sheets are code, not content, and stay refused.
+TEXT_APPLICATION_TYPES = (
+    "application/json",
+    "application/xml",
+    "application/markdown",
+    "application/x-yaml",
+    "application/yaml",
+)
+NOT_TEXT_TYPES = ("text/css", "text/javascript", "text/ecmascript")
+
+
+def is_text_type(content_type: str) -> bool:
+    """Whether a page of this type is read as plain text (anything text/* but HTML and code,
+    JSON, XML, YAML and their ``+json``/``+xml`` variants, e.g. RSS/Atom)."""
+    if content_type in HTML_TYPES or content_type in NOT_TEXT_TYPES:
+        return False
+    return (
+        content_type.startswith("text/")
+        or content_type in TEXT_APPLICATION_TYPES
+        or content_type.endswith(("+json", "+xml"))
+    )
+
+
+def is_readable_type(content_type: str) -> bool:
+    return content_type in HTML_TYPES or content_type in PDF_TYPES or is_text_type(content_type)
+
 
 URL_SCHEMA = {"type": "string", "minLength": 8, "maxLength": 2000}
 TOOLS = [
@@ -165,7 +191,10 @@ def page_client() -> httpx.Client:
         trust_env=False,
         headers={
             "User-Agent": USER_AGENT,
-            "Accept": "text/html,application/xhtml+xml,application/pdf,text/plain;q=0.9",
+            "Accept": (
+                "text/html,application/xhtml+xml,application/pdf,text/markdown,text/plain;q=0.9,"
+                "*/*;q=0.5"
+            ),
             "Accept-Language": "de,en;q=0.8",
         },
     )
@@ -320,7 +349,7 @@ def fetch(url: str, *, client: httpx.Client | None = None) -> Page:
                     content_type = (
                         response.headers.get("content-type", "").split(";")[0].strip().lower()
                     )
-                    if content_type not in HTML_TYPES + TEXT_TYPES + PDF_TYPES:
+                    if not is_readable_type(content_type):
                         raise Refused("content_type")
                     data, cut = _read_limited(
                         response,
@@ -440,7 +469,7 @@ def _extract(data: bytes, content_type: str, encoding: str) -> tuple[str, str]:
         decoded = data.decode(encoding, "replace")
     except LookupError:
         decoded = data.decode("utf-8", "replace")
-    if content_type in TEXT_TYPES:
+    if is_text_type(content_type):
         return "", decoded.strip()
     return html_text(decoded)
 

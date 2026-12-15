@@ -883,6 +883,10 @@ class WebResearch(models.Model):
     urls = models.JSONField(default=list, blank=True)
     allowed_domains = models.JSONField(default=list, blank=True)
     blocked_domains = models.JSONField(default=list, blank=True)
+    # Background the person gave (ADR 0088): free text, a matter, sources from the context.
+    background = models.TextField(_("Hintergrund"), blank=True)
+    matter_urn = models.CharField(_("Vorgang"), max_length=200, blank=True)
+    source_urns = models.JSONField(default=list, blank=True)
     max_rounds = models.PositiveSmallIntegerField(_("Runden"), default=4)
     pages_per_round = models.PositiveSmallIntegerField(_("Seiten je Runde"), default=4)
     contexts = models.JSONField(default=list, blank=True)

@@ -217,7 +217,9 @@ Contract tests that guard these rules are named after the rule
     such a skill declares no actions, is never offered, gets no memory and proposes no facts.
     Research settings come from the task's own inputs. Researches and their follow-ups (mail,
     Agira issue with project/type picked from Agira, todo, archive) live only in
-    `jeeves.orchestration.web_research` and start by a click (ADR 0087).
+    `jeeves.orchestration.web_research` and start by a click (ADR 0087). Background a person
+    gives a research (text, own matter, context sources) reaches only the report through
+    `research_background`; it never shares a prompt with raw web pages (ADR 0088).
   - Reconcilers (`jeeves.orchestration.reconcile`) keep a business application in step without
     a model: a *read* tool finds the cases, each becomes one proposal with a declared action
     (idempotent per case via an event), rules decide, category A runs by rule unless paused.

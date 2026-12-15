@@ -2,7 +2,7 @@ category: A
 model: {provider: anthropic, model: claude-sonnet-5-5, effort: medium}
 max_tokens: 12000
 cost_limit_eur: 0.30
-context_sources: [web_findings]
+context_sources: [web_findings, research_background]
 input_schema:
   type: object
   properties:
