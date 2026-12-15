@@ -333,10 +333,25 @@ class SourceMailForm(ForwardForm):
         return self.mailboxes[self.cleaned_data["mailbox"]]
 
 
+class StructureForm(forms.Form):
+    """A hint for the structuring skill (ADR 0090)."""
+
+    hint = forms.CharField(
+        label=_("Hinweis zur Gliederung (optional)"),
+        max_length=1000,
+        required=False,
+        widget=forms.Textarea(attrs={"rows": 2, "placeholder": _("z. B. Termine als Tabelle")}),
+    )
+
+
 class LetterForm(HintForm):
     sender = forms.ChoiceField(
         label=_("Absender"),
-        choices=[("privat", _("Privat")), ("perculasoft", _("Perculasoft e.K."))],
+        choices=[
+            ("privat", _("Privat")),
+            ("perculasoft", _("Perculasoft e.K.")),
+            ("gds", _("GDS mbH")),
+        ],
     )
     field_order = ["sender", "hint"]
 
@@ -694,6 +709,7 @@ class BrandForm(forms.ModelForm):
             "body_font",
             "sender",
             "footer",
+            "signature",
         ]
         widgets = {
             "primary_color": forms.TextInput(attrs={"type": "color"}),

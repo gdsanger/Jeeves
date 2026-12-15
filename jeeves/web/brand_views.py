@@ -17,7 +17,7 @@ from django.utils.translation import gettext_lazy
 from jeeves.documents import word
 from jeeves.documents.models import Brand
 from jeeves.orchestration import matters as matter_service
-from jeeves.orchestration import office
+from jeeves.orchestration import office, sources
 from jeeves.orchestration import service as orchestration
 from jeeves.orchestration.models import WebResearch
 
@@ -38,6 +38,9 @@ PROBLEMS = {
     "kigis_empty": gettext_lazy("KiGis hat kein CI-Profil geliefert."),
     "not_ready": gettext_lazy("Die Recherche hat noch keinen Bericht."),
     "no_summary": gettext_lazy("Der Vorgang hat noch keine Zusammenfassung."),
+    "no_result": gettext_lazy("Dieses Ergebnis gibt es zu der Quelle nicht."),
+    "not_offered": gettext_lazy("Diese Datei lässt sich nicht direkt umwandeln."),
+    "too_large": gettext_lazy("Der Text ist zu groß für ein Dokument."),
 }
 
 
@@ -166,3 +169,45 @@ def matter_word(request, pk: int):
         _problem(request, exc)
         return redirect("web:matter", pk=pk)
     return _download(filename, content)
+
+
+def _source(urn: str):
+    source = sources.get(urn)
+    if source is None:
+        raise Http404
+    return source
+
+
+def _source_download(request, source, build):
+    try:
+        filename, content = build()
+    except orchestration.OfferError as exc:
+        _problem(request, exc)
+        return redirect("web:source", urn=source.urn)
+    return _download(filename, content)
+
+
+@login_required
+def source_letter_word(request, urn: str, run_id: int):
+    source = _source(urn)
+    return _source_download(request, source, lambda: office.letter_word(source, run_id))
+
+
+@login_required
+def source_word(request, urn: str):
+    source = _source(urn)
+    return _source_download(
+        request,
+        source,
+        lambda: office.upload_word(source, office.resolve(request.GET.get("marke"))),
+    )
+
+
+@login_required
+def source_structured_word(request, urn: str, run_id: int):
+    source = _source(urn)
+    return _source_download(
+        request,
+        source,
+        lambda: office.structured_word(source, run_id, office.resolve(request.GET.get("marke"))),
+    )

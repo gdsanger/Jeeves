@@ -102,11 +102,24 @@
   {% endif %}
 
   {% if 'letter' in offered %}
-  <details id="aktion-letter"{% if letter_form.errors %} open{% endif %}><summary><b>{% translate "Brief ausarbeiten" %}</b> <span class="muted small">{% translate "nur Text zum Prüfen, privat oder Perculasoft" %}</span></summary>
+  <details id="aktion-letter"{% if letter_form.errors %} open{% endif %}><summary><b>{% translate "Brief ausarbeiten" %}</b> <span class="muted small">{% translate "Text zum Prüfen, danach als Word-Brief: privat, Perculasoft oder GDS" %}</span></summary>
     <form method="post" action="{% url 'web:source_action' source.urn 'brief' %}">{% csrf_token %}
       {% for field in letter_form %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% for e in field.errors %}<div class="msg error">{{ e }}</div>{% endfor %}{% endfor %}
       <div class="btns" style="margin-top:8px"><button class="btn primary">{% translate "Brief aufsetzen" %}</button></div>
     </form>
+  </details>
+  {% endif %}
+
+  {% if word.plain or word.structure or word.too_long %}
+  <details id="aktion-word"{% if structure_form.errors %} open{% endif %}><summary><b>{% translate "Als Word" %}</b> <span class="muted small">{% translate "im Erscheinungsbild des Kontexts" %}</span></summary>
+    {% if word.plain %}<p class="small">{% translate "Direkt umwandeln, ohne KI:" %} {% url 'web:source_word' source.urn as word_url %}{% include "web/_word_form.html" with url=word_url brands=word_brands suggested=word_brand only %}</p>{% endif %}
+    {% if word.structure %}
+    <form method="post" action="{% url 'web:source_action' source.urn 'gliedern' %}">{% csrf_token %}
+      <p class="muted small">{% translate "Die KI gibt dem Text Überschriften, Listen und Tabellen, ohne ihn umzuschreiben. Das Aussehen kommt aus dem Erscheinungsbild, nicht von der KI." %}</p>
+      {% for field in structure_form %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% for e in field.errors %}<div class="msg error">{{ e }}</div>{% endfor %}{% endfor %}
+      <div class="btns" style="margin-top:8px"><button class="btn primary">{% translate "Mit KI gliedern" %}</button></div>
+    </form>
+    {% elif word.too_long %}<p class="muted small">{% translate "Der Text ist zu lang, um ihn auf einmal mit der KI zu gliedern." %}</p>{% endif %}
   </details>
   {% endif %}
 
@@ -126,9 +139,23 @@
   <div class="item">
     <div class="t">{{ l.subject }} <span class="muted small">{{ l.sender }} · {{ l.at|date:"d.m. H:i" }}</span></div>
     <blockquote class="raw">{{ l.recipient|linebreaksbr }}<br><br><b>{{ l.subject }}</b><br><br>{{ l.text|linebreaksbr }}</blockquote>
+    <div class="btns"><a class="btn small" href="{% url 'web:source_letter_word' source.urn l.run_id %}">{% blocktranslate with s=l.sender %}Als Word-Brief ({{ s }}){% endblocktranslate %}</a></div>
   </div>
   {% endfor %}
-  <p class="muted small">{% translate "Nur Text: Briefkopf und Versand machst du außerhalb von Jeeves." %}</p>
+  <p class="muted small">{% translate "Der Word-Brief bekommt Briefkopf, Datum und Fußzeile aus dem Erscheinungsbild des Absenders. Prüfen, unterschreiben und versenden machst du selbst." %}</p>
+</section>
+{% endif %}
+
+{% if structured %}
+<section class="card">
+  <h2>{% translate "Gegliedert für Word" %}</h2>
+  {% for r in structured %}
+  <div class="item">
+    <div class="t">{{ r.title }} <span class="muted small">{{ r.at|date:"d.m. H:i" }} · {% blocktranslate count n=r.headings %}{{ n }} Überschrift{% plural %}{{ n }} Überschriften{% endblocktranslate %}, {% blocktranslate count n=r.blocks %}{{ n }} Abschnitt{% plural %}{{ n }} Abschnitte{% endblocktranslate %}</span></div>
+    {% if r.hint %}<div class="s muted small">{{ r.hint }}</div>{% endif %}
+    <div class="btns">{% url 'web:source_structured_word' source.urn r.run_id as word_url %}{% include "web/_word_form.html" with url=word_url brands=word_brands suggested=word_brand only %}</div>
+  </div>
+  {% endfor %}
 </section>
 {% endif %}
 

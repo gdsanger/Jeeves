@@ -103,6 +103,7 @@ from .forms import (
     SkillChatForm,
     SourceMailForm,
     SourceSearchForm,
+    StructureForm,
     SupportAnswerMailForm,
     SupportAskForm,
     SupportCaseForm,
@@ -1058,6 +1059,7 @@ SOURCES_PER_PAGE = 30
 SOURCE_PROBLEMS = {
     "not_offered": gettext_lazy("Das geht bei dieser Quelle nicht."),
     "running": gettext_lazy("Dafür läuft schon ein Auftrag. Einen Moment bitte."),
+    "too_long": gettext_lazy("Der Text ist zu lang, um ihn auf einmal zu gliedern."),
     "recipient": gettext_lazy("Die Empfängeradresse ist ungültig."),
     "mailbox": gettext_lazy("Dieses Postfach steht nicht zur Verfügung."),
     "sender": gettext_lazy("Unbekannter Absender."),
@@ -1112,6 +1114,11 @@ def _source_page(request, source, *, forms_in=None, status=200):
             "removable": source.kind in sources.REMOVABLE,
             "advice": sources.advice(source),
             "letters": sources.letters(source),
+            "word": sources.word_offers(source),
+            "structured": sources.structured(source),
+            "structure_form": forms_in.get("structure") or StructureForm(prefix="structure"),
+            "word_brands": office.brands(),
+            "word_brand": office.suggested(source.contexts),
             "runs": sources.runs(source),
             "suggestions": suggestions,
             "unlikely_suggestions": [s for s in suggestions if s.fit == Suggestion.Fit.UNLIKELY],
@@ -1170,6 +1177,9 @@ SOURCE_DONE = {
         "Outlook unter Entwürfe. Senden musst du ihn selbst."
     ),
     "brief": gettext_lazy("Sehr wohl, ich setze den Brief auf. Der Text steht gleich hier."),
+    "gliedern": gettext_lazy(
+        "Sehr wohl, ich gliedere den Text. Die Word-Datei steht gleich hier zum Herunterladen."
+    ),
     "aufgabe": gettext_lazy("Aufgabe angelegt; ich qualifiziere sie."),
     "skills": gettext_lazy("Die passenden Skills stehen jetzt zur Auswahl."),
     "neu-analysieren": gettext_lazy(
@@ -1237,6 +1247,11 @@ def source_action(request, urn: str, action: str):
                 return _source_page(request, source, forms_in={"letter": form}, status=400)
             data = form.cleaned_data
             sources.draft_letter(source, sender=data["sender"], hint=data["hint"], by_user=user)
+        elif action == "gliedern":
+            form = StructureForm(post, prefix="structure")
+            if not form.is_valid():
+                return _source_page(request, source, forms_in={"structure": form}, status=400)
+            sources.structure(source, hint=form.cleaned_data["hint"], by_user=user)
         elif action == "aufgabe":
             todo = sources.to_todo(source, by_user=user)
             messages.success(request, SOURCE_DONE[action])

@@ -11,7 +11,7 @@ import io
 import logging
 
 from docx import Document as new_document
-from docx.enum.table import WD_TABLE_ALIGNMENT
+from docx.enum.table import WD_ROW_HEIGHT_RULE, WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK, WD_TAB_ALIGNMENT
 from docx.opc.constants import RELATIONSHIP_TYPE
 from docx.oxml import OxmlElement
@@ -396,6 +396,85 @@ class _Writer:
             _fonts(run._r, CODE_FONT)
             run.font.size = Pt(9)
 
+    # Letters (DIN 5008, form B) -----------------------------------------------------------
+
+    def letter_setup(self, subject: str) -> None:
+        """Body starts at the address field (45 mm); the letterhead sits in the first page's
+        header, later pages get the small header with the subject."""
+        self.setup(subject)
+        section = self.doc.sections[0]
+        section.top_margin = Mm(45)
+        section.bottom_margin = Mm(25)
+        self._letterhead(section.first_page_header)
+
+    def _letterhead(self, header) -> None:
+        brand = self.brand
+        table = header.add_table(rows=1, cols=2, width=_TEXT_WIDTH)
+        left, right = table.rows[0].cells
+        left.width, right.width = Mm(95), _TEXT_WIDTH - Mm(95)
+        paragraph = left.paragraphs[0]
+        if not self._logo(paragraph.add_run(), max_width=Mm(60), max_height=Mm(16)):
+            run = paragraph.add_run(brand.name)
+            _fonts(run._r, brand.heading_font)
+            run.font.size = Pt(16)
+            run.bold = True
+            run.font.color.rgb = _rgb(brand.primary_color)
+        lines = [line.strip() for line in (brand.sender or "").splitlines() if line.strip()]
+        for index, line in enumerate(lines):
+            paragraph = right.paragraphs[0] if index == 0 else right.add_paragraph()
+            paragraph.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+            paragraph.paragraph_format.space_after = Pt(0)
+            run = paragraph.add_run(clean_text(line))
+            run.font.size = Pt(8)
+            run.bold = index == 0 or None
+            run.font.color.rgb = _rgb(brand.primary_color if index == 0 else brand.secondary_color)
+        rule = header.paragraphs[0]
+        rule.paragraph_format.space_after = Pt(0)
+        header._element.append(rule._p)  # the accent line under the letterhead
+        _border(rule, "bottom", brand.accent_color, size=8)
+
+    def letter_head(self, document: dict) -> None:
+        brand = self.brand
+        table = self.doc.add_table(rows=1, cols=2)
+        table.alignment = WD_TABLE_ALIGNMENT.LEFT
+        row = table.rows[0]
+        row.height, row.height_rule = Mm(45), WD_ROW_HEIGHT_RULE.EXACTLY
+        address, info = row.cells
+        address.width, info.width = Mm(85), _TEXT_WIDTH - Mm(85)
+        lines = [line.strip() for line in (brand.sender or "").splitlines() if line.strip()]
+        back = address.paragraphs[0]
+        back.paragraph_format.space_after = Pt(6)
+        run = back.add_run(clean_text(" · ".join(lines[:3]) or brand.name))
+        run.font.size = Pt(7)
+        run.font.color.rgb = _rgb(brand.secondary_color)
+        for index, line in enumerate(document.get("recipient") or []):
+            paragraph = address.add_paragraph()
+            paragraph.paragraph_format.space_after = Pt(0)
+            out = paragraph.add_run(clean_text(line))
+            out.bold = index == 0 or None
+        label = info.paragraphs[0]
+        label.paragraph_format.space_before = Pt(18)
+        label.paragraph_format.space_after = Pt(0)
+        label.paragraph_format.left_indent = Mm(10)
+        run = label.add_run("Datum")
+        run.font.size = Pt(8)
+        run.font.color.rgb = _rgb(brand.secondary_color)
+        value = info.add_paragraph(clean_text(document.get("date", "")))
+        value.paragraph_format.left_indent = Mm(10)
+        subject = self.doc.add_paragraph()
+        subject.paragraph_format.space_before = Mm(8)
+        subject.paragraph_format.space_after = Pt(14)
+        run = subject.add_run(clean_text(document["title"]))
+        run.bold = True
+        run.font.size = Pt(11.5)
+        run.font.color.rgb = _rgb(brand.primary_color)
+
+    def signature(self, document: dict) -> None:
+        name = document.get("signature") or signature_of(self.brand)
+        paragraph = self.doc.add_paragraph(clean_text(name))
+        paragraph.paragraph_format.space_before = Mm(14)
+        paragraph.paragraph_format.keep_together = True
+
     def bytes(self) -> bytes:
         buffer = io.BytesIO()
         self.doc.save(buffer)
@@ -429,12 +508,26 @@ def logo_bytes(brand) -> tuple[bytes, tuple[int, int]] | None:
     return result
 
 
+def signature_of(brand) -> str:
+    """The typed name under a letter: the brand's own, else its sender's first line."""
+    if brand.signature.strip():
+        return brand.signature.strip()
+    lines = [line.strip() for line in (brand.sender or "").splitlines() if line.strip()]
+    return lines[0] if lines else brand.name
+
+
 def render(document: dict, brand) -> bytes:
     """The .docx for a checked document in the given brand."""
     validate(document)
     writer = _Writer(brand)
-    writer.setup(clean_text(document["title"]))
-    writer.title_block(document)
+    if document["kind"] == "brief":
+        writer.letter_setup(clean_text(document["title"]))
+        writer.letter_head(document)
+    else:
+        writer.setup(clean_text(document["title"]))
+        writer.title_block(document)
     for block in document["blocks"]:
         writer.block(block)
+    if document["kind"] == "brief":
+        writer.signature(document)
     return writer.bytes()

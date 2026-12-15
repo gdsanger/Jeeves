@@ -196,10 +196,18 @@ def _text_of(runs: list[dict]) -> str:
     return "".join(parts)
 
 
-def document(markdown: str, *, title: str, subtitle: str = "", date: str = "") -> dict:
-    """A whole document: the first heading equal to the title is dropped (it is on the title
-    block already) and heading levels are moved up so the highest one becomes level 1."""
-    content = blocks(markdown)
+def plain_blocks(text: str) -> list[dict]:
+    """Plain text: one paragraph per blank-line separated part, line breaks kept."""
+    text = clean_text(text or "").replace("\r\n", "\n").replace("\r", "\n")
+    parts = [p.strip("\n") for p in re.split(r"\n\s*\n", text)]
+    return [{"type": "paragraph", "text": [{"text": p}]} for p in parts if p.strip()]
+
+
+def assemble(
+    content: list[dict], *, title: str, subtitle: str = "", date: str = "", kind: str = "bericht"
+) -> dict:
+    """A whole document from blocks: the first heading equal to the title is dropped (it is on
+    the title block already) and heading levels are moved up so the highest one becomes 1."""
     if content and content[0]["type"] == "heading":
         first = "".join(r["text"] for r in content[0]["text"]).strip()
         if first == title.strip():
@@ -211,7 +219,7 @@ def document(markdown: str, *, title: str, subtitle: str = "", date: str = "") -
             block["level"] = max(1, min(3, block["level"] - shift))
     result = {
         "version": VERSION,
-        "kind": "bericht",
+        "kind": kind,
         "title": clean_text(title).strip()[:300] or "Dokument",
         "blocks": content,
     }
@@ -220,3 +228,7 @@ def document(markdown: str, *, title: str, subtitle: str = "", date: str = "") -
     if date:
         result["date"] = date
     return validate(result)
+
+
+def document(markdown: str, *, title: str, subtitle: str = "", date: str = "") -> dict:
+    return assemble(blocks(markdown), title=title, subtitle=subtitle, date=date)
