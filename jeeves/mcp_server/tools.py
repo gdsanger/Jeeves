@@ -19,7 +19,7 @@ from jeeves.approvals.models import Proposal
 from jeeves.context import matters as context_matters
 from jeeves.context import service as context
 from jeeves.memory import service as memory
-from jeeves.orchestration import matters, outgoing_mail, support, todos
+from jeeves.orchestration import matters, outgoing_mail, support, support_agira, todos
 from jeeves.orchestration import search as global_search
 from jeeves.orchestration import service as orchestration
 from jeeves.orchestration.models import SupportCase, Task
@@ -732,6 +732,9 @@ def get_support_case(user, case_id: int):
         "files": [f["urn"] for f in support.files(case)],
         "matter_urn": case.matter_urn or None,
         "agira_item": case.agira_item,
+        "agira_issue": case.agira_issue,
+        # Where the followed Agira issue stands (ADR 0097), read by code, never by a model.
+        "agira": support_agira.as_dict(case),
         "assessment": case.assessment or None,
         "product": case.product or None,
         "summary": case.summary,

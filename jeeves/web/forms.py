@@ -189,6 +189,12 @@ class SupportAskForm(forms.Form):
     )
 
 
+class SupportAgiraLinkForm(forms.Form):
+    """Link a support case with an Agira issue that exists already (ADR 0097)."""
+
+    item = forms.IntegerField(label=_("Agira-Nummer"), min_value=1)
+
+
 class SupportAnswerMailForm(forms.Form):
     """The answer of a case without a mail as a new mail: mailbox and recipient are the
     person's choice (ADR 0074)."""

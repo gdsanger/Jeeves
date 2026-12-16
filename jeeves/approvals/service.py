@@ -404,6 +404,7 @@ def expire_due(now=None) -> int:
 
 
 OUTPUT_MAX_CHARS = 20_000
+OUTPUT_SCALAR_MAX = 200
 
 
 class _Unresolvable(Exception):
@@ -466,7 +467,18 @@ def _output(result) -> dict:
                 break
     if isinstance(data, dict) and set(data) == {"result"} and isinstance(data["result"], dict):
         data = data["result"]  # FastMCP wraps non-object return types
-    return data if len(json.dumps(data, default=str)) <= OUTPUT_MAX_CHARS else {}
+    if len(json.dumps(data, default=str)) <= OUTPUT_MAX_CHARS:
+        return data
+    # Too large (e.g. a created item echoing its long description): keep the short top-level
+    # values, which hold the ids later steps and follow-ups read (ADR 0097).
+    short = {
+        key: value
+        for key, value in data.items()
+        if isinstance(value, (bool, int, float))
+        or value is None
+        or (isinstance(value, str) and len(value) <= OUTPUT_SCALAR_MAX)
+    }
+    return short if len(json.dumps(short, default=str)) <= OUTPUT_MAX_CHARS else {}
 
 
 def execute(proposal: Proposal, *, client_factory=None) -> Proposal:

@@ -71,6 +71,14 @@ SYSTEM = {
         "cron": None,
         "args": None,
     },
+    # Support cases follow their Agira issue (ADR 0097): reads only, no model call.
+    "jeeves:support-agira": {
+        "func": "jeeves.orchestration.jobs.track_support_agira",
+        "schedule_type": Schedule.MINUTES,
+        "minutes": settings.JEEVES_SUPPORT_AGIRA_INTERVAL_MINUTES,
+        "cron": None,
+        "args": None,
+    },
     "jeeves:agira-merges": {
         "func": "jeeves.orchestration.jobs.reconcile_agira_merges",
         "schedule_type": Schedule.MINUTES,

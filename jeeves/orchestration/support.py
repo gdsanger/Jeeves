@@ -36,6 +36,9 @@ Costs are visible per case: the gateway books every model call with the run's or
   new mail through ``outgoing_mail`` (ADR 0074): the recipient is the one the person typed, the
   mailbox the one they picked; category C, sent once after approval.
 
+**Following the issue** (ADR 0097): once the issue proposal ran, the case is linked with the
+created Agira item and shows its status; that lives in ``jeeves.orchestration.support_agira``.
+
 **Taken over from Sentry** (ADR 0093): a ``sentry-to-agira`` analysis that stays hypothetical can
 become a case (``jeeves.orchestration.sentry.take_over``). Code writes the request from the
 Sentry data and the analysis; the case keeps the short id, one open case per Sentry issue. If the
@@ -761,6 +764,11 @@ def propose_issue(case: SupportCase, *, by_user) -> Proposal:
             raise OfferError("Das Issue braucht einen Titel.", reason="no_title")
         if _still_open(issue_proposal(case)):
             raise OfferError("Das Issue ist schon vorgeschlagen.", reason="already_proposed")
+        if case.agira_issue:
+            # The case follows its issue (ADR 0097); a second one would split the case.
+            raise OfferError(
+                "Der Fall ist schon mit einem Agira-Issue verknüpft.", reason="already_linked"
+            )
         found = targets(case)
         project, item_type = (
             _int_target(found.get("agira_project")),

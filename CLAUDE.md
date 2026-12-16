@@ -216,6 +216,12 @@ Contract tests that guard these rules are named after the rule
     case (end, refused calls, schema errors, closing text), shown to the person, never audited
     (ADR 0085). Its recent history reaches it only as a
     plain file code writes before `.git` is removed; it never gets git or a shell (ADR 0083).
+    A case follows its Agira issue only through `jeeves.orchestration.support_agira`: the issue
+    its proposal created is linked by code from the executed action's output (or the person
+    links a number), never named by a model; its status is read only with Agira's read tool
+    `get_item` (schedule `jeeves:support-agira`, time budget), a failed read keeps the last
+    status; where it waits is built at display time from the stored status and the Agira board
+    notices; a page view never calls Agira and nothing is written to Agira (ADR 0097).
   - Support rules are written in the app only through `jeeves.orchestration.support_rules`: an
     ordinary rule of `support-case` in one fixed shape (`result.product eq`, targets only); the
     Agira project and issue type are picked from Agira's read tools and checked against them, an

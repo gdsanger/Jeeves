@@ -294,6 +294,14 @@ JEEVES_FOLLOW_UP_SKILL = env("JEEVES_FOLLOW_UP_SKILL", default="follow-up-mail")
 # with the Claude Agent SDK. The research uses the API key above (not a subscription) and a
 # read-only GitHub token from the connection with this slug (kind "github").
 JEEVES_SUPPORT_SKILL = env("JEEVES_SUPPORT_SKILL", default="support-case")
+# A support case follows its Agira issue (ADR 0097), schedule ``jeeves:support-agira``: one
+# ``get_item`` read per followed case, the longest unread first, no new read once the budget is
+# spent. Budget plus one read within the connection timeout stays below the cluster timeout
+# (contract test). Closed cases are followed until their issue is closed, at most this many days.
+JEEVES_SUPPORT_AGIRA_INTERVAL_MINUTES = env.int("JEEVES_SUPPORT_AGIRA_INTERVAL_MINUTES", default=10)
+JEEVES_SUPPORT_AGIRA_BUDGET_SECONDS = 40
+JEEVES_SUPPORT_AGIRA_BATCH = 50
+JEEVES_SUPPORT_AGIRA_DAYS = env.int("JEEVES_SUPPORT_AGIRA_DAYS", default=90)
 # Writes skill drafts from a description in the Studio (ADR 0065); empty switches it off.
 JEEVES_SKILL_AUTHOR_SKILL = env("JEEVES_SKILL_AUTHOR_SKILL", default="author-skill")
 JEEVES_GITHUB_CONNECTION = env("JEEVES_GITHUB_CONNECTION", default="github")

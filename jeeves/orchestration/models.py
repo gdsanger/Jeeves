@@ -444,6 +444,19 @@ class CalendarEvent(models.Model):
         return f"{self.starts_at:%Y-%m-%d %H:%M} {self.title or self.show_as}"
 
 
+# Agira's item statuses as the support case shows them (ADR 0097).
+AGIRA_STATUS_LABELS = {
+    "Inbox": _("Inbox"),
+    "Backlog": _("Backlog"),
+    "Working": _("In Arbeit"),
+    "Review": _("Klärung"),
+    "Integrated": _("Integriert"),
+    "Testing": _("Umgesetzt"),
+    "ReadyForRelease": _("Bereit für Release"),
+    "Closed": _("Geschlossen"),
+}
+
+
 class SupportCase(models.Model):
     """A support request, bug report or feature request worked out from one source (ADR 0057).
 
@@ -480,6 +493,11 @@ class SupportCase(models.Model):
         APP = "app", _("Im Support-Bereich")
         CHAT = "chat", _("Aus dem Claude-Chat")
         SENTRY = "sentry", _("Aus einem Sentry-Fehler")
+
+    class AgiraOrigin(models.TextChoices):
+        NONE = "", _("–")
+        CREATED = "created", _("Aus diesem Fall angelegt")
+        LINKED = "linked", _("Von dir verknüpft")
 
     OPEN = (Status.ANALYSING, Status.READY, Status.FAILED)
     # Files a case started in the support area may carry (screenshots, logs, the customer's mail).
@@ -535,6 +553,23 @@ class SupportCase(models.Model):
     research_task_urn = models.CharField(max_length=200, blank=True)
     issue_proposal_urn = models.CharField(max_length=200, blank=True)
     answer_proposal_urn = models.CharField(max_length=200, blank=True)
+    # The case's own Agira issue (ADR 0097): the one its issue proposal created (read by code
+    # from the executed action's output) or one the person linked. Its status is read only by
+    # ``jeeves.orchestration.support_agira`` through Agira's read tool ``get_item``.
+    agira_issue = models.PositiveIntegerField(_("Agira-Issue des Falls"), null=True, blank=True)
+    agira_issue_origin = models.CharField(
+        max_length=10, choices=AgiraOrigin.choices, blank=True, default=""
+    )
+    agira_title = models.CharField(_("Titel in Agira"), max_length=300, blank=True)
+    agira_status = models.CharField(_("Status in Agira"), max_length=20, blank=True)
+    # When Jeeves first saw the current status; Agira's own last change.
+    agira_status_since = models.DateTimeField(null=True, blank=True)
+    agira_updated_at = models.DateTimeField(null=True, blank=True)
+    agira_checked_at = models.DateTimeField(null=True, blank=True)
+    # Why the last read gave nothing, as a code (metadata only); the last status stays.
+    agira_error = models.CharField(max_length=40, blank=True)
+    # Status changes as Jeeves saw them: ``[{"status": ..., "at": iso}]``, newest last, capped.
+    agira_history = models.JSONField(default=list, blank=True)
     analysed_at = models.DateTimeField(null=True, blank=True)
     edited_at = models.DateTimeField(null=True, blank=True)
     on_behalf_of = models.ForeignKey(
@@ -566,6 +601,15 @@ class SupportCase(models.Model):
     @property
     def title(self) -> str:
         return self.issue_title or self.source_title or self.source_urn
+
+    @property
+    def tracked_item(self) -> int | None:
+        """The Agira issue whose status the case follows: its own, else the person's reference."""
+        return self.agira_issue or self.agira_item
+
+    @property
+    def agira_status_label(self) -> str:
+        return str(AGIRA_STATUS_LABELS.get(self.agira_status, self.agira_status))
 
 
 class SupportCaseMessage(models.Model):
