@@ -6,9 +6,12 @@
   <h2>{% translate "Neue Mail" %}</h2>
   {% if mailboxes %}
   <p class="muted small">{% translate "Noch wird nichts gesendet: Jeeves legt einen Vorschlag an, du prüfst ihn (und kannst den Text noch als HTML bearbeiten) und gibst ihn frei. Erst dann geht die Mail aus dem gewählten Postfach raus, mit dessen Signatur." %}</p>
-  <form method="post" action="{% url 'web:mail_new' %}">{% csrf_token %}
+  <form method="post" action="{% url 'web:mail_new' %}" enctype="multipart/form-data">{% csrf_token %}
     {{ form.non_field_errors }}
     {% for field in form %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field.errors }}{{ field }}{% endfor %}
+    <label for="id_files">{% translate "Anhänge (optional)" %}</label>
+    <input type="file" name="files" id="id_files" multiple>
+    <p class="muted small">{% translate "Bis zu 10 Dateien, zusammen höchstens etwa 3 MB. Du kannst sie auch später im Vorschlag anhängen oder entfernen." %}</p>
     <div class="btns" style="margin-top:12px"><button class="btn primary">{% translate "Zur Freigabe vorlegen" %}</button></div>
   </form>
   {% else %}

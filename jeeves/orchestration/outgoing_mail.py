@@ -26,6 +26,10 @@ approves that proposal in the app; then Jeeves sends it, once.
 - **From the app** (``origin="app"``, "Neue Mail" on the dashboard): the same proposal, the
   mailbox picked by the person from ``senders()`` and passed as a named sender, the recipient
   typed by the person (ADR 0077).
+- **Files** (``attach_uploaded``, ADR 0098): a person uploads files on the proposal page (or
+  with "Neue Mail") before approving. They are stored like every upload and go into the action
+  as markers in the target argument ``attachments``; nothing is indexed or offered for them,
+  and the chat never names a file.
 """
 
 from __future__ import annotations
@@ -42,6 +46,7 @@ from jeeves.audit import service as audit
 from jeeves.connections.m365_tools import SUBJECT_MAX, TARGET_ARGS
 from jeeves.connections.models import Connection, Mailbox, MailMessage, Tool
 from jeeves.core.urn import URN, InvalidURN
+from jeeves.storage import service as storage
 
 from . import matters, todos
 
@@ -268,7 +273,7 @@ def propose(
         "connection": connection.slug,
         "tool": tool,
         "arguments": arguments,
-        "target_args": list(TARGET_ARGS[tool]),
+        "target_args": [arg for arg in TARGET_ARGS[tool] if arg in arguments],
         # What the proposal page shows first; Graph takes the reply's recipient from the mail.
         "shown": {"from": mailbox.address, "to": recipient, "subject": shown_subject},
     }
@@ -332,3 +337,30 @@ def send_view(proposal: Proposal) -> dict | None:
         "subject": arguments.get("subject") or shown.get("subject", ""),
         "tool": action.get("tool", ""),
     }
+
+
+def attach_uploaded(
+    proposal: Proposal, files, *, by_user, action_index: int, expected_fingerprint: str
+) -> Proposal:
+    """Store the files a person uploaded for a pending mail and attach them to its action
+    (ADR 0098). Every file is stored first; a refused one stops before anything is attached.
+    Stored files are not indexed: they are only what goes along with this mail."""
+    action = proposal.actions[action_index] if 0 <= action_index < len(proposal.actions) else {}
+    if proposal.status != Proposal.Status.PENDING or not approvals.can_attach(action):
+        raise approvals.ProposalError("Files cannot be attached here.", reason="not_attachable")
+    uploads = []
+    for uploaded in files:
+        try:
+            upload, _created = storage.store(uploaded, uploaded_by=by_user)
+        except storage.UploadRejected as exc:
+            raise approvals.ProposalError(str(exc), reason=f"file_{exc.reason}") from exc
+        uploads.append(upload)
+    if not uploads:
+        raise approvals.ProposalError("No file.", reason="no_file")
+    return approvals.attach_files(
+        proposal,
+        by_user=by_user,
+        action_index=action_index,
+        uploads=uploads,
+        expected_fingerprint=expected_fingerprint,
+    )

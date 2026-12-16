@@ -21,6 +21,11 @@ sender in the mail's thread, each saved in Drafts.
 They exist for mails Christian asks for in a chat (``jeeves.orchestration.outgoing_mail``) and
 run only as an action of a category C proposal a person approved in the app.
 
+``send_mail``, ``send_forward`` and ``reply_to_mail`` take ``attachments`` (ADR 0098): files a
+person attached on the proposal page before approving. It is a target argument, so a skill's
+model can never fill it; in the proposal each file is an upload marker, read only when the
+action runs. All files of one mail together stay below ``JEEVES_MAIL_ATTACHMENT_MAX_BYTES``.
+
 ``send_follow_up`` (ADR 0079) sends a reminder in the thread of a mail Christian sent
 (``jeeves.orchestration.follow_ups``), to that mail's one recipient. Recipient and mail are
 target arguments; the tool checks the recipient against the stored sent mail and refuses once
@@ -54,14 +59,14 @@ from .models import Connection, Mailbox, MailMessage, SentMail
 
 TARGET_ARGS = {
     "mark_mail": ["mail_urn"],
-    "reply_to_mail": ["mail_urn"],
+    "reply_to_mail": ["mail_urn", "attachments"],
     "trash_mail": ["mail_urn"],
     "draft_mail": ["mailbox_urn", "to"],
     "draft_mail_with_file": ["mailbox_urn", "to"],
     "forward_mail": ["mail_urn", "to"],
     "draft_reply": ["mail_urn"],
-    "send_mail": ["mailbox_urn", "to"],
-    "send_forward": ["mail_urn", "to"],
+    "send_mail": ["mailbox_urn", "to", "attachments"],
+    "send_forward": ["mail_urn", "to", "attachments"],
     "send_follow_up": ["sent_mail_urn", "to"],
     "list_calendar_events": [],
 }
@@ -97,6 +102,25 @@ MAIL_BODY_ARGS = {
     "send_follow_up": "text",
 }
 MAILBOX_URN = {"type": "string", "pattern": "^jeeves:mailbox:[0-9]+$"}
+# Files a person attached on the proposal page before approving (ADR 0098). A target argument:
+# set by the person (or code acting on the person's request), never by a model. In the proposal
+# each file is an upload marker; its bytes are read only when the action runs.
+ATTACHMENTS = {
+    "type": "array",
+    "maxItems": m365.MAIL_ATTACHMENTS_MAX,
+    "items": {
+        "type": "object",
+        "properties": {
+            "name": {"type": "string", "minLength": 1, "maxLength": 255},
+            "file": {"type": "string", "description": "The file's bytes, base64."},
+        },
+        "required": ["name", "file"],
+        "additionalProperties": False,
+    },
+    "description": "Optional. Files a person attached in the app before approving.",
+}
+# The tools that send at once and take ``attachments``.
+ATTACHMENT_TOOLS = ("send_mail", "reply_to_mail", "send_forward")
 SUBJECT_MAX = 255
 TOOLS = [
     ToolSpec(
@@ -117,7 +141,8 @@ TOOLS = [
         name="reply_to_mail",
         description=(
             "Send a reply to the sender of a mail, from the mailbox it arrived in, with the "
-            "mailbox's signature. The recipient is taken from the mail."
+            "mailbox's signature and any files a person attached. The recipient is taken from "
+            "the mail."
         ),
         input_schema={
             "type": "object",
@@ -125,6 +150,7 @@ TOOLS = [
                 "mail_urn": MAIL_URN,
                 "text": {"type": "string", "minLength": 1},
                 "html": HTML_BODY,
+                "attachments": ATTACHMENTS,
             },
             "required": ["mail_urn", "text"],
             "additionalProperties": False,
@@ -232,8 +258,8 @@ TOOLS = [
         name="send_mail",
         description=(
             "Send a new mail to one recipient from one of this tenant's mailboxes, with the "
-            "mailbox's signature; a copy stays in Sent Items. Sending cannot be undone: only "
-            "for a proposal Christian approved in the app."
+            "mailbox's signature and any files a person attached; a copy stays in Sent Items. "
+            "Sending cannot be undone: only for a proposal Christian approved in the app."
         ),
         input_schema={
             "type": "object",
@@ -243,6 +269,7 @@ TOOLS = [
                 "subject": {"type": "string", "minLength": 1, "maxLength": SUBJECT_MAX},
                 "text": {"type": "string", "minLength": 1},
                 "html": HTML_BODY,
+                "attachments": ATTACHMENTS,
             },
             "required": ["mailbox_urn", "to", "subject", "text"],
             "additionalProperties": False,
@@ -253,7 +280,8 @@ TOOLS = [
         name="send_forward",
         description=(
             "Forward a mail Jeeves received (with its attachments) to one recipient from the "
-            "mailbox it arrived in, with a comment and the mailbox's signature. Sending cannot "
+            "mailbox it arrived in, with a comment, the mailbox's signature and any files a "
+            "person attached. Sending cannot "
             "be undone: only for a proposal Christian approved in the app."
         ),
         input_schema={
@@ -263,6 +291,7 @@ TOOLS = [
                 "to": {"type": "string", "format": "email"},
                 "comment": {"type": "string"},
                 "html": HTML_BODY,
+                "attachments": ATTACHMENTS,
             },
             "required": ["mail_urn", "to", "comment"],
             "additionalProperties": False,
@@ -372,6 +401,9 @@ class M365Tools:
             return _error("Invalid subject.")
         if not isinstance(text, str) or not text.strip():
             return _error("Empty text.")
+        files = _files(arguments) if send else []
+        if isinstance(files, ToolResult):
+            return files
         attachment = None
         if with_file:
             attachment = _attachment(arguments)
@@ -381,11 +413,17 @@ class M365Tools:
         if send:
             try:
                 m365.send_mail(
-                    mailbox, to, subject, text, html=_edited_html(arguments), client=graph
+                    mailbox,
+                    to,
+                    subject,
+                    text,
+                    html=_edited_html(arguments),
+                    attachments=files,
+                    client=graph,
                 )
             except m365.GraphError as exc:
                 return _error(f"Graph error {exc.status or exc.code}.")
-            return _ok({"mailbox": mailbox.address, "to": to, "sent": True})
+            return _ok({"mailbox": mailbox.address, "to": to, "sent": True, **_names(files)})
         try:
             draft = m365.create_draft(
                 mailbox,
@@ -504,6 +542,9 @@ class M365Tools:
         mail = self._mail(arguments.get("mail_urn"))
         if mail is None:
             return _error("Mail not found in this connection.")
+        files = _files(arguments) if name in ATTACHMENT_TOOLS else []
+        if isinstance(files, ToolResult):
+            return files
         graph = self.graph or m365.GraphClient(self.connection)
         try:
             if name == "mark_mail":
@@ -517,8 +558,8 @@ class M365Tools:
                 if not isinstance(text, str) or not text.strip():
                     return _error("Empty reply.")
                 body = mail_html.body(arguments, "text")
-                m365.reply(mail.mailbox, mail.graph_id, body, client=graph)
-                return _ok({"mail_urn": str(mail.urn), "replied": True})
+                m365.reply(mail.mailbox, mail.graph_id, body, attachments=files, client=graph)
+                return _ok({"mail_urn": str(mail.urn), "replied": True, **_names(files)})
             if name == "draft_reply":
                 text = arguments.get("text")
                 if not isinstance(text, str) or not text.strip():
@@ -536,8 +577,10 @@ class M365Tools:
                     return _error("Invalid comment.")
                 body = mail_html.body(arguments, "comment")
                 if name == "send_forward":
-                    m365.send_forward(mail.mailbox, mail.graph_id, to, body, client=graph)
-                    return _ok({"mail_urn": str(mail.urn), "to": to, "sent": True})
+                    m365.send_forward(
+                        mail.mailbox, mail.graph_id, to, body, attachments=files, client=graph
+                    )
+                    return _ok({"mail_urn": str(mail.urn), "to": to, "sent": True, **_names(files)})
                 draft = m365.create_forward(mail.mailbox, mail.graph_id, to, body, client=graph)
                 return _ok({"mail_urn": str(mail.urn), "to": to, "draft": True, **draft})
             if name == "trash_mail":
@@ -575,6 +618,34 @@ def _attachment(arguments: dict) -> m365.Attachment | ToolResult:
         return _error("File too large for a mail draft.")
     content_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
     return m365.Attachment(name=filename.strip(), content_type=content_type, data=data)
+
+
+def _files(arguments: dict) -> list[m365.Attachment] | ToolResult:
+    """The files a person attached to a mail before approving it (ADR 0098), already resolved
+    to their bytes by the approval service. Together they must stay below
+    ``JEEVES_MAIL_ATTACHMENT_MAX_BYTES``: Graph refuses a request above about 4 MB, and larger
+    files would need an upload session."""
+    items = arguments.get("attachments")
+    if items is None:
+        return []
+    if not isinstance(items, list) or len(items) > m365.MAIL_ATTACHMENTS_MAX:
+        return _error("Invalid attachments.")
+    files, total = [], 0
+    for item in items:
+        if not isinstance(item, dict):
+            return _error("Invalid attachments.")
+        attachment = _attachment({"filename": item.get("name"), "file": item.get("file")})
+        if isinstance(attachment, ToolResult):
+            return attachment
+        total += len(attachment.data)
+        files.append(attachment)
+    if total > settings.JEEVES_MAIL_ATTACHMENT_MAX_BYTES:
+        return _error("Attachments too large for one mail.")
+    return files
+
+
+def _names(files) -> dict:
+    return {"attachments": [f.name for f in files]} if files else {}
 
 
 def _ok(data: dict) -> ToolResult:

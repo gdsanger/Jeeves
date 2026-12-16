@@ -380,10 +380,17 @@ class M365ReadOnlyContract(TestCase):
         # ADR 0056 adds two drafts: a forward (createForward) and a reply (createReply).
         # ADR 0074 adds sending a new mail (sendMail) and a forward (/forward) to one recipient.
         # ADR 0079 adds a reply to one named recipient (the follow-up on a sent mail).
+        # ADR 0098 adds a reply and a forward with files a person attached before approval.
         self.assertEqual(
             [method for method, _p, _c in m365.WRITE_ALLOW_LIST],
-            ["PATCH", "POST", "POST", "POST", "POST", "POST", "POST", "POST", "POST", "POST"],
+            ["PATCH"] + ["POST"] * 11,
         )
+        file = {
+            "@odata.type": "#microsoft.graph.fileAttachment",
+            "name": "beleg.pdf",
+            "contentType": "application/pdf",
+            "contentBytes": "JVBERg==",
+        }
         allowed = [
             ("PATCH", "/users/a/messages/1", {"categories": ["Jeeves"]}),
             ("POST", "/users/a/messages/1/reply", {"comment": "x"}),
@@ -418,6 +425,33 @@ class M365ReadOnlyContract(TestCase):
                     "saveToSentItems": True,
                 },
             ),
+            (
+                "POST",
+                "/users/a/sendMail",
+                {
+                    "message": {
+                        "subject": "Nachfrage",
+                        "body": {"contentType": "Text", "content": "Hallo"},
+                        "toRecipients": [{"emailAddress": {"address": "b@example.org"}}],
+                        "attachments": [file],
+                    },
+                    "saveToSentItems": True,
+                },
+            ),
+            (
+                "POST",
+                "/users/a/messages/1/reply",
+                {"comment": "x", "message": {"attachments": [file]}},
+            ),
+            (
+                "POST",
+                "/users/a/messages/1/forward",
+                {
+                    "comment": "x",
+                    "toRecipients": [{"emailAddress": {"address": "b@example.org"}}],
+                    "message": {"attachments": [file]},
+                },
+            ),
         ]
         for call in allowed:
             self.assertTrue(self._allowed(*call), call)
@@ -433,6 +467,13 @@ class M365ReadOnlyContract(TestCase):
             ("POST", "/users/a/messages/1/reply", {"comment": "x", "toRecipients": []}),
             ("POST", "/users/a/messages/1/send", {}),
             ("POST", "/users/a/sendMail", {"message": {}}),
+            # files only as file attachments, never with recipients of their own (ADR 0098)
+            ("POST", "/users/a/messages/1/reply", {"comment": "x", "message": {"attachments": []}}),
+            (
+                "POST",
+                "/users/a/messages/1/reply",
+                {"comment": "x", "message": {"attachments": [{**file, "@odata.type": "x"}]}},
+            ),
         ]
         for call in refused:
             self.assertFalse(self._allowed(*call), call)

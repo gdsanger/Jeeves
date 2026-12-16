@@ -64,6 +64,7 @@ urlpatterns = [
     path("eingang/<int:pk>/ablehnen/", views.proposal_reject, name="proposal_reject"),
     path("eingang/<int:pk>/korrigieren/", views.proposal_correct, name="proposal_correct"),
     path("eingang/<int:pk>/mailtext/", views.proposal_mail_body, name="proposal_mail_body"),
+    path("eingang/<int:pk>/anhaenge/", views.proposal_files, name="proposal_files"),
     path(
         "eingang/<int:pk>/erneut-vorschlagen/",
         views.proposal_repropose,

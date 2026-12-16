@@ -44,7 +44,9 @@ Contract tests that guard these rules are named after the rule
     the mail's thread (`createReply`).
     Nothing is ever hard-deleted or moved elsewhere; a skill's draft is sent by Christian in
     Outlook. Besides that reply only a chat mail is sent (`send_mail`, `send_forward`, one
-    recipient each, ADR 0074), a follow-up in the thread of a sent mail to its one recipient
+    recipient each, ADR 0074; files only as a person attached them before approval, as upload
+    markers in the target argument `attachments`, ADR 0098), a follow-up in the thread of a sent
+    mail to its one recipient
     (`send_follow_up`, ADR 0079) and the morning briefing to Christian himself (ADR 0080);
     calendars are only read (ADR 0049). All are
     built-in tools behind the tool gate (`jeeves.connections.m365_tools`); the recipient comes

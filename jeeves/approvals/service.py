@@ -19,7 +19,8 @@ from django.utils import timezone
 from jeeves.audit import service as audit
 from jeeves.audit.models import AuditEntry
 from jeeves.connections import mail_html
-from jeeves.connections.m365_tools import MAIL_BODY_ARGS
+from jeeves.connections.m365 import MAIL_ATTACHMENTS_MAX
+from jeeves.connections.m365_tools import ATTACHMENT_TOOLS, MAIL_BODY_ARGS
 from jeeves.connections.mcp_client import McpError
 from jeeves.connections.models import Connection
 from jeeves.connections.tools import ToolRefused, call_tool, limit_reached
@@ -311,6 +312,130 @@ def correct_mail_body(
     )
 
 
+def can_attach(action: dict) -> bool:
+    """Whether a person may attach files to this mail action before approving it (ADR 0098):
+    a mail that is sent at once from a Microsoft 365 mailbox."""
+    return action.get("tool") in ATTACHMENT_TOOLS and bool(mail_body_key(action))
+
+
+def _attached_urn(item) -> str:
+    marker = item.get("file") if isinstance(item, dict) else None
+    urn = marker.get("$file") if isinstance(marker, dict) else None
+    return urn if isinstance(urn, str) else ""
+
+
+def _upload_ids(urns) -> list[int]:
+    ids = [urn.removeprefix("jeeves:upload:") for urn in urns if urn.startswith("jeeves:upload:")]
+    return [int(i) for i in ids if i.isdigit()]
+
+
+def mail_attachments(action: dict) -> list[dict]:
+    """The files attached to a mail action, as the proposal page lists them."""
+    items = (action.get("arguments") or {}).get("attachments") or []
+    urns = [_attached_urn(item) for item in items]
+    uploads = {str(u.urn): u for u in Upload.objects.filter(pk__in=_upload_ids(urns))}
+    return [
+        {
+            "position": position,
+            "name": item.get("name", "") if isinstance(item, dict) else "",
+            "upload": uploads.get(urn),
+        }
+        for position, (item, urn) in enumerate(zip(items, urns, strict=True))
+    ]
+
+
+def _set_attachments(
+    proposal: Proposal, *, by_user, action_index: int, change, expected_fingerprint: str, audit_as
+) -> Proposal:
+    with transaction.atomic():
+        proposal = Proposal.objects.select_for_update().get(pk=proposal.pk)
+        if proposal.status != Proposal.Status.PENDING:
+            raise ProposalError("Proposal is not pending.", reason="not_pending")
+        if expected_fingerprint != proposal.fingerprint:
+            raise ProposalError("Proposal changed since it was shown.", reason="stale")
+        actions = list(proposal.actions)
+        if not 0 <= action_index < len(actions) or not can_attach(actions[action_index]):
+            raise ProposalError("Files cannot be attached to this action.", reason="not_attachable")
+        action = dict(actions[action_index])
+        arguments = dict(action["arguments"])
+        items = change(list(arguments.get("attachments") or []))
+        targets = [t for t in action.get("target_args") or [] if t != "attachments"]
+        if items:
+            arguments["attachments"] = items
+            targets.append("attachments")
+        else:
+            arguments.pop("attachments", None)
+        action["arguments"] = arguments
+        action["target_args"] = targets
+        actions[action_index] = action
+        proposal.actions = actions
+        proposal.fingerprint = fingerprint(proposal.category, actions)
+        proposal.save(update_fields=["actions", "fingerprint"])
+    audit.record(
+        action=audit_as,
+        actor_user=by_user,
+        on_behalf_of=by_user,
+        object_urn=proposal.urn,
+        skill=proposal.skill,
+        details={"action_index": action_index, "files": len(items)},
+    )
+    return proposal
+
+
+def attach_files(
+    proposal: Proposal, *, by_user, action_index: int, uploads, expected_fingerprint: str
+) -> Proposal:
+    """A person attaches stored files to a pending mail action (ADR 0098). Only markers go into
+    the proposal; the bytes are read when the action runs. The fingerprint changes, so an older
+    view can no longer approve. Together the files must fit into one Graph request."""
+    uploads = list(uploads)
+
+    def change(items):
+        known = {_attached_urn(item) for item in items}
+        for upload in uploads:
+            if str(upload.urn) not in known:
+                items.append({"name": upload.original_name, "file": {"$file": str(upload.urn)}})
+                known.add(str(upload.urn))
+        if len(items) > MAIL_ATTACHMENTS_MAX:
+            raise ProposalError("Too many files.", reason="too_many_files")
+        sizes = Upload.objects.filter(pk__in=_upload_ids(known)).values_list("size", flat=True)
+        total = sum(sizes)
+        if total > settings.JEEVES_MAIL_ATTACHMENT_MAX_BYTES:
+            raise ProposalError("Files too large for one mail.", reason="files_too_large")
+        return items
+
+    return _set_attachments(
+        proposal,
+        by_user=by_user,
+        action_index=action_index,
+        change=change,
+        expected_fingerprint=expected_fingerprint,
+        audit_as="approvals.files_attached",
+    )
+
+
+def detach_file(
+    proposal: Proposal, *, by_user, action_index: int, position: int, expected_fingerprint: str
+) -> Proposal:
+    """A person removes one attached file from a pending mail action (ADR 0098). The stored
+    file stays; only the mail no longer carries it."""
+
+    def change(items):
+        if not 0 <= position < len(items):
+            raise ProposalError("No such file.", reason="no_file")
+        del items[position]
+        return items
+
+    return _set_attachments(
+        proposal,
+        by_user=by_user,
+        action_index=action_index,
+        change=change,
+        expected_fingerprint=expected_fingerprint,
+        audit_as="approvals.file_detached",
+    )
+
+
 # Refusals that stop an action before it leaves Jeeves: nothing was written anywhere, so a new
 # proposal with the same actions cannot do anything twice.
 NOT_SENT = {
@@ -438,7 +563,7 @@ def _previous(path: str, outputs: dict[int, dict]):
     return value
 
 
-def _expand(arguments: dict, outputs: dict[int, dict]) -> dict:
+def _expand(arguments: dict, outputs: dict[int, dict], targets=()) -> dict:
     """Replace file and previous-output markers (set by the skill runner) right before the
     call. File bytes never sit in a proposal; the proposal's fingerprint covers the URN, and
     uploads are content-addressed, so the bytes cannot change behind an approval."""
@@ -448,6 +573,20 @@ def _expand(arguments: dict, outputs: dict[int, dict]) -> dict:
             value = _file_base64(value["$file"])
         elif isinstance(value, dict) and set(value) == {"$previous"}:
             value = _previous(value["$previous"], outputs)
+        elif isinstance(value, list) and key in targets:
+            # Files a person attached to a mail (ADR 0098): a list of objects whose ``file`` is
+            # a marker. Only in a target argument (never model output), one level, file markers.
+            value = [
+                {
+                    k: _file_base64(v["$file"])
+                    if isinstance(v, dict) and set(v) == {"$file"}
+                    else v
+                    for k, v in item.items()
+                }
+                if isinstance(item, dict)
+                else item
+                for item in value
+            ]
         expanded[key] = value
     return expanded
 
@@ -506,7 +645,7 @@ def execute(proposal: Proposal, *, client_factory=None) -> Proposal:
         status = ActionExecution.Status.OK
         output = {}
         try:
-            arguments = _expand(action["arguments"], outputs)
+            arguments = _expand(action["arguments"], outputs, set(action.get("target_args") or ()))
             connection = Connection.objects.get(slug=action["connection"])
             client = client_factory(connection) if client_factory else None
             result = call_tool(
