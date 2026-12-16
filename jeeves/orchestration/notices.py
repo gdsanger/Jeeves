@@ -135,6 +135,15 @@ def parse_agira_queue_case(case: dict, _connection: Connection | None = None) ->
         detail=detail[:300],
         url=_link(case.get("job_url")),
         links=links,
+        # The item lets a support case show where its issue waits (ADR 0097).
+        data={
+            "job_id": job_id,
+            "item_id": item["id"]
+            if isinstance(item.get("id"), int) and not isinstance(item.get("id"), bool)
+            else None,
+            "column": _text(case.get("column"), 20),
+            "pr_url": pr_url,
+        },
     )
 
 

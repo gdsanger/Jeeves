@@ -3,6 +3,7 @@
     {% if c.assessment %}<span class="tag">{{ c.get_assessment_display }}</span>{% endif %}
     {% if c.product %}<span class="tag ctx">{{ c.product }}</span>{% endif %}
     <span class="tag{% if c.status == 'failed' %} status-error{% elif c.status == 'analysing' %} status-pending{% endif %}">{{ c.get_status_display }}</span>
+    {% if c.tracked_item %}<span class="tag{% if c.agira_status == 'Review' %} status-error{% elif c.agira_status == 'Closed' %} ok{% endif %}" title="{% translate 'Stand in Agira' %}">{% translate "Agira" %} #{{ c.tracked_item }}{% if c.agira_status %} · {{ c.agira_status_label }}{% endif %}</span>{% endif %}
     {% if c.research == 'running' %}<span class="tag status-pending">{% translate "Code-Recherche läuft" %}</span>{% elif c.research == 'done' %}<span class="tag ok">{% translate "Code recherchiert" %}</span>{% endif %}
   </div>
   <div class="s small muted">{{ c.get_origin_display }}{% if c.source_urn %} · {{ c.source_title }}{% endif %} · {{ c.created_at|date:"d.m. H:i" }}{% if c.cost_total %} · {{ c.cost_total|floatformat:2 }} €{% endif %}</div>

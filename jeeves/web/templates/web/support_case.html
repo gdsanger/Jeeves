@@ -24,7 +24,7 @@
   <div class="btns">
     {% if case.is_open %}
       {% if case.status == "ready" %}
-        {% if case.issue_title %}<form method="post" action="{% url 'web:support_action' case.pk 'issue' %}" class="inline">{% csrf_token %}<button class="btn primary"{% if 'agira_project' in missing_rule or 'agira_type' in missing_rule %} disabled{% endif %}>{% translate "Issue in Agira vorschlagen" %}</button></form>{% endif %}
+        {% if case.issue_title and not case.agira_issue %}<form method="post" action="{% url 'web:support_action' case.pk 'issue' %}" class="inline">{% csrf_token %}<button class="btn primary"{% if 'agira_project' in missing_rule or 'agira_type' in missing_rule %} disabled{% endif %}>{% translate "Issue in Agira vorschlagen" %}</button></form>{% endif %}
         {% if case.is_mail and case.answer_text %}<form method="post" action="{% url 'web:support_action' case.pk 'antwort' %}" class="inline">{% csrf_token %}<button class="btn">{% translate "Antwort als Entwurf vorschlagen" %}</button></form>{% endif %}
         {% if not case.is_mail and case.answer_text and has_mailboxes %}<a class="btn" href="#antwort-mail">{% translate "Antwort als Mail vorschlagen" %}</a>{% endif %}
       {% endif %}
@@ -35,6 +35,33 @@
   {% if issue_proposal %}<p class="small">{% translate "Issue-Vorschlag:" %} <a href="{% url 'web:proposal' issue_proposal.pk %}">{{ issue_proposal.title }}</a> <span class="tag status-{{ issue_proposal.status }}">{{ issue_proposal.get_status_display }}</span></p>{% endif %}
   {% if answer_proposal %}<p class="small">{% translate "Antwort-Vorschlag:" %} <a href="{% url 'web:proposal' answer_proposal.pk %}">{{ answer_proposal.title }}</a> <span class="tag status-{{ answer_proposal.status }}">{{ answer_proposal.get_status_display }}</span></p>{% endif %}
 </section>
+
+{% if agira %}<section class="card{% if agira.waiting_on == 'you' %} needs{% endif %}" id="agira">
+  <h2>{% translate "Stand in Agira" %}</h2>
+  <div class="s">
+    {% if agira.url %}<a class="tag" href="{{ agira.url }}" target="_blank" rel="noopener noreferrer">{% translate "Agira" %} #{{ agira.item }} ↗</a>{% else %}<span class="tag">{% translate "Agira" %} #{{ agira.item }}</span>{% endif %}
+    {% if agira.status %}<span class="tag{% if agira.waiting_on == 'you' %} status-error{% elif agira.waiting_on == 'done' %} ok{% else %} status-pending{% endif %}">{{ agira.label }}</span>{% endif %}
+    {% if agira.title %}<span class="small">{{ agira.title }}</span>{% endif %}
+    <span class="muted small">{% if agira.own %}{{ agira.origin }}{% else %}{% translate "Deine Angabe beim Anlegen" %}{% endif %}</span>
+  </div>
+  <p>{{ agira.text }}{% if agira.since %} <span class="muted small">{% blocktranslate with d=agira.since|date:"d.m. H:i" %}(so seit {{ d }}){% endblocktranslate %}</span>{% endif %}</p>
+  {% if agira.job_text %}<p>{{ agira.job_text }}{% if agira.job_url %} <a href="{{ agira.job_url }}" target="_blank" rel="noopener noreferrer">{% translate "Job ansehen" %}</a>{% endif %}{% if agira.pr_url %} · <a href="{{ agira.pr_url }}" target="_blank" rel="noopener noreferrer">{% translate "Pull Request" %}</a>{% endif %}</p>{% endif %}
+  {% if agira.answer_hint %}<p class="why">{% translate "Das Issue ist umgesetzt. Zeit für eine Antwort an den Kunden, oder den Fall abschließen." %}</p>{% endif %}
+  {% if agira.error %}<p class="why">{% translate "Die letzte Abfrage hat nicht geklappt:" %} {{ agira_error_text }} {% translate "Der zuletzt gelesene Stand bleibt stehen." %}</p>{% endif %}
+  {% if not agira.readable %}<p class="muted small">{% translate "Jeeves liest den Stand erst, wenn das Agira-Werkzeug get_item als „Lesend“ eingestuft ist." %}</p>{% endif %}
+  {% if agira.history %}<details><summary class="muted small">{% translate "Verlauf" %}</summary><ul class="small">{% for h in agira.history %}<li>{{ h.at|date:"d.m.Y H:i" }} · {{ h.label }}</li>{% endfor %}</ul></details>{% endif %}
+  <p class="muted small">{% if agira.checked_at %}{% blocktranslate with d=agira.checked_at|date:"d.m. H:i" %}Zuletzt abgefragt {{ d }}.{% endblocktranslate %}{% endif %}{% if agira.updated_at %} {% blocktranslate with d=agira.updated_at|date:"d.m. H:i" %}In Agira zuletzt geändert {{ d }}.{% endblocktranslate %}{% endif %}</p>
+  <div class="btns">
+    {% if agira.readable %}<form method="post" action="{% url 'web:support_action' case.pk 'agira-abfragen' %}" class="inline">{% csrf_token %}<button class="btn">{% translate "Jetzt abfragen" %}</button></form>{% endif %}
+    {% if agira.own %}<form method="post" action="{% url 'web:support_action' case.pk 'agira-loesen' %}" class="inline">{% csrf_token %}<button class="btn no">{% translate "Verknüpfung lösen" %}</button></form>{% endif %}
+  </div>
+</section>{% endif %}
+
+{% if not case.agira_issue and case.status != "analysing" %}<section class="card">
+  <h2>{% translate "Mit Agira-Issue verknüpfen" %}</h2>
+  <p class="muted small">{% translate "Ein Issue, das „Issue in Agira vorschlagen“ anlegt, verknüpft Jeeves von selbst. Gibt es das Issue schon, trag hier seine Nummer ein; der Fall zeigt dann dessen Stand." %}</p>
+  <form method="post" action="{% url 'web:support_agira_link' case.pk %}" class="inline">{% csrf_token %}{{ agira_link_form.item }} <button class="btn">{% translate "Verknüpfen" %}</button></form>
+</section>{% endif %}
 
 {% if missing_rule %}<section class="card needs">
   <h2>{% translate "Regel fehlt" %}</h2>

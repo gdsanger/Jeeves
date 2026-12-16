@@ -32,6 +32,7 @@ from . import (
     service,
     skill_authoring,
     support,
+    support_agira,
     todos,
     vision,
     web_research,
@@ -273,6 +274,14 @@ def run_briefing() -> None:
 
 def reconcile_agira_merges() -> None:
     reconcile.reconcile_agira_merges()
+
+
+def track_support_agira() -> None:
+    support_agira.run()
+
+
+def track_support_agira_case(case_id: int) -> None:
+    support_agira.track_one(case_id)
 
 
 def ingest_mail(mail_id: int) -> None:

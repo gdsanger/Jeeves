@@ -47,6 +47,7 @@ from jeeves.orchestration import (
     skill_authoring,
     sources,
     support,
+    support_agira,
     support_rules,
     todos,
     web_research,
@@ -105,6 +106,7 @@ from .forms import (
     SourceMailForm,
     SourceSearchForm,
     StructureForm,
+    SupportAgiraLinkForm,
     SupportAnswerMailForm,
     SupportAskForm,
     SupportCaseForm,
@@ -2448,6 +2450,8 @@ def support_start(request):
 @login_required
 def support_case(request, pk: int):
     case = get_object_or_404(SupportCase, pk=pk, on_behalf_of=request.user)
+    # Code links the issue the case's proposal created; a database read, never a call to Agira.
+    support_agira.link_created_issue(case)
     if request.method == "POST":
         form = SupportCaseForm(request.POST, instance=SupportCase.objects.get(pk=case.pk))
         if form.is_valid():
@@ -2493,6 +2497,9 @@ def support_case(request, pk: int):
             "error_text": SUPPORT_ERRORS.get(case.error_type, case.error_type),
             "research_error_text": SUPPORT_ERRORS.get(case.research_error, case.research_error),
             "source_link": _source_link(case.source_urn),
+            "agira": support_agira.progress(case),
+            "agira_link_form": SupportAgiraLinkForm(),
+            "agira_error_text": SUPPORT_AGIRA_ERRORS.get(case.agira_error, case.agira_error),
         },
     )
 
@@ -2548,6 +2555,8 @@ def support_answer_mail(request, pk: int):
 
 
 SUPPORT_ACTIONS = {
+    "agira-abfragen": support_agira.refresh,
+    "agira-loesen": support_agira.unlink,
     "recherche": support.start_research,
     "issue": support.propose_issue,
     "antwort": support.propose_answer,
@@ -2556,6 +2565,8 @@ SUPPORT_ACTIONS = {
     "abschliessen": support.close,
 }
 SUPPORT_DONE = {
+    "agira-abfragen": gettext_lazy("Ich frage den Stand in Agira ab. Gleich neu laden."),
+    "agira-loesen": gettext_lazy("Die Verknüpfung ist gelöst. In Agira ändert sich nichts."),
     "recherche": gettext_lazy(
         "Sehr wohl, ich sehe mir den Code an (nur lesend). Das dauert einige Minuten."
     ),
@@ -2564,6 +2575,31 @@ SUPPORT_DONE = {
     "uebernehmen": gettext_lazy("Das Ergebnis steht jetzt im Issue-Entwurf."),
     "neu": gettext_lazy("Ich arbeite den Fall neu aus. Deine Änderungen bleiben."),
     "abschliessen": gettext_lazy("Fall abgeschlossen."),
+}
+
+
+@login_required
+@require_POST
+def support_agira_link(request, pk: int):
+    """Link the case with an Agira issue that exists already (ADR 0097)."""
+    case = get_object_or_404(SupportCase, pk=pk, on_behalf_of=request.user)
+    form = SupportAgiraLinkForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, _("Die Agira-Nummer ist ungültig."))
+    else:
+        try:
+            support_agira.link(case, form.cleaned_data["item"], by_user=request.user)
+        except orchestration.OfferError as exc:
+            _support_problem(request, exc)
+        else:
+            messages.success(request, _("Verknüpft. Ich lese den Stand aus Agira."))
+    return redirect("web:support_case", pk=case.pk)
+
+
+SUPPORT_AGIRA_ERRORS = {
+    "not_found": gettext_lazy("Agira kennt dieses Issue nicht oder hat die Abfrage abgelehnt."),
+    "unreadable": gettext_lazy("Agiras Antwort war nicht lesbar."),
+    "timeout": gettext_lazy("Agira hat nicht rechtzeitig geantwortet."),
 }
 
 
