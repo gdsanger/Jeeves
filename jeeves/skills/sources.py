@@ -20,10 +20,17 @@ classified *read* or a call fails, the section says so and the run goes on. Noth
   tool, so code ranks the compact item list (``list_items_overview``: open items and items closed
   in the last 90 days, all projects) by shared words with the source and fetches the best few in
   full (``get_item``: description and solution). The model only reads the result.
+- ``agira_item``: the Agira item a person named as the reference of a support case
+  (``inputs.agira_item``, ADR 0078), read with ``get_item`` (title, status, description,
+  solution). The number is the person's, never a model's.
 - ``skill_catalogue``: what a new skill can build on (existing skills, the tool catalogue with
   its classifications, models with a price, the format reference), for the skill that writes
   skills in the Studio (``jeeves.skills.catalogue``, ADR 0068). Read from the database and the
   repository only; no tool call.
+- ``web`` and ``web_findings``: one round of a web research and what earlier rounds found
+  (``jeeves.skills.web_sources``, ADR 0087). Only these get the run's task, the task's own
+  inputs and the run's URN. ``research_background``: the matter, sources and background text
+  Christian gave a research, for its report.
 """
 
 from __future__ import annotations
@@ -36,9 +43,10 @@ from jeeves.connections.mcp_client import McpError, ToolResult
 from jeeves.connections.models import Connection, Tool
 from jeeves.connections.tools import ToolRefused, call_tool
 from jeeves.context import service as context
+from jeeves.core.urn import URN, InvalidURN
 from jeeves.rules.engine import Facts, decide
 
-from . import catalogue
+from . import catalogue, web_sources
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +55,8 @@ SENTRY_TOOL = "get_issue_details"
 AGIRA_CONNECTION = "agira"
 AGIRA_TOOL = "list_open_items"
 AGIRA_PROJECTS_TOOL = "list_projects"
+AGIRA_TYPES_TOOL = "list_item_types"
+AGIRA_MAX_TYPES = 100
 AGIRA_MAX_PROJECTS = 100
 TODO_QUERY_CHARS = 500
 SENTRY_MAX_CHARS = 12_000
@@ -58,8 +68,10 @@ AGIRA_ITEM_TOOL = "get_item"
 AGIRA_SIMILAR_LINES = 12
 AGIRA_SIMILAR_DETAILS = 3
 AGIRA_DETAIL_CHARS = 2_500
+AGIRA_ITEM_CHARS = 6_000
 SOURCE_QUERY_CHARS = 600
 _WORD = re.compile(r"[\wäöüÄÖÜß]{4,}")
+_REPO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9_.][A-Za-z0-9_.-]{0,99}$")
 
 
 def _read_tool(slug: str, tool_name: str) -> Connection | None:
@@ -122,8 +134,15 @@ def _todo_urn(inputs: dict) -> str:
 
 
 def _source_urn(inputs: dict) -> str:
+    """Any source URN Jeeves knows (``jeeves:…`` or an Outline document ``outline:…``)."""
     urn = inputs.get("source_urn")
-    return urn if isinstance(urn, str) and urn.startswith("jeeves:") else ""
+    if not isinstance(urn, str) or not urn:
+        return ""
+    try:
+        URN.parse(urn)
+    except InvalidURN:
+        return ""
+    return urn
 
 
 def _query(inputs: dict) -> str:
@@ -135,14 +154,18 @@ def _query(inputs: dict) -> str:
         title = inputs.get("title") if isinstance(inputs.get("title"), str) else ""
         text = context.text_for(source, max_chars=SOURCE_QUERY_CHARS)
         return " ".join(f"{title} {text}".split())[:500]
-    parts = [inputs.get(key) for key in ("title", "sentry_culprit")]
-    return " ".join(p for p in parts if isinstance(p, str) and p).strip()[:500]
+    parts = [inputs.get(key) for key in ("title", "sentry_culprit", "request")]
+    return " ".join(" ".join(p for p in parts if isinstance(p, str) and p).split())[:500]
 
 
 def _own_urns(inputs: dict) -> set[str]:
     """The sources the skill already gets in their own section; search leaves them out."""
     keys = ("todo_urn", "mail_urn", "upload_urn", "source_urn")
-    return {v for k in keys if isinstance(v := inputs.get(k), str) and v}
+    own = {v for k in keys if isinstance(v := inputs.get(k), str) and v}
+    more = inputs.get("upload_urns")
+    if isinstance(more, list):
+        own |= {v for v in more if isinstance(v, str) and v}
+    return own
 
 
 def search(inputs: dict, *, on_behalf_of, contexts=(), skill: str = "") -> str:
@@ -211,6 +234,65 @@ def _project_line(project: dict) -> str:
         return ""
     status = project.get("status") if isinstance(project.get("status"), str) else ""
     return f"#{project_id} {' '.join(name.split())[:120]}" + (f" [{status}]" if status else "")
+
+
+def agira_project_list(on_behalf_of) -> list[dict] | str:
+    """Agira's projects as ``[{"id", "name", "status"}]`` through the *read* tool
+    ``list_projects``, or a short German reason why there are none. Used where a person picks a
+    project (a matter's Agira project, ADR 0084); the person's pick is checked against it."""
+    answer = _call(AGIRA_CONNECTION, AGIRA_PROJECTS_TOOL, {}, on_behalf_of)
+    if isinstance(answer, str):
+        return answer
+    projects = []
+    for project in _items(answer):
+        if not isinstance(project, dict):
+            continue
+        project_id, name = project.get("id"), project.get("name") or project.get("title")
+        if not isinstance(project_id, int) or isinstance(project_id, bool):
+            continue
+        if not isinstance(name, str) or not name.strip():
+            continue
+        status = project.get("status") if isinstance(project.get("status"), str) else ""
+        projects.append(
+            {
+                "id": project_id,
+                "name": " ".join(name.split())[:200],
+                "status": status,
+                "github_repo": _github_repo(project),
+            }
+        )
+    return projects[:AGIRA_MAX_PROJECTS]
+
+
+def _github_repo(project: dict) -> str:
+    """``owner/repo`` as Agira's project names it, or ``""``. Only a shape a repository can
+    have; whether it is the right one is the person's call where it is used."""
+    owner, repo = project.get("github_owner"), project.get("github_repo")
+    if not isinstance(owner, str) or not isinstance(repo, str):
+        return ""
+    value = f"{owner.strip()}/{repo.strip()}"
+    return value if _REPO.match(value) and ".." not in value else ""
+
+
+def agira_item_type_list(on_behalf_of) -> list[dict] | str:
+    """Agira's active item types as ``[{"id", "name", "key"}]`` through the *read* tool
+    ``list_item_types``, or a short German reason why there are none. ``id`` is the ``type_id``
+    of ``create_item``; used where a person picks the type of a support rule (ADR 0086)."""
+    answer = _call(AGIRA_CONNECTION, AGIRA_TYPES_TOOL, {}, on_behalf_of)
+    if isinstance(answer, str):
+        return answer
+    types = []
+    for item_type in _items(answer):
+        if not isinstance(item_type, dict):
+            continue
+        type_id, name = item_type.get("id"), item_type.get("name")
+        if not isinstance(type_id, int) or isinstance(type_id, bool):
+            continue
+        if not isinstance(name, str) or not name.strip():
+            continue
+        key = item_type.get("key") if isinstance(item_type.get("key"), str) else ""
+        types.append({"id": type_id, "name": " ".join(name.split())[:100], "key": key[:100]})
+    return types[:AGIRA_MAX_TYPES]
 
 
 def agira_projects(inputs: dict, *, on_behalf_of, contexts=(), skill: str = "") -> str:
@@ -314,6 +396,30 @@ def agira_similar(inputs: dict, *, on_behalf_of, contexts=(), skill: str = "") -
     return "<agira_similar>\n" + "\n\n".join(blocks) + "\n</agira_similar>"
 
 
+def agira_item(inputs: dict, *, on_behalf_of, contexts=(), skill: str = "") -> str:
+    item_id = inputs.get("agira_item")
+    if not isinstance(item_id, int) or isinstance(item_id, bool) or item_id < 1:
+        return ""
+    answer = _call(AGIRA_CONNECTION, AGIRA_ITEM_TOOL, {"item_id": item_id}, on_behalf_of)
+    if isinstance(answer, str):
+        return f'<agira_item id="{item_id}">\n(Agira-Item {answer}.)\n</agira_item>'
+    data = answer.structured if isinstance(answer.structured, dict) else None
+    if data is None:
+        values = [v for v in _items(answer) if isinstance(v, dict)]
+        data = values[0] if values else {}
+    if isinstance(data.get("result"), dict):
+        data = data["result"]
+    if not data:
+        text = _shorten(_result_text(answer), AGIRA_DETAIL_CHARS)
+        return f'<agira_item id="{item_id}">\n{text}\n</agira_item>'
+    parts = [_similar_line({**data, "id": item_id})]
+    for key, label in (("description", "Beschreibung"), ("solution_description", "Lösung")):
+        value = data.get(key)
+        if isinstance(value, str) and value.strip():
+            parts.append(f"{label}:\n{_shorten(value.strip(), AGIRA_ITEM_CHARS)}")
+    return f'<agira_item id="{item_id}">\n' + "\n".join(parts) + "\n</agira_item>"
+
+
 def skill_catalogue(inputs: dict, *, on_behalf_of, contexts=(), skill: str = "") -> str:
     return catalogue.section()
 
@@ -324,15 +430,40 @@ BUILDERS = {
     "agira_open_items": agira_open_items,
     "agira_projects": agira_projects,
     "agira_similar": agira_similar,
+    "agira_item": agira_item,
     "skill_catalogue": skill_catalogue,
+    "web": web_sources.web,
+    "web_findings": web_sources.web_findings,
+    "research_background": web_sources.research_background,
 }
 
+#: Builders that need the run itself: the task (its web ledger), the task's own inputs (the
+#: person's research settings) and the run's URN (search costs are booked on it), ADR 0087.
+RUN_BUILDERS = {"web", "web_findings", "research_background"}
 
-def sections(names, inputs: dict, *, on_behalf_of, contexts=(), skill: str = "") -> str:
+
+def sections(
+    names,
+    inputs: dict,
+    *,
+    on_behalf_of,
+    contexts=(),
+    skill: str = "",
+    task_urn: str = "",
+    trusted_inputs: dict | None = None,
+    run_urn=None,
+) -> str:
     """All declared sections, in the declared order, separated by blank lines."""
-    parts = [
-        BUILDERS[name](inputs, on_behalf_of=on_behalf_of, contexts=contexts, skill=skill)
-        for name in names
-        if name in BUILDERS
-    ]
+    parts = []
+    for name in names:
+        if name not in BUILDERS:
+            continue
+        extra = {}
+        if name in RUN_BUILDERS:
+            extra = {"task_urn": task_urn, "trusted_inputs": trusted_inputs, "run_urn": run_urn}
+        parts.append(
+            BUILDERS[name](
+                inputs, on_behalf_of=on_behalf_of, contexts=contexts, skill=skill, **extra
+            )
+        )
     return "\n\n".join(p for p in parts if p)

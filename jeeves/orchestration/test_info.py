@@ -7,6 +7,7 @@ from unittest import mock
 
 from cryptography.fernet import Fernet
 from django.contrib.auth import get_user_model
+from django.contrib.messages import get_messages
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -279,6 +280,42 @@ class InfoPageTests(InfoTestCase):
         response = self.post("gesehen", next="home")
         self.assertRedirects(response, reverse("web:home"))
         self.assertNotContains(self.client.get(reverse("web:home")), "Aufgabe anlegen?")
+
+    def htmx_post(self, action, mail=None, **data):
+        url = reverse("web:info_action", args=[(mail or self.mail).pk, action])
+        with self.captureOnCommitCallbacks(execute=True):
+            return self.client.post(url, data, headers={"HX-Request": "true"})
+
+    def test_the_tick_is_an_htmx_swap_with_a_plain_fallback(self):
+        for page, target in (
+            ("web:home", 'hx-target="#info"'),
+            ("web:info", 'hx-target="#info-list"'),
+        ):
+            self.assertContains(self.client.get(reverse(page)), target)
+
+    def test_seen_by_htmx_on_home_swaps_the_card_without_redirect(self):
+        other = self.make_mail("Danke für die Lieferung", "kunde@example.org")
+        self.make_triage(other, {**EHEIM, "summary": "Ein Kunde bedankt sich.", "action_hint": ""})
+        response = self.htmx_post("gesehen", next="home")
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "web/_info.html")
+        self.assertNotContains(response, "Luft in der Pumpenkammer")
+        self.assertContains(response, "Danke für die Lieferung")
+        self.assertContains(response, 'id="info"')
+        self.assertIsNotNone(self.item().acknowledgement)
+
+    def test_seen_and_back_by_htmx_on_the_list_swap_the_list(self):
+        response = self.htmx_post("gesehen", next="list")
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "web/_info_list.html")
+        self.assertContains(response, 'id="info-list"')
+        self.assertContains(response, "Zuletzt zur Kenntnis genommen")
+        self.assertNotContains(response, "Aufgabe anlegen?")
+        response = self.htmx_post("zurueck", next="list")
+        self.assertContains(response, "Aufgabe anlegen?")
+        # No flash message is left behind for the next full page load.
+        page = self.client.get(reverse("web:info"))
+        self.assertEqual(list(get_messages(page.wsgi_request)), [])
 
     def test_todo_with_the_edited_text(self):
         response = self.post("aufgabe", text="EHEIM entlüften", next="list")

@@ -8,10 +8,12 @@
   <div class="big serif">{{ matter.title }}</div>
   <div class="s">
     {% for c in matter.contexts %}<span class="tag ctx">{{ c }}</span>{% endfor %}
+    {% if matter.agira_project %}<a class="tag" href="#agira" title="{% translate 'Agira-Projekt' %}">Agira #{{ matter.agira_project }} {{ matter.agira_project_name }}</a>{% endif %}
     <span class="muted small">{% translate "angelegt" %} {{ matter.created_at|date:"d.m.Y" }} · {% translate "geändert" %} {{ matter.updated_at|date:"d.m. H:i" }}</span>
   </div>
   <div class="btns" style="margin-top:10px">
     {% for value, label in statuses %}<form method="post" action="{% url 'web:matter_action' matter.pk 'status' %}" class="inline">{% csrf_token %}<input type="hidden" name="status" value="{{ value }}"><button class="btn{% if matter.status == value %} primary{% endif %}"{% if matter.status == value %} disabled{% endif %}>{{ label }}</button></form>{% endfor %}
+    <a class="btn" href="{% url 'web:researches' %}?vorgang={{ matter.pk }}#neu">{% translate "Im Internet recherchieren" %}</a>
   </div>
   {% if matter.notes %}<div class="prose">{{ matter.notes|linebreaksbr }}</div>{% endif %}
 
@@ -20,6 +22,7 @@
     {% if stand %}
       <div class="md">{{ stand.summary|markdown }}</div>
       {% if stand.open_points %}<div class="result"><div class="field"><span class="label">{% translate "Offen" %}</span><ul class="small">{% for p in stand.open_points %}<li>{{ p }}</li>{% endfor %}</ul></div></div>{% endif %}
+      <p class="small">{% url 'web:matter_word' matter.pk as word_url %}{% translate "Als Word herunterladen:" %} {% include "web/_word_form.html" with url=word_url brands=word_brands suggested=word_brand only %}</p>
       <p class="muted small">{% blocktranslate with d=stand.at|date:"d.m. H:i" %}Stand vom {{ d }}.{% endblocktranslate %}{% if stand.newer %} <b class="coral">{% blocktranslate count n=stand.newer %}Seitdem ist {{ n }} Element dazugekommen.{% plural %}Seitdem sind {{ n }} Elemente dazugekommen.{% endblocktranslate %}</b>{% endif %}</p>
     {% else %}
       <p class="muted small">{% translate "Noch keine Zusammenfassung. Unter „Was tun?“ fasse ich dir den Stand aus allen Elementen zusammen." %}</p>
@@ -35,7 +38,7 @@
     {% for r in suggested %}
     <div class="item">
       <div class="t">{% include "web/_matter_kind.html" with kind=r.info.kind only %} {% if r.href %}<a href="{{ r.href }}">{{ r.info.title }}</a>{% else %}{{ r.info.title }}{% endif %}</div>
-      <div class="s small">{% if r.info.sender %}{{ r.info.sender }} · {% endif %}{{ r.at|date:"d.m.Y H:i" }} · {{ r.item.get_via_display }}</div>
+      <div class="s small">{% if r.info.sender %}{{ r.info.sender }} · {% endif %}{{ r.at|date:"d.m.Y H:i" }} · {{ r.item.get_via_display }}{% if r.percent is not None %} · {% blocktranslate with p=r.percent %}{{ p }} % ähnlich{% endblocktranslate %}{% endif %}</div>
       <div class="btns">
         <form method="post" action="{% url 'web:matter_action' matter.pk 'annehmen' %}" class="inline">{% csrf_token %}<input type="hidden" name="item" value="{{ r.item.pk }}"><button class="btn ok">{% translate "Zuordnen" %}</button></form>
         <form method="post" action="{% url 'web:matter_action' matter.pk 'ablehnen' %}" class="inline">{% csrf_token %}<input type="hidden" name="item" value="{{ r.item.pk }}"><button class="btn no">{% translate "Gehört nicht dazu" %}</button></form>
@@ -94,6 +97,23 @@
 </div>
 
 <div class="matter-side">
+  <section class="card" id="dateien">
+    <h2>{% translate "Dateien hochladen" %}</h2>
+    <p class="muted small">{% translate "Landen im Kontext und gleich an diesem Vorgang. Mehrere auf einmal gehen." %}</p>
+    <form method="post" action="{% url 'web:matter_action' matter.pk 'dateien' %}" enctype="multipart/form-data">{% csrf_token %}
+      {{ files_form.files }}{% for err in files_form.files.errors %}<div class="msg error">{{ err }}</div>{% endfor %}
+      <div class="btns" style="margin-top:8px"><button class="btn primary">{% translate "Hochladen" %}</button></div>
+    </form>
+  </section>
+
+  <section class="card" id="agira">
+    <h2>{% translate "Agira-Projekt" %}</h2>
+    {% if matter.agira_project %}<p><b>#{{ matter.agira_project }} {{ matter.agira_project_name }}</b></p>{% else %}<p class="muted small">{% translate "Um welches Softwareprojekt geht es? Skills am Vorgang lesen es mit." %}</p>{% endif %}
+    <details hx-get="{% url 'web:matter_agira_projects' matter.pk %}" hx-trigger="toggle once" hx-target="find .agira-pick"><summary class="small">{% if matter.agira_project %}{% translate "Ändern" %}{% else %}{% translate "Projekt wählen" %}{% endif %}</summary>
+      <div class="agira-pick"><p class="muted small">{% translate "Lade Projekte aus Agira …" %}</p></div>
+    </details>
+  </section>
+
   <section class="card" id="suche">
     <h2>{% translate "Im Vorgang suchen" %}</h2>
     <form method="get" class="bar-in"><input type="text" name="q" value="{{ query }}" placeholder="{% translate 'nur in diesem Vorgang' %}"><button class="ib">⌕</button></form>

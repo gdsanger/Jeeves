@@ -19,16 +19,22 @@ from jeeves.storage.models import Upload
 
 from . import (
     archive,
+    briefing,
     calendar,
+    follow_ups,
+    health,
     mail,
+    matters,
     noise,
     notices,
+    push,
     reconcile,
     service,
     skill_authoring,
     support,
     todos,
     vision,
+    web_research,
 )
 from .models import Task
 
@@ -146,6 +152,8 @@ def _after_agent_job(task: Task, run: AgentRun) -> None:
             result_status=run.status,
             error_type=run.error_type if failed else "",
         )
+        if task.followup == Task.Followup.WEB_RESEARCH:
+            web_research.apply(task)
     else:
         service._enqueue(service.JOB_AGENT_STEP, run.pk)
 
@@ -174,6 +182,8 @@ def agent_step(agent_run_id: int) -> None:
         # Terminal, never restarted: the step may have written.
         agents.fail(run, "timeout")
         service.finish_task(task, status=Task.Status.FAILED, error_type="timeout")
+        if task.followup == Task.Followup.WEB_RESEARCH:
+            web_research.apply(task)
         raise
     # The triage may have sorted the mail as advertising, spam or a routine notice (ADR 0072).
     noise.sweep(task_urn=run.task_urn)
@@ -208,11 +218,26 @@ def index_upload(upload_id: int) -> None:
     upload = Upload.objects.filter(pk=upload_id).first()
     if upload is not None:
         context.index_upload(upload)
-        vision.read_upload(upload)
+        if vision.read_upload(upload) is None:
+            # Read (or nothing to read): the offers are ranked on the content now and the file
+            # is compared with the open matters (ADR 0094). A scan waits for vision first.
+            looked_at(upload)
+
+
+def looked_at(upload) -> None:
+    """What follows once Jeeves knows what an upload offered in the dock says (ADR 0094)."""
+    if not service.has_offers(str(upload.urn)):
+        return  # a mail's attachment, a file on a matter or a support case: nothing offered
+    service.rank_upload_offers(upload)
+    matters.suggest_upload(upload)
 
 
 def reindex() -> None:
     context.reindex_pending()
+
+
+def matter_topics() -> None:
+    matters.check_topics()
 
 
 def sync_sources() -> None:
@@ -234,8 +259,16 @@ def poll_notices() -> None:
     notices.poll_notices()
 
 
+def check_health() -> None:
+    health.run()
+
+
 def sync_calendars() -> None:
     calendar.sync_calendars()
+
+
+def run_briefing() -> None:
+    briefing.run_briefing()
 
 
 def reconcile_agira_merges() -> None:
@@ -244,3 +277,19 @@ def reconcile_agira_merges() -> None:
 
 def ingest_mail(mail_id: int) -> None:
     mail.ingest_mail(mail_id)
+
+
+def poll_sent_mail() -> None:
+    follow_ups.poll_sent()
+
+
+def record_sent(sent_id: int) -> None:
+    follow_ups.record_sent(sent_id)
+
+
+def draft_follow_ups() -> None:
+    follow_ups.draft_due()
+
+
+def send_pushes() -> None:
+    push.run()

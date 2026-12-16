@@ -33,7 +33,7 @@ from jeeves.core.urn import URN
 from jeeves.skills.models import SkillRun
 from jeeves.storage.service import UploadRejected, store
 
-from . import matters, service
+from . import briefing, follow_ups, matters, service
 from .models import Task
 
 log = logging.getLogger(__name__)
@@ -84,6 +84,8 @@ def poll_mailboxes(*, client_factory=None) -> int:
         for header in headers:
             if header.removed:
                 continue
+            if briefing.is_own_mail(header.sender, header.subject):
+                continue  # Jeeves' own morning briefing to Christian (ADR 0080): not triaged
             try:
                 with transaction.atomic():
                     mail = MailMessage.objects.create(
@@ -100,6 +102,8 @@ def poll_mailboxes(*, client_factory=None) -> int:
                 continue  # seen before (delta replays a changed mail)
             recorded += 1
             _queue_ingest(mail.pk)
+            # An answer in the thread of a mail Christian sent ends its follow-up (ADR 0079).
+            follow_ups.mail_arrived(mail)
     return recorded
 
 

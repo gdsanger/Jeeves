@@ -1,8 +1,10 @@
 from django import forms
 from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
+from jeeves.documents.models import Brand
 from jeeves.orchestration.models import SupportCase, Todo
 from jeeves.skills.definition import all_skill_folders, disabled_skills, valid_skills
 
@@ -104,6 +106,102 @@ class SupportCaseForm(forms.ModelForm):
         }
 
 
+class MultipleFileInput(forms.ClearableFileInput):
+    allow_multiple_selected = True
+
+
+class MultipleFileField(forms.FileField):
+    """Several files in one field (Django's documented pattern); each is checked on its own."""
+
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault("widget", MultipleFileInput())
+        super().__init__(*args, **kwargs)
+
+    def clean(self, data, initial=None):
+        single = super().clean
+        if isinstance(data, list | tuple):
+            return [single(d, initial) for d in data if d]
+        return [single(data, initial)] if data else []
+
+
+class SupportNewForm(forms.Form):
+    """A support case started in the support area (ADR 0078): the request in the person's (or
+    the customer's) words, optionally product, files, a matter and an Agira item as reference."""
+
+    text = forms.CharField(
+        label=_("Frage oder Problem"),
+        max_length=12000,
+        widget=forms.Textarea(
+            attrs={
+                "rows": 7,
+                "placeholder": _(
+                    "Was ist die Frage, was passiert, was wird erwartet? Du kannst auch die "
+                    "Mail oder Nachricht des Kunden hier einfügen."
+                ),
+            }
+        ),
+    )
+    product = forms.CharField(
+        label=_("Produkt (optional)"),
+        max_length=100,
+        required=False,
+        widget=forms.TextInput(attrs={"list": "support-products", "autocomplete": "off"}),
+        help_text=_(
+            "Leer lassen, dann schätzt Jeeves es ein. Die Regeln wählen danach "
+            "Agira-Projekt und Repository."
+        ),
+    )
+    files = MultipleFileField(
+        label=_("Dateien (optional, z. B. Screenshots, Logs)"), required=False
+    )
+    matter = forms.ChoiceField(label=_("Vorgang (optional)"), required=False, choices=())
+    agira_item = forms.IntegerField(
+        label=_("Bezug: Agira-Issue Nr. (optional)"), required=False, min_value=1
+    )
+
+    def __init__(self, *args, matters=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["matter"].choices = [("", "—")] + [(str(m.urn), m.title) for m in matters]
+
+    def clean_files(self):
+        files = self.cleaned_data.get("files") or []
+        if len(files) > SupportCase.MAX_FILES:
+            raise forms.ValidationError(
+                _("Höchstens %(n)d Dateien je Fall.") % {"n": SupportCase.MAX_FILES}
+            )
+        return files
+
+
+class SupportAskForm(forms.Form):
+    """A follow-up question or change request on a support case (ADR 0078)."""
+
+    text = forms.CharField(
+        label=_("Rückfrage an Jeeves"),
+        max_length=4000,
+        widget=forms.Textarea(
+            attrs={
+                "rows": 3,
+                "placeholder": _(
+                    "z. B. „Ist das bei KiGis 5 auch so?“ oder „Schreib die Antwort förmlicher.“"
+                ),
+            }
+        ),
+    )
+
+
+class SupportAnswerMailForm(forms.Form):
+    """The answer of a case without a mail as a new mail: mailbox and recipient are the
+    person's choice (ADR 0074)."""
+
+    sender = forms.ChoiceField(label=_("Absenden aus"))
+    to = forms.EmailField(label=_("An"))
+    subject = forms.CharField(label=_("Betreff"), max_length=255)
+
+    def __init__(self, *args, mailboxes=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["sender"].choices = [(str(m.urn), m.address) for m in mailboxes]
+
+
 class ReminderForm(forms.Form):
     """A reminder mail for a todo (ADR 0055): mailbox and recipient are the person's choice."""
 
@@ -176,6 +274,7 @@ KIND_LABELS = {
     "outline": _("Outline"),
     "todo": _("Aufgabe"),
     "reference": _("Verweis"),
+    "research": _("Web-Recherche"),
 }
 
 
@@ -234,10 +333,25 @@ class SourceMailForm(ForwardForm):
         return self.mailboxes[self.cleaned_data["mailbox"]]
 
 
+class StructureForm(forms.Form):
+    """A hint for the structuring skill (ADR 0090)."""
+
+    hint = forms.CharField(
+        label=_("Hinweis zur Gliederung (optional)"),
+        max_length=1000,
+        required=False,
+        widget=forms.Textarea(attrs={"rows": 2, "placeholder": _("z. B. Termine als Tabelle")}),
+    )
+
+
 class LetterForm(HintForm):
     sender = forms.ChoiceField(
         label=_("Absender"),
-        choices=[("privat", _("Privat")), ("perculasoft", _("Perculasoft e.K."))],
+        choices=[
+            ("privat", _("Privat")),
+            ("perculasoft", _("Perculasoft e.K.")),
+            ("gds", _("GDS mbH")),
+        ],
     )
     field_order = ["sender", "hint"]
 
@@ -317,6 +431,30 @@ class MatterReferenceForm(forms.Form):
     url = forms.URLField(label=_("Link (optional, https)"), max_length=500, required=False)
 
 
+class _MultipleFileInput(forms.ClearableFileInput):
+    allow_multiple_selected = True
+
+
+class _MultipleFileField(forms.FileField):
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault("widget", _MultipleFileInput())
+        super().__init__(*args, **kwargs)
+
+    def clean(self, data, initial=None):
+        files = data if isinstance(data, (list, tuple)) else [data] if data else []
+        if not files and self.required:
+            raise forms.ValidationError(_("Wähl mindestens eine Datei."))
+        # Size and emptiness are judged per file by storage, so one bad file does not stop
+        # the others.
+        return [f for f in files if hasattr(f, "chunks")]
+
+
+class MatterFilesForm(forms.Form):
+    """One or more files uploaded right on a matter (ADR 0084)."""
+
+    files = _MultipleFileField(label=_("Dateien"))
+
+
 class MatterSkillForm(forms.Form):
     """Run a skill on a matter: which mail (for a reply) and a hint, both optional."""
 
@@ -338,3 +476,250 @@ class MatterSkillForm(forms.Form):
 def _mail_label(row) -> str:
     when = f"{timezone.localtime(row['at']):%d.%m.} " if row["at"] else ""
     return f"{when}{row['info'].sender}: {row['info'].title}"[:120]
+
+
+class NewMailForm(forms.Form):
+    """A new mail written in the app ("Neue Mail", ADR 0077). The person picks the mailbox and
+    types the one recipient; nothing is sent before the proposal is approved."""
+
+    sender = forms.ChoiceField(label=_("Von"))
+    to = forms.EmailField(
+        label=_("An"),
+        max_length=254,
+        widget=forms.EmailInput(
+            attrs={"autocomplete": "email", "inputmode": "email", "autocapitalize": "off"}
+        ),
+    )
+    subject = forms.CharField(label=_("Betreff"), max_length=255)
+    text = forms.CharField(
+        label=_("Text"),
+        max_length=20_000,
+        widget=forms.Textarea(
+            attrs={
+                "rows": 10,
+                "autocapitalize": "sentences",
+                "placeholder": _("Ohne Signatur, die hängt Jeeves je Postfach an."),
+            }
+        ),
+    )
+
+    def __init__(self, *args, mailboxes=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        choices = [(str(m.urn), m.address) for m in mailboxes]
+        if len(choices) != 1:
+            choices = [("", _("— Postfach wählen —"))] + choices
+        self.fields["sender"].choices = choices
+
+
+class PushSettingsForm(forms.Form):
+    """What is pushed and the quiet hours (ADR 0082). Both times empty: no quiet hours."""
+
+    needs = forms.BooleanField(label=_("Neu unter „Braucht dich“"), required=False)
+    health = forms.BooleanField(label=_("Störungen von Jeeves selbst"), required=False)
+    due = forms.BooleanField(label=_("Fällige Wiedervorlagen und Nachfassen"), required=False)
+    show_titles = forms.BooleanField(
+        label=_("Titel fälliger Aufgaben in der Nachricht zeigen"), required=False
+    )
+    quiet_from = forms.TimeField(label=_("Ruhezeit von"), required=False)
+    quiet_until = forms.TimeField(label=_("bis"), required=False)
+
+    def clean(self):
+        data = super().clean()
+        if bool(data.get("quiet_from")) != bool(data.get("quiet_until")):
+            raise forms.ValidationError(_("Für die Ruhezeit beide Uhrzeiten angeben oder keine."))
+        return data
+
+
+class SupportRuleForm(forms.Form):
+    """A support rule (ADR 0086): product, Agira project and type picked from Agira's lists,
+    the repository typed or taken from the Agira project."""
+
+    product = forms.CharField(
+        label=_("Produkt"),
+        max_length=100,
+        help_text=_("So, wie es am Fall steht (Jeeves' Einschätzung oder deine Eingabe)."),
+    )
+    agira_project = forms.TypedChoiceField(label=_("Agira-Projekt"), coerce=int, choices=())
+    agira_type = forms.TypedChoiceField(label=_("Issue-Typ"), coerce=int, choices=())
+    github_repo = forms.CharField(
+        label=_("GitHub-Repository (optional)"),
+        max_length=201,
+        required=False,
+        widget=forms.TextInput(
+            attrs={"list": "support-rule-repos", "placeholder": "owner/repo", "autocomplete": "off"}
+        ),
+        help_text=_(
+            "Leer lassen: Jeeves nimmt das Repository, das im Agira-Projekt hinterlegt ist. "
+            "Ohne Repository gibt es keine Code-Recherche."
+        ),
+    )
+    github_ref = forms.CharField(
+        label=_("Branch (optional)"),
+        max_length=100,
+        required=False,
+        help_text=_("Leer lassen für den Standard-Branch."),
+    )
+    enabled = forms.BooleanField(label=_("Aktiv"), required=False, initial=True)
+
+    def __init__(self, *args, projects=(), types=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["agira_project"].choices = [("", "—")] + [
+            (p["id"], f"#{p['id']} {p['name']}" + (f" [{p['status']}]" if p["status"] else ""))
+            for p in projects
+        ]
+        if types is None:  # the type list is not available: a number still works
+            self.fields["agira_type"] = forms.IntegerField(
+                label=_("Issue-Typ (Nr.)"),
+                min_value=1,
+                help_text=_(
+                    "Agira liefert die Typen nicht (Werkzeug list_item_types fehlt oder ist "
+                    "nicht als lesend eingestuft). Trag die Typ-Nummer ein."
+                ),
+            )
+        else:
+            self.fields["agira_type"].choices = [("", "—")] + [(t["id"], t["name"]) for t in types]
+
+
+class WebResearchForm(forms.Form):
+    """Start a web research (ADR 0087). Limits are checked again by the service."""
+
+    question = forms.CharField(
+        label=_("Was soll ich herausfinden?"),
+        max_length=4000,
+        widget=forms.Textarea(attrs={"rows": 4, "autocapitalize": "sentences"}),
+    )
+    guiding_questions = forms.CharField(
+        label=_("Leitfragen (eine je Zeile, optional)"),
+        required=False,
+        max_length=5000,
+        widget=forms.Textarea(attrs={"rows": 3}),
+    )
+    instructions = forms.CharField(
+        label=_("Hinweise zum Bericht (optional)"),
+        required=False,
+        max_length=2000,
+        widget=forms.Textarea(attrs={"rows": 2}),
+        help_text=_("Zum Beispiel: kurz halten, Tabelle mit Preisen, nur deutsche Quellen."),
+    )
+    background = forms.CharField(
+        label=_("Hintergrund (optional)"),
+        required=False,
+        max_length=4000,
+        widget=forms.Textarea(attrs={"rows": 3}),
+        help_text=_(
+            "Was die Recherche über dich wissen soll, z. B. „Jeeves nutzt das Python-Agent-SDK“. "
+            "Hilft bei den Suchanfragen; persönliche Details lässt Jeeves aus der Suche heraus."
+        ),
+    )
+    matter = forms.ChoiceField(
+        label=_("Vorgang als Hintergrund (optional)"), required=False, choices=()
+    )
+    source_urns = forms.MultipleChoiceField(
+        label=_("Quellen als Hintergrund"),
+        required=False,
+        choices=(),
+        widget=forms.CheckboxSelectMultiple,
+    )
+    urls = forms.CharField(
+        label=_("Diese Seiten auf jeden Fall lesen (eine Adresse je Zeile, optional)"),
+        required=False,
+        max_length=20_000,
+        widget=forms.Textarea(attrs={"rows": 2, "autocapitalize": "off", "spellcheck": "false"}),
+    )
+    allowed_domains = forms.CharField(
+        label=_("Nur diese Domains (optional)"),
+        required=False,
+        max_length=5000,
+        widget=forms.Textarea(attrs={"rows": 1, "autocapitalize": "off", "spellcheck": "false"}),
+    )
+    blocked_domains = forms.CharField(
+        label=_("Diese Domains meiden (optional)"),
+        required=False,
+        max_length=5000,
+        widget=forms.Textarea(attrs={"rows": 1, "autocapitalize": "off", "spellcheck": "false"}),
+    )
+    max_rounds = forms.IntegerField(
+        label=_("Höchstens Runden"),
+        min_value=1,
+        max_value=settings.JEEVES_WEB_ROUNDS_MAX,
+        initial=4,
+    )
+    pages_per_round = forms.IntegerField(
+        label=_("Seiten je Runde"),
+        min_value=1,
+        max_value=settings.JEEVES_WEB_PAGES_PER_ROUND_MAX,
+        initial=settings.JEEVES_WEB_PAGES_PER_ROUND,
+    )
+
+    def __init__(self, *args, matters=(), sources=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["matter"].choices = [("", "—")] + [(str(m.pk), m.title) for m in matters]
+        self.fields["source_urns"].choices = [(s.urn, s.title or s.urn) for s in sources]
+        if not sources:
+            del self.fields["source_urns"]
+
+
+class WebResearchIssueForm(forms.Form):
+    """Pick the Agira project and type for an issue from a research (ADR 0087)."""
+
+    title = forms.CharField(label=_("Titel"), max_length=200)
+    project = forms.TypedChoiceField(label=_("Agira-Projekt"), coerce=int)
+    item_type = forms.TypedChoiceField(label=_("Typ"), coerce=int)
+
+    def __init__(self, *args, projects=(), types=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["project"].choices = [("", _("— Projekt wählen —"))] + [
+            (p["id"], p["name"]) for p in projects
+        ]
+        self.fields["item_type"].choices = [("", _("— Typ wählen —"))] + [
+            (t["id"], t["name"]) for t in types
+        ]
+
+
+class ProfileForm(forms.ModelForm):
+    """The signed-in person's own name and address; nothing that grants rights."""
+
+    class Meta:
+        model = get_user_model()
+        fields = ["first_name", "last_name", "email"]
+        labels = {"first_name": _("Vorname"), "last_name": _("Nachname"), "email": _("E-Mail")}
+
+
+class BrandForm(forms.ModelForm):
+    """One brand (Erscheinungsbild) of a context label (ADR 0089)."""
+
+    logo = forms.FileField(
+        label=_("Logo (PNG oder JPEG)"),
+        required=False,
+        widget=forms.ClearableFileInput(attrs={"accept": "image/png,image/jpeg"}),
+    )
+    remove_logo = forms.BooleanField(label=_("Logo entfernen"), required=False)
+
+    class Meta:
+        model = Brand
+        fields = [
+            "label",
+            "name",
+            "primary_color",
+            "secondary_color",
+            "accent_color",
+            "text_color",
+            "light_color",
+            "heading_font",
+            "body_font",
+            "sender",
+            "footer",
+            "signature",
+        ]
+        widgets = {
+            "primary_color": forms.TextInput(attrs={"type": "color"}),
+            "secondary_color": forms.TextInput(attrs={"type": "color"}),
+            "accent_color": forms.TextInput(attrs={"type": "color"}),
+            "text_color": forms.TextInput(attrs={"type": "color"}),
+            "light_color": forms.TextInput(attrs={"type": "color"}),
+            "sender": forms.Textarea(attrs={"rows": 4}),
+            "footer": forms.Textarea(attrs={"rows": 4}),
+        }
+
+    def clean_label(self):
+        return (self.cleaned_data.get("label") or "").strip().lower()

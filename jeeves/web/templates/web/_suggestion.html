@@ -1,4 +1,4 @@
 {% load i18n %}<form method="post" action="{% url 'web:suggestion_accept' s.pk %}" class="item sug-item">{% csrf_token %}
-  <div class="t"><button class="btn">{{ s.label }}</button>{% if s.fit %} <span class="tag fit-{{ s.fit }}">{{ s.get_fit_display }}</span>{% endif %}</div>
+  <div class="t"><button class="btn">{{ s.label }}</button>{% if s.fit %} <span class="tag fit-{{ s.fit }}">{{ s.get_fit_display }}</span>{% endif %}{% if s.attachment_name %} <span class="muted small">{% blocktranslate with name=s.attachment_name %}für Anhang {{ name }}{% endblocktranslate %}</span>{% endif %}</div>
   {% if s.reason %}<div class="s">{{ s.reason }}</div>{% endif %}
 </form>

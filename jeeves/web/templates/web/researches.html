@@ -1,0 +1,26 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{% translate "Recherche" %} · Jeeves{% endblock %}
+{% block content %}
+<section class="card" id="neu">
+  <h2>{% translate "Neue Web-Recherche" %}</h2>
+  <p class="muted small">{% translate "Jeeves sucht im Internet (Brave Search), liest die besten Seiten in mehreren Runden und schreibt einen Bericht mit Quellen. Gelesen wird nur, was eine Suche dieser Recherche gefunden hat oder was du hier angibst; robots.txt wird beachtet. Hinaus geht nichts: Mail, Issue und Aufgabe entstehen erst auf deinen Klick." %}</p>
+  <form method="post">{% csrf_token %}
+    {{ form.non_field_errors }}
+    {% for field in form %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% if field.help_text %}<div class="muted small">{{ field.help_text }}</div>{% endif %}{% for e in field.errors %}<div class="msg error">{{ e }}</div>{% endfor %}{% endfor %}
+    <div class="btns" style="margin-top:12px"><button class="btn primary">{% translate "Recherchieren" %}</button></div>
+  </form>
+</section>
+
+{% if running %}<section class="card">
+  <h2>{% translate "Läuft" %}<span class="count">{{ running|length }}</span></h2>
+  {% for r in running %}<div class="item"><div class="t"><a href="{% url 'web:research' r.pk %}">{{ r.display_title }}</a> <span class="muted small">{{ r.created_at|date:"d.m.Y H:i" }}</span></div></div>{% endfor %}
+</section>{% endif %}
+
+<section class="card">
+  <h2>{% translate "Recherchen" %}</h2>
+  {% for r in done %}<div class="item"><div class="t"><a href="{% url 'web:research' r.pk %}">{{ r.display_title }}</a>
+    <span class="tag status-{{ r.status }}">{{ r.get_status_display }}</span>
+    <span class="muted small">{{ r.created_at|date:"d.m.Y" }} · {{ r.cost_eur|floatformat:2 }} €{% if r.archived_at %} · {% translate "im Kontext" %}{% endif %}</span></div></div>
+  {% empty %}<p class="muted">{% translate "Noch keine Recherche." %}</p>{% endfor %}
+</section>
+{% endblock %}

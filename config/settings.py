@@ -31,6 +31,7 @@ JEEVES_APPS = [
     "jeeves.approvals",
     "jeeves.context",
     "jeeves.memory",
+    "jeeves.documents",
     "jeeves.skills",
     "jeeves.agents",
     "jeeves.orchestration",
@@ -231,7 +232,28 @@ JEEVES_REINDEX_BUDGET_SECONDS = 60
 JEEVES_SEARCH_SIMILARITY_FLOOR = env.float("JEEVES_SEARCH_SIMILARITY_FLOOR", default=0.35)
 JEEVES_SEARCH_SIMILARITY_CEILING = env.float("JEEVES_SEARCH_SIMILARITY_CEILING", default=0.75)
 JEEVES_SEARCH_WEAK_BELOW = env.int("JEEVES_SEARCH_WEAK_BELOW", default=40)
+# Global search (ADR 0095): a confirmed fact counts as a hit by meaning from this cosine on, and
+# each area of the app lists at most this many hits.
+JEEVES_GLOBAL_SEARCH_FACT_SIMILARITY = env.float(
+    "JEEVES_GLOBAL_SEARCH_FACT_SIMILARITY", default=0.55
+)
+JEEVES_GLOBAL_SEARCH_PER_AREA = env.int("JEEVES_GLOBAL_SEARCH_PER_AREA", default=5)
 JEEVES_EXPERIENCE_WINDOW_DAYS = 90
+# Health checks of Jeeves itself (ADR 0081), schedule jeeves:health. The interval also decides
+# when the dashboard calls the checks themselves stuck (3 intervals without a run).
+JEEVES_HEALTH_INTERVAL_MINUTES = 10
+JEEVES_HEALTH_MAIL_STALE_MINUTES = env.int("JEEVES_HEALTH_MAIL_STALE_MINUTES", default=30)
+JEEVES_HEALTH_WATCH_STALE_MINUTES = env.int("JEEVES_HEALTH_WATCH_STALE_MINUTES", default=30)
+JEEVES_HEALTH_EMBED_STALE_MINUTES = env.int("JEEVES_HEALTH_EMBED_STALE_MINUTES", default=60)
+JEEVES_HEALTH_PULL_STALE_MINUTES = env.int("JEEVES_HEALTH_PULL_STALE_MINUTES", default=60)
+JEEVES_HEALTH_LIMIT_WARN_PERCENT = env.int("JEEVES_HEALTH_LIMIT_WARN_PERCENT", default=80)
+JEEVES_HEALTH_BUDGET_WARN_PERCENT = env.int("JEEVES_HEALTH_BUDGET_WARN_PERCENT", default=90)
+JEEVES_HEALTH_FAILURE_WINDOW_HOURS = 2
+JEEVES_HEALTH_FAILURES_ERROR = 3
+# State files of the pull deployment (ADR 0070), mounted read-only by deploy/compose.yaml.
+JEEVES_DEPLOY_STATE_DIR = env("JEEVES_DEPLOY_STATE_DIR", default="/run/jeeves/deploy-state")
+# Revision the image was built from (Dockerfile build argument).
+JEEVES_REVISION = env("JEEVES_REVISION", default="")
 JEEVES_MEMORY_MAX_FACTS_IN_PROMPT = 30
 # Two facts count as the same (ADR 0050): cosine similarity of their embeddings, or, where one
 # has none, the share of the shorter fact's words that the other contains.
@@ -252,6 +274,9 @@ JEEVES_SKILLS_DISABLED = env.list("JEEVES_SKILLS_DISABLED", default=[])
 JEEVES_AGENTS_DIR = env("JEEVES_AGENTS_DIR", default=str(BASE_DIR / "agents"))
 # Skill that orders upload suggestions (ADR 0027); empty disables ranking.
 JEEVES_SUGGESTION_SKILL = env("JEEVES_SUGGESTION_SKILL", default="suggest-skills")
+# How long the dock waits for Jeeves to read and rank an upload before it shows the offers
+# unranked (ADR 0094): a held or stuck reading must not hide them for good.
+JEEVES_SUGGESTION_WAIT_SECONDS = env.int("JEEVES_SUGGESTION_WAIT_SECONDS", default=180)
 # Skill that archives a private upload (ADR 0061): code labels the source and stores the fields.
 JEEVES_ARCHIVE_SKILL = env("JEEVES_ARCHIVE_SKILL", default="archive-private")
 # Skill that qualifies a newly captured todo (ADR 0042); empty disables qualification.
@@ -261,6 +286,10 @@ JEEVES_INFO_TRIAGE_SKILL = env("JEEVES_INFO_TRIAGE_SKILL", default="triage-mail"
 JEEVES_INFO_DAYS = env.int("JEEVES_INFO_DAYS", default=14)
 # Skill that writes a reminder mail for a todo as an Outlook draft (ADR 0055).
 JEEVES_TODO_REMINDER_SKILL = env("JEEVES_TODO_REMINDER_SKILL", default="todo-reminder-mail")
+# Following up on sent mail without an answer (ADR 0079): days until the reminder (a weekend
+# moves it to the Monday) and the skill that writes it; an empty skill switches drafting off.
+JEEVES_FOLLOW_UP_DAYS = env.int("JEEVES_FOLLOW_UP_DAYS", default=5)
+JEEVES_FOLLOW_UP_SKILL = env("JEEVES_FOLLOW_UP_SKILL", default="follow-up-mail")
 # Support cases (ADR 0057): the skill that works out a source, and the read-only code research
 # with the Claude Agent SDK. The research uses the API key above (not a subscription) and a
 # read-only GitHub token from the connection with this slug (kind "github").
@@ -269,19 +298,62 @@ JEEVES_SUPPORT_SKILL = env("JEEVES_SUPPORT_SKILL", default="support-case")
 JEEVES_SKILL_AUTHOR_SKILL = env("JEEVES_SKILL_AUTHOR_SKILL", default="author-skill")
 JEEVES_GITHUB_CONNECTION = env("JEEVES_GITHUB_CONNECTION", default="github")
 JEEVES_CODE_RESEARCH_MODEL = env("JEEVES_CODE_RESEARCH_MODEL", default="claude-opus-5-5")
-JEEVES_CODE_RESEARCH_EFFORT = env("JEEVES_CODE_RESEARCH_EFFORT", default="medium")
+# High effort: a research is started by a click and should dig, not stop at the first file.
+JEEVES_CODE_RESEARCH_EFFORT = env("JEEVES_CODE_RESEARCH_EFFORT", default="high")
 # Hard cap per session (also bounded by the monthly budget left); a timed-out session is booked
 # at this cap because its real usage is unknown.
 JEEVES_CODE_RESEARCH_COST_LIMIT_EUR = env.str("JEEVES_CODE_RESEARCH_COST_LIMIT_EUR", default="2")
-JEEVES_CODE_RESEARCH_MAX_TURNS = env.int("JEEVES_CODE_RESEARCH_MAX_TURNS", default=40)
-# Clone timeout + session timeout must stay below LLM_TASK_TIMEOUT_MAX (contract test).
+JEEVES_CODE_RESEARCH_MAX_TURNS = env.int("JEEVES_CODE_RESEARCH_MAX_TURNS", default=80)
+# Commits of history in the clone, listed for the agent ("since the last update" questions).
+JEEVES_CODE_RESEARCH_HISTORY_DEPTH = env.int("JEEVES_CODE_RESEARCH_HISTORY_DEPTH", default=30)
+# Clone, history and session timeouts together must stay below LLM_TASK_TIMEOUT_MAX (contract test).
 JEEVES_CODE_RESEARCH_CLONE_TIMEOUT = 120
+JEEVES_CODE_RESEARCH_HISTORY_TIMEOUT = 30
 JEEVES_CODE_RESEARCH_TIMEOUT = 20 * 60
+# Seconds after the deadline before the session thread is given up and the CLI killed.
+JEEVES_CODE_RESEARCH_KILL_GRACE = 60
+# Web research (ADR 0087): Brave Search through a connection of kind "web", pages fetched by
+# code. A research round (searches + pages, each a single attempt) stops starting new requests
+# after the budget; budget + one request + JEEVES_AI_HTTP_TIMEOUT x attempts stay below
+# LLM_TASK_TIMEOUT_MAX (contract test).
+JEEVES_WEB_CONNECTION = env("JEEVES_WEB_CONNECTION", default="web")
+JEEVES_WEB_SEARCH_PROVIDER = "brave"
+JEEVES_WEB_SEARCH_MODEL = "web-search"
+JEEVES_WEB_SEARCH_TIMEOUT = 8
+JEEVES_WEB_FETCH_TIMEOUT = 10
+JEEVES_WEB_ROBOTS_TIMEOUT = 5
+JEEVES_WEB_ROUND_BUDGET_SECONDS = 90
+JEEVES_WEB_MAX_REDIRECTS = 3
+JEEVES_WEB_PAGE_MAX_BYTES = 2 * 1024 * 1024
+JEEVES_WEB_PAGE_MAX_CHARS = env.int("JEEVES_WEB_PAGE_MAX_CHARS", default=12_000)
+# Per research round: queries the agent may ask for and pages read (default and ceiling).
+JEEVES_WEB_QUERIES_PER_ROUND = 3
+JEEVES_WEB_PAGES_PER_ROUND = env.int("JEEVES_WEB_PAGES_PER_ROUND", default=4)
+JEEVES_WEB_PAGES_PER_ROUND_MAX = 6
+JEEVES_WEB_ROUNDS_MAX = 8
+# The agent that researches and the skills it uses (ADR 0087); an empty agent switches the
+# research area off.
+JEEVES_WEB_RESEARCH_AGENT = env("JEEVES_WEB_RESEARCH_AGENT", default="web-research")
+JEEVES_WEB_RESEARCH_ROUND_SKILL = "web-research-round"
+JEEVES_WEB_RESEARCH_REPORT_SKILL = "research-report"
 # Matters ("Vorgänge", ADR 0065): how much of the items' text a skill on a matter gets (per item
 # and in total), and how many earlier mails from the same sender are suggested at most.
 JEEVES_MATTER_ITEM_MAX_CHARS = env.int("JEEVES_MATTER_ITEM_MAX_CHARS", default=6_000)
 JEEVES_MATTER_PROMPT_MAX_CHARS = env.int("JEEVES_MATTER_PROMPT_MAX_CHARS", default=40_000)
 JEEVES_MATTER_SENDER_SUGGESTIONS = env.int("JEEVES_MATTER_SENDER_SUGGESTIONS", default=20)
+# Suggestion by topic (ADR 0076): a new mail is compared with the open matters once, after the
+# delay (the triage hides noise first) and only within the days after its arrival. The closest
+# matters at or above the similarity (cosine, BGE-M3) get it as a suggestion, at most this many.
+# Budget + JEEVES_EMBEDDINGS_HTTP_TIMEOUT stay below Q_CLUSTER["timeout"] (contract test).
+JEEVES_MATTER_TOPIC_MIN_SIMILARITY = env.float("JEEVES_MATTER_TOPIC_MIN_SIMILARITY", default=0.7)
+JEEVES_MATTER_TOPIC_SUGGESTIONS = env.int("JEEVES_MATTER_TOPIC_SUGGESTIONS", default=2)
+JEEVES_MATTER_TOPIC_DAYS = env.int("JEEVES_MATTER_TOPIC_DAYS", default=3)
+JEEVES_MATTER_TOPIC_DELAY_MINUTES = env.int("JEEVES_MATTER_TOPIC_DELAY_MINUTES", default=15)
+JEEVES_MATTER_TOPIC_TEXT_CHARS = 1500
+JEEVES_MATTER_TOPIC_BATCH = 30
+JEEVES_MATTER_TOPIC_BUDGET_SECONDS = 60
+# The dashboard card "Vorgänge" lists mails attached by their thread within these days.
+JEEVES_MATTER_BOARD_DAYS = env.int("JEEVES_MATTER_BOARD_DAYS", default=2)
 
 # Orchestration (ADR 0026): a running task or agent run whose last sign of life is older than
 # Q_CLUSTER["retry"] plus this margin counts as interrupted and is recovered.
@@ -319,6 +391,40 @@ JEEVES_CALENDAR_HTTP_TIMEOUT = 10
 JEEVES_CALENDAR_BUDGET_SECONDS = 50
 # Days read from today on (today and tomorrow). Older entries are removed by the sync.
 JEEVES_CALENDAR_DAYS = 2
+
+# Morning briefing (ADR 0080), schedule ``jeeves:briefing``: built by code, no model call.
+# Weekdays at 8 in Europe/Berlin by default.
+JEEVES_BRIEFING_CRON = env("JEEVES_BRIEFING_CRON", default="0 8 * * 1-5")
+# Mail the briefing to Christian himself, without approval: from this Jeeves mailbox (its
+# address) to this one address, which must itself be one of Jeeves' mailboxes. Empty: no mail,
+# the briefing is only in the app. The recipient defaults to the sending mailbox.
+JEEVES_BRIEFING_MAILBOX = env("JEEVES_BRIEFING_MAILBOX", default="")
+JEEVES_BRIEFING_MAIL_TO = env("JEEVES_BRIEFING_MAIL_TO", default="")
+
+# Web push to the PWA (ADR 0082), schedule ``jeeves:push``. Off without a VAPID key pair;
+# ``manage.py vapid_keys`` prints a new pair. The private key lives only in the environment.
+JEEVES_VAPID_PUBLIC_KEY = env("JEEVES_VAPID_PUBLIC_KEY", default="")
+JEEVES_VAPID_PRIVATE_KEY = env("JEEVES_VAPID_PRIVATE_KEY", default="")
+# Contact the push services may use (RFC 8292 ``sub``), e.g. ``mailto:jeeves@example.org``.
+JEEVES_VAPID_SUBJECT = env("JEEVES_VAPID_SUBJECT", default="")
+JEEVES_PUSH_INTERVAL_MINUTES = 2
+# Push services a subscription may point to; the endpoint comes from a browser, so anything
+# else is refused (no requests to arbitrary hosts). A leading dot matches subdomains.
+JEEVES_PUSH_HOSTS = env.list(
+    "JEEVES_PUSH_HOSTS",
+    default=[
+        "fcm.googleapis.com",
+        ".push.apple.com",
+        ".push.services.mozilla.com",
+        ".notify.windows.com",
+    ],
+)
+# One push is one HTTP call per device and kind, never retried. Devices x 3 kinds x timeout
+# stay below Q_CLUSTER["timeout"] (contract test).
+JEEVES_PUSH_HTTP_TIMEOUT = 3
+JEEVES_PUSH_MAX_DEVICES = 10
+# How long a push service keeps a message for a device that is offline.
+JEEVES_PUSH_TTL_SECONDS = 60 * 60 * 12
 
 # Error reporting (ADR 0039). Off without a DSN; the DSN lives only in /etc/jeeves/jeeves.env.
 # Tracing is off by default: spans carry outgoing URLs (mailbox addresses, delta tokens).

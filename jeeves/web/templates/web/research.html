@@ -1,0 +1,59 @@
+{% extends "web/base.html" %}{% load i18n jeeves_text %}
+{% block title %}{{ research.display_title }} · Jeeves{% endblock %}
+{% block content %}
+<p><a href="{% url 'web:researches' %}" class="muted">← {% translate "Recherche" %}</a></p>
+<section class="card{% if research.status == 'failed' %} needs{% endif %}">
+  <h2>{% translate "Web-Recherche" %} · {{ research.get_status_display }}{% if research.status == "running" %} …{% endif %}</h2>
+  <div class="big serif">{{ research.display_title }}</div>
+  <details{% if not research.report %} open{% endif %}><summary class="muted small">{% translate "Auftrag" %}</summary>
+    <div class="prose">{{ research.question|linebreaksbr }}</div>
+    {% if research.guiding_questions %}<ul class="small">{% for q in research.guiding_questions %}<li>{{ q }}</li>{% endfor %}</ul>{% endif %}
+    {% if research.instructions %}<p class="small muted">{{ research.instructions }}</p>{% endif %}
+    {% if research.background %}<p class="small"><span class="muted">{% translate "Hintergrund:" %}</span> {{ research.background|linebreaksbr }}</p>{% endif %}
+    {% if matter %}<p class="small"><span class="muted">{% translate "Vorgang:" %}</span> <a href="{% url 'web:matter' matter.pk %}">{{ matter.title }}</a></p>{% endif %}
+    {% if background_sources %}<p class="small"><span class="muted">{% translate "Quellen als Hintergrund:" %}</span> {% for s in background_sources %}<a class="tag" href="{% url 'web:source' s.urn %}">{{ s.title|default:s.urn }}</a> {% endfor %}</p>{% endif %}
+    <p class="small muted">{% blocktranslate with r=research.max_rounds p=research.pages_per_round %}Höchstens {{ r }} Runden, {{ p }} Seiten je Runde.{% endblocktranslate %}
+      {% if research.allowed_domains %}{% translate "Nur:" %} {{ research.allowed_domains|join:", " }}.{% endif %}
+      {% if research.blocked_domains %}{% translate "Ohne:" %} {{ research.blocked_domains|join:", " }}.{% endif %}
+      {% if research.urls %}{% translate "Vorgegebene Seiten:" %} {{ research.urls|join:", " }}{% endif %}</p>
+  </details>
+  {% if research.status == "running" %}<p class="why" hx-get="{% url 'web:research' research.pk %}" hx-trigger="every 5s" hx-select="main" hx-target="main" hx-swap="outerHTML">{% blocktranslate count n=rounds|length %}Ich recherchiere, {{ n }} Runde bisher. Die Seite aktualisiert sich von selbst.{% plural %}Ich recherchiere, {{ n }} Runden bisher. Die Seite aktualisiert sich von selbst.{% endblocktranslate %}</p>{% endif %}
+  {% if research.status == "failed" %}<p class="why">{% translate "Die Recherche ist ohne Bericht zu Ende gegangen." %} {{ error_text }}</p>{% endif %}
+  {% if research.unclear %}<p class="why">{% translate "Die Quellen beantworten die Frage nur teilweise; siehe offene Fragen." %}</p>{% endif %}
+  {% if research.answer %}<h3 class="sub">{% translate "Kurzantwort" %}</h3><div class="md">{{ research.answer|markdown }}</div>{% endif %}
+  {% if research.report %}<div class="md">{{ research.report|markdown }}</div>{% endif %}
+  {% if research.open_questions %}<h3 class="sub">{% translate "Offene Fragen" %}</h3><ul class="small">{% for q in research.open_questions %}<li>{{ q }}</li>{% endfor %}</ul>{% endif %}
+  {% if research.status != "running" %}<p class="muted small">{% blocktranslate with c=research.cost_eur|floatformat:3 n=pages|length %}{{ n }} Seiten gelesen · Kosten (KI und Suche) {{ c }} €.{% endblocktranslate %}</p>{% endif %}
+  <div class="btns">
+    {% if research.status == "ready" %}
+      <form method="post" action="{% url 'web:research_action' research.pk 'mail' %}" class="inline">{% csrf_token %}<button class="btn">{% translate "Als Mail" %}</button></form>
+      <a class="btn" href="?issue=1#issue">{% translate "Als Agira-Issue" %}</a>
+      {% if not research.todo_urn %}<form method="post" action="{% url 'web:research_action' research.pk 'aufgabe' %}" class="inline">{% csrf_token %}<button class="btn">{% translate "Als Aufgabe" %}</button></form>{% endif %}
+      <form method="post" action="{% url 'web:research_action' research.pk 'archivieren' %}" class="inline">{% csrf_token %}<button class="btn">{% if research.archived_at %}{% translate "Im Kontext aktualisieren" %}{% else %}{% translate "Im Kontext ablegen" %}{% endif %}</button></form>
+    {% endif %}
+    {% if research.status != "running" %}<form method="post" action="{% url 'web:research_action' research.pk 'nochmal' %}" class="inline">{% csrf_token %}<button class="btn no">{% translate "Noch einmal recherchieren" %}</button></form>{% endif %}
+  </div>
+  {% if research.status == "ready" %}<p class="small">{% translate "Herunterladen:" %} {% for f in formats %}<a href="{% url 'web:research_export' research.pk f %}">{{ f|upper }}</a>{% if not forloop.last %} · {% endif %}{% endfor %}
+    · {% url 'web:research_word' research.pk as word_url %}{% include "web/_word_form.html" with url=word_url brands=word_brands suggested=word_brand only %}</p>{% endif %}
+  {% if research.archived_at %}<p class="small muted">{% translate "Im Kontext abgelegt am" %} {{ research.archived_at|date:"d.m.Y H:i" }}.</p>{% endif %}
+  {% if research.todo_urn %}<p class="small muted">{% translate "Als Aufgabe erfasst:" %} {{ research.todo_urn }}</p>{% endif %}
+  {% if issue_proposal %}<p class="small">{% translate "Issue-Vorschlag:" %} <a href="{% url 'web:proposal' issue_proposal.pk %}">{{ issue_proposal.title }}</a> <span class="tag status-{{ issue_proposal.status }}">{{ issue_proposal.get_status_display }}</span></p>{% endif %}
+</section>
+
+{% if issue_form or issue_problem %}<section class="card" id="issue">
+  <h2>{% translate "Als Agira-Issue vorschlagen" %}</h2>
+  {% if issue_problem %}<p class="why">{% translate "Agira liefert keine Liste:" %} {{ issue_problem }}</p>{% else %}
+  <p class="muted small">{% translate "Projekt und Typ kommen aus Agira. Beschreibung ist der ganze Bericht mit Quellen. Angelegt wird erst nach deiner Freigabe." %}</p>
+  <form method="post" action="{% url 'web:research_action' research.pk 'issue' %}">{% csrf_token %}
+    {% for field in issue_form %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% endfor %}
+    <div class="btns" style="margin-top:12px"><button class="btn primary">{% translate "Issue vorschlagen" %}</button></div>
+  </form>{% endif %}
+</section>{% endif %}
+
+{% if pages or queries or refused %}<section class="card">
+  <h2>{% translate "Quellen" %}</h2>
+  {% if pages %}<h3 class="sub">{% translate "Gelesen" %}</h3><ol class="small">{% for p in pages %}<li>{{ p.title|default:p.url }} · <a href="{{ p.url }}" rel="noopener noreferrer nofollow" target="_blank">{{ p.url }}</a></li>{% endfor %}</ol>{% endif %}
+  {% if refused %}<h3 class="sub">{% translate "Nicht gelesen" %}</h3><ul class="small muted">{% for p in refused %}<li>{{ p.url }}: {{ p.reason }}</li>{% endfor %}</ul>{% endif %}
+  {% if queries %}<h3 class="sub">{% translate "Suchanfragen" %}</h3><ul class="small muted">{% for q in queries %}<li>{% blocktranslate with n=q.round %}Runde {{ n }}{% endblocktranslate %}: {{ q.query }} ({{ q.hits }}){% if q.error_type %} · {{ q.error_type }}{% endif %}</li>{% endfor %}</ul>{% endif %}
+</section>{% endif %}
+{% endblock %}

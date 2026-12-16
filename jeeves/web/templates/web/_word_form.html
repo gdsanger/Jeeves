@@ -1,0 +1,9 @@
+{% load i18n %}{# Word download in a brand (ADR 0089). Code preselects the brand of the context labels; with none or several the person picks. #}
+<form method="get" action="{{ url }}" class="inline word-form">
+  <select name="marke" required aria-label="{% translate 'Erscheinungsbild' %}">
+    {% if not suggested %}<option value="">{% translate "Erscheinungsbild wählen" %}</option>{% endif %}
+    {% for b in brands %}<option value="{{ b.label }}"{% if b.label == suggested %} selected{% endif %}>{{ b.name }}</option>{% endfor %}
+    <option value="neutral">{% translate "Neutral (Jeeves)" %}</option>
+  </select>
+  <button class="btn small">{% translate "Word" %}</button>
+</form>

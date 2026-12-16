@@ -92,7 +92,12 @@ class CodeResearchTimeoutNestingContract(SimpleTestCase):
     """Code research: clone + session timeout < LLM_TASK_TIMEOUT_MAX < Q retry (ADR 0057)."""
 
     def test_research_fits_into_the_task_timeout(self):
-        steps = settings.JEEVES_CODE_RESEARCH_CLONE_TIMEOUT + settings.JEEVES_CODE_RESEARCH_TIMEOUT
+        steps = (
+            settings.JEEVES_CODE_RESEARCH_CLONE_TIMEOUT
+            + settings.JEEVES_CODE_RESEARCH_HISTORY_TIMEOUT
+            + settings.JEEVES_CODE_RESEARCH_TIMEOUT
+            + settings.JEEVES_CODE_RESEARCH_KILL_GRACE
+        )
         self.assertLess(steps, settings.LLM_TASK_TIMEOUT_MAX)
         self.assertLess(settings.LLM_TASK_TIMEOUT_MAX, settings.Q_CLUSTER["retry"])
 
@@ -111,3 +116,31 @@ class SuggestionRankingOnlyJudgesDeclaredCandidatesContract(SimpleTestCase):
         self.assertEqual(set(entry["properties"]), {"skill", "fit", "reason"})
         self.assertIs(entry["additionalProperties"], False)
         self.assertEqual(entry["properties"]["fit"]["enum"], ["good", "possible", "unlikely"])
+
+
+class PushTimeoutNestingContract(SimpleTestCase):
+    """A push run calls each device once per kind and never retries; all calls stay inside the
+    short cluster timeout (ADR 0082)."""
+
+    def test_devices_times_kinds_times_http_timeout_below_cluster_timeout(self):
+        calls = settings.JEEVES_PUSH_MAX_DEVICES * 3
+        self.assertLess(calls * settings.JEEVES_PUSH_HTTP_TIMEOUT, settings.Q_CLUSTER["timeout"])
+
+
+class WebResearchTimeoutContract(SimpleTestCase):
+    """A web research round fits one agent step (ADR 0087): the round budget, one more page
+    (with its redirects, each with robots.txt) and one search started just before the budget
+    ends, plus the skill's model call with all attempts, stay below LLM_TASK_TIMEOUT_MAX."""
+
+    def test_round_fits_into_the_task_timeout(self):
+        page = (settings.JEEVES_WEB_MAX_REDIRECTS + 1) * (
+            settings.JEEVES_WEB_ROBOTS_TIMEOUT + settings.JEEVES_WEB_FETCH_TIMEOUT
+        )
+        model = settings.JEEVES_AI_HTTP_TIMEOUT * (settings.JEEVES_AI_MAX_RETRIES + 1)
+        total = (
+            settings.JEEVES_WEB_ROUND_BUDGET_SECONDS
+            + page
+            + settings.JEEVES_WEB_SEARCH_TIMEOUT
+            + model
+        )
+        self.assertLess(total, settings.LLM_TASK_TIMEOUT_MAX)

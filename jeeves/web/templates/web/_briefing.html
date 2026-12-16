@@ -1,0 +1,8 @@
+{% load i18n %}{% if briefing and not briefing.read_at %}<div class="card agenda briefing">
+  <h2><a href="{% url 'web:briefing' %}" style="color:inherit;text-decoration:none">{% translate "Morgen-Briefing" %}</a> <span class="muted small">· {{ briefing.created_at|date:"H:i" }}</span></h2>
+  {% include "web/_briefing_body.html" with briefing=briefing only %}
+  <div class="btns">
+    <form method="post" action="{% url 'web:briefing_read' briefing.pk %}" class="inline">{% csrf_token %}<button class="btn ok">{% translate "Gelesen" %}</button></form>
+    <a class="btn" href="{% url 'web:briefing' %}">{% translate "Ganze Seite" %}</a>
+  </div>
+</div>{% endif %}

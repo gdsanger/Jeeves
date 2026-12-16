@@ -1,0 +1,38 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{% translate "Erscheinungsbild" %} · Jeeves{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>{% translate "Erscheinungsbild je Kontext" %}<span class="count">{{ brands|length }}</span></h2>
+  <p class="muted small">{% translate "Word-Dateien (Recherche-Bericht, Stand eines Vorgangs) bekommen Farben, Schriften, Logo und Fußzeile aus dem Erscheinungsbild ihres Kontexts. Jeeves wählt es nach dem Kontext-Etikett vor (privat, perculasoft, gds …); passt keines oder mehrere, wählst du. Die KI bestimmt nie das Aussehen." %}</p>
+  {% if brands %}<table>
+    <tr><th>{% translate "Etikett" %}</th><th>{% translate "Name" %}</th><th>{% translate "Farben" %}</th><th>{% translate "Schrift" %}</th><th>{% translate "Logo" %}</th><th></th></tr>
+    {% for b in brands %}<tr>
+      <td><span class="tag ctx">{{ b.label }}</span></td>
+      <td><strong>{{ b.name }}</strong></td>
+      <td><span class="swatch" style="display:inline-block;width:14px;height:14px;border-radius:3px;background:{{ b.primary_color }}" title="{{ b.primary_color }}"></span> <span class="swatch" style="display:inline-block;width:14px;height:14px;border-radius:3px;background:{{ b.secondary_color }}" title="{{ b.secondary_color }}"></span> <span class="swatch" style="display:inline-block;width:14px;height:14px;border-radius:3px;background:{{ b.accent_color }}" title="{{ b.accent_color }}"></span></td>
+      <td class="small">{{ b.heading_font }}{% if b.body_font != b.heading_font %} / {{ b.body_font }}{% endif %}</td>
+      <td>{% if b.logo_id %}<img src="{% url 'web:brand_logo' b.pk %}" alt="" style="max-height:24px;max-width:110px;background:#fff;padding:2px;border-radius:3px">{% else %}<span class="muted small">–</span>{% endif %}</td>
+      <td class="btns"><a class="btn" href="{% url 'web:brand' b.pk %}">{% translate "Bearbeiten" %}</a> <a class="btn no" href="{% url 'web:brand_sample' b.label %}">{% translate "Probe als Word" %}</a></td>
+    </tr>{% endfor %}
+  </table>
+  {% else %}<p class="muted">{% translate "Noch kein Erscheinungsbild. Bis dahin sehen Word-Dateien neutral aus." %}</p>{% endif %}
+  <p class="small"><a href="{% url 'web:brand_sample' neutral %}">{% translate "Probe im neutralen Aussehen" %}</a></p>
+</section>
+
+<section class="card" id="formular">
+  <h2>{% if brand %}{% blocktranslate with n=brand.name %}„{{ n }}“ bearbeiten{% endblocktranslate %}{% else %}{% translate "Neues Erscheinungsbild" %}{% endif %}</h2>
+  <p class="small"><a href="?kigis=1#formular">{% translate "Werte aus KiGis übernehmen" %}</a> <span class="muted">{% translate "(liest das CI-Profil des aktiven KiGis-Mandanten einmal; gespeichert wird erst mit „Speichern“, das Logo lädst du hier hoch)" %}</span></p>
+  <form method="post" enctype="multipart/form-data" action="{% if brand %}{% url 'web:brand' brand.pk %}{% else %}{% url 'web:brands' %}{% endif %}">{% csrf_token %}
+    {{ form.non_field_errors }}
+    {% for field in form %}
+      {% if field.name == "remove_logo" %}{% if brand.logo_id %}<label class="small">{{ field }} {{ field.label }}</label>{% endif %}
+      {% else %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% endif %}
+      {% if field.name == "label" %}<div class="muted small">{% translate "Genau wie das Kontext-Etikett an Vorgängen, Quellen und Postfächern, z. B. privat." %}</div>{% endif %}
+      {% if field.name == "body_font" %}<div class="muted small">{% translate "Die Schrift wird nur benannt, nicht eingebettet: sie muss beim Empfänger installiert sein (sicher: Calibri, Cambria, Arial, Georgia)." %}</div>{% endif %}
+      {% if field.name == "footer" %}<div class="muted small">{% translate "Eine Zeile je Zeile in der Fußzeile, z. B. Pflichtangaben." %}</div>{% endif %}
+      {% for e in field.errors %}<div class="msg error">{{ e }}</div>{% endfor %}
+    {% endfor %}
+    <div class="btns" style="margin-top:12px"><button class="btn primary">{% if brand %}{% translate "Speichern" %}{% else %}{% translate "Anlegen" %}{% endif %}</button>{% if brand %} <a class="btn no" href="{% url 'web:brands' %}">{% translate "Neues anlegen" %}</a>{% endif %}</div>
+  </form>
+</section>
+{% endblock %}

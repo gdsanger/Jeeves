@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Autonomy, BackupRun, Event, Notice, SupportCase, Task
+from .models import Autonomy, BackupRun, Event, HealthCheck, Notice, SupportCase, Task
 
 
 @admin.register(Task)
@@ -59,6 +59,16 @@ class SupportCaseAdmin(admin.ModelAdmin):
     list_display = ("id", "source_title", "assessment", "product", "status", "research")
     list_filter = ("status", "assessment", "research")
     readonly_fields = [f.name for f in SupportCase._meta.fields]
+
+    def has_add_permission(self, request):
+        return False
+
+
+@admin.register(HealthCheck)
+class HealthCheckAdmin(admin.ModelAdmin):
+    list_display = ("key", "label", "state", "reason", "since", "checked_at")
+    list_filter = ("state",)
+    readonly_fields = [f.name for f in HealthCheck._meta.fields]
 
     def has_add_permission(self, request):
         return False

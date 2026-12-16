@@ -1,0 +1,42 @@
+category: A
+model: {provider: anthropic, model: claude-sonnet-5-5, effort: medium}
+max_tokens: 6000
+cost_limit_eur: 0.30
+context_sources: [web]
+input_schema:
+  type: object
+  properties:
+    question: {type: string, minLength: 1, maxLength: 4000}
+    focus: {type: string, maxLength: 1000}
+    queries:
+      type: array
+      maxItems: 3
+      items: {type: string, minLength: 2, maxLength: 400}
+    read_urls:
+      type: array
+      maxItems: 10
+      items: {type: string, maxLength: 2000}
+  required: [question]
+  additionalProperties: false
+result_schema:
+  type: object
+  properties:
+    findings:
+      type: array
+      maxItems: 20
+      items:
+        type: object
+        properties:
+          statement: {type: string, maxLength: 1000}
+          source_url: {type: string, maxLength: 2000}
+          quote: {type: string, maxLength: 500}
+        required: [statement, source_url, quote]
+        additionalProperties: false
+    contradictions: {type: array, maxItems: 10, items: {type: string, maxLength: 1000}}
+    open_questions: {type: array, maxItems: 10, items: {type: string, maxLength: 500}}
+    next_queries: {type: array, maxItems: 3, items: {type: string, maxLength: 400}}
+    promising_urls: {type: array, maxItems: 6, items: {type: string, maxLength: 2000}}
+    enough: {type: boolean}
+    summary: {type: string, maxLength: 2000}
+  required: [findings, contradictions, open_questions, next_queries, promising_urls, enough, summary]
+  additionalProperties: false

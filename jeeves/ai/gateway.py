@@ -48,6 +48,8 @@ __all__ = [
     "Usage",
     "begin_agent_session",
     "settle_agent_session",
+    "begin_service_call",
+    "settle_service_call",
     "month_to_date_eur",
     "today_eur",
     "health",
@@ -434,3 +436,38 @@ def settle_agent_session(
             )
         )
     return calls
+
+
+def begin_service_call(choice: ModelChoice, *, skill: str = "", run_urn=None) -> ModelPrice:
+    """Check price and monthly budget before a paid service call that is not a model, such as a
+    web search (ADR 0087). Raises ``NoPrice``/``BudgetExceeded`` like a model call."""
+    return _guard(choice, AiCall.Kind.SERVICE, skill, run_urn)
+
+
+def settle_service_call(
+    choice: ModelChoice,
+    price: ModelPrice,
+    *,
+    requests: int = 1,
+    ok: bool = True,
+    error_type: str = "",
+    skill: str = "",
+    run_urn=None,
+    duration_ms: int = 0,
+) -> AiCall:
+    """Book a service call at the price per request; a failed call is booked without cost."""
+    cost = Decimal(0)
+    if ok:
+        cost = price.per_request * requests
+        if price.currency == ModelPrice.Currency.USD:
+            cost *= Decimal(settings.JEEVES_USD_EUR_RATE)
+    return _book(
+        choice,
+        AiCall.Kind.SERVICE,
+        AiCall.Status.OK if ok else AiCall.Status.ERROR,
+        skill=skill,
+        run_urn=run_urn,
+        cost=cost.quantize(Decimal("0.000001")),
+        duration_ms=duration_ms,
+        error_type=error_type[:100],
+    )

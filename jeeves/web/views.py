@@ -24,7 +24,7 @@ from jeeves.agents.definition import lint as lint_agent
 from jeeves.agents.models import AgentRun
 from jeeves.approvals import service as approvals
 from jeeves.approvals.models import Proposal
-from jeeves.connections import catalogue, oauth
+from jeeves.connections import catalogue, oauth, webpush
 from jeeves.connections.mcp_client import McpError
 from jeeves.connections.models import Connection, Mailbox, Tool
 from jeeves.connections.tools import sync_connection_tools
@@ -36,29 +36,42 @@ from jeeves.memory.models import Experience, Fact
 from jeeves.orchestration import (
     archive,
     dashboard,
+    follow_ups,
+    health,
     kigis_drafts,
     notices,
+    office,
+    outgoing_mail,
     reclassify,
     sentry,
     skill_authoring,
     sources,
     support,
+    support_rules,
     todos,
+    web_research,
 )
 from jeeves.orchestration import autonomy as autonomy_degree
+from jeeves.orchestration import briefing as morning
 from jeeves.orchestration import info as info_mails
 from jeeves.orchestration import mail as mail_intake
 from jeeves.orchestration import matters as matter_service
+from jeeves.orchestration import push as push_service
+from jeeves.orchestration import search as global_search
 from jeeves.orchestration import service as orchestration
+from jeeves.orchestration import unclear as unclear_proposals
 from jeeves.orchestration import uploads as upload_hand_on
 from jeeves.orchestration.models import (
     Autonomy,
+    Briefing,
     Notice,
+    PushSubscription,
     SkillChat,
     Suggestion,
     SupportCase,
     Task,
     Todo,
+    WebResearch,
 )
 from jeeves.rules.models import Rule
 from jeeves.skills import drafts as skill_drafts
@@ -80,14 +93,23 @@ from .forms import (
     HintForm,
     LetterForm,
     MatterAttachForm,
+    MatterFilesForm,
     MatterForm,
     MatterReferenceForm,
     MatterSkillForm,
+    NewMailForm,
+    ProfileForm,
+    PushSettingsForm,
     ReminderForm,
     SkillChatForm,
     SourceMailForm,
     SourceSearchForm,
+    StructureForm,
+    SupportAnswerMailForm,
+    SupportAskForm,
     SupportCaseForm,
+    SupportNewForm,
+    SupportRuleForm,
     TodoCaptureForm,
     TodoForm,
     ToolClassifyForm,
@@ -156,15 +178,45 @@ def home(request):
             "kigis": dashboard.kigis(request.user),
             "agira": dashboard.agira(request.user),
             "agenda": dashboard.agenda(request.user),
+            "briefing": morning.today_for(request.user),
             "info": info_mails.board(request.user),
+            "matters_board": _matters_board(request.user),
             "systems": dashboard.systems(),
             "quick_actions": orchestration.quick_actions(),
-            "suggestions": suggestions,
+            "assist": _assist(request.user, suggestions),
             "upload_form": UploadForm(),
             "todo_form": TodoCaptureForm(),
             "todo_count": todos.open_count(request.user),
         },
     )
+
+
+def _assist(user, suggestions=None) -> dict:
+    """What the dock offers for uploaded files (ADR 0094): while Jeeves reads and ranks a file
+    it says so (and the partial polls); then the ranked skills, the matters the file may belong
+    to and "Nur ablegen"."""
+    if suggestions is None:
+        suggestions = orchestration.offered_suggestions(user)
+    offers = orchestration.open_upload_offers(user)
+    reading = orchestration.uploads_being_read(user)
+    shown = {o.source_urn for o in offers if o.source_urn not in reading}
+    matter_offers = [
+        {"item": item, "percent": matter_service.percent(item)}
+        for item in matter_service.upload_suggestions(shown)[:MATTERS_IN_DOCK]
+    ]
+    first = next((o for o in offers if o.source_urn in shown), None)
+    return {
+        "reading": list(reading.values()),
+        "suggestions": suggestions,
+        "matters": matter_offers,
+        "dismiss": first,
+        "filename": first.inputs.get("filename", "") if first else "",
+    }
+
+
+@login_required
+def live_assist(request):
+    return render(request, "web/_assist.html", {"assist": _assist(request.user)})
 
 
 def _needs(request) -> dict:
@@ -221,9 +273,60 @@ def live_agenda(request):
     return render(request, "web/_agenda.html", {"agenda": dashboard.agenda(request.user)})
 
 
+# Morning briefing (ADR 0080)
+
+
+@login_required
+def briefing_page(request, pk: int | None = None):
+    own = Briefing.objects.filter(on_behalf_of=request.user)
+    briefing = get_object_or_404(own, pk=pk) if pk else morning.today_for(request.user)
+    if briefing is not None:
+        morning.mark_read(briefing)
+    return render(
+        request,
+        "web/briefing.html",
+        {
+            "nav": "home",
+            "briefing": briefing,
+            "today": briefing is not None and briefing.day == timezone.localdate(),
+            "recent": list(own.exclude(pk=briefing.pk if briefing else None)[:10]),
+            "mail_configured": bool(settings.JEEVES_BRIEFING_MAILBOX),
+        },
+    )
+
+
+@login_required
+@require_POST
+def briefing_refresh(request):
+    morning.create(request.user, refresh=True)
+    messages.success(request, _("Briefing neu zusammengestellt."))
+    return redirect("web:briefing")
+
+
+@login_required
+@require_POST
+def briefing_read(request, pk: int):
+    briefing = get_object_or_404(Briefing, pk=pk, on_behalf_of=request.user)
+    morning.mark_read(briefing)
+    return redirect("web:home")
+
+
 @login_required
 def live_info(request):
     return render(request, "web/_info.html", {"info": info_mails.board(request.user)})
+
+
+def _matters_board(user) -> dict:
+    """The dashboard card "Vorgänge" (ADR 0076): suggestions to decide, mails attached by thread."""
+    board = matter_service.board(user)
+    for row in board["suggested"] + board["attached"]:
+        row["href"] = _item_href(row)
+    return board
+
+
+@login_required
+def live_matters(request):
+    return render(request, "web/_matters_board.html", {"board": _matters_board(request.user)})
 
 
 @login_required
@@ -281,10 +384,15 @@ def proposal_detail(request, pk: int):
             "has_mail_editor": proposal.status == Proposal.Status.PENDING
             and any(a["mail_body"] for a in actions),
             "can_repropose": approvals.can_repropose(proposal),
+            "limits_reached": approvals.limits_reached(proposal),
             "retried_by": Proposal.objects.filter(retry_of=proposal).first(),
             "sentry_issue": sentry.short_id_of(proposal),
             "sentry_notice": sentry.notice_of(proposal),
+            "sentry_take_over": sentry.can_take_over(proposal),
+            "sentry_research": sentry.research_offered(),
+            "sentry_resolve": sentry.resolve_offered(),
             "kigis_send": kigis_drafts.send_view(proposal),
+            "chat_mail": outgoing_mail.send_view(proposal),
             "hand_on": upload_hand_on.alternatives(proposal),
             "reclassify_options": reclassify.options(proposal),
             "reclassify_fact": reclassify.suggested_fact(proposal),
@@ -296,8 +404,73 @@ def proposal_detail(request, pk: int):
             and proposal.run_urn.removeprefix("jeeves:support:").isdigit()
             else None,
             **_missing_rule(proposal),
+            **_unclear_context(request, proposal),
         },
     )
+
+
+def _unclear_context(request, proposal) -> dict:
+    """ "Wie weiter?" for an unclear proposal (ADR 0075): built from what it is about."""
+    if not unclear_proposals.is_open(proposal):
+        return {}
+    subject = unclear_proposals.subject_of(proposal)
+    source = subject.source if subject is not None else None
+    usable = source is not None and source.status != Source.Status.REMOVED
+    return {
+        "unclear": True,
+        "unclear_subject": subject,
+        "unclear_source": source if usable else None,
+        "unclear_offers": usable and "offers" in sources.options(source),
+        "unclear_support": usable and source.kind in ("mail", "upload"),
+        "unclear_todo_text": unclear_proposals.todo_text(proposal),
+        "unclear_retry": unclear_proposals.retry_plan(proposal),
+        "unclear_matter_panel": matter_panel(request, subject.urn) if usable else None,
+    }
+
+
+@login_required
+@require_POST
+def proposal_unclear_todo(request, pk: int):
+    """Unclear proposal → todo; the proposal closes as "Erledigt" (ADR 0075)."""
+    proposal = get_object_or_404(_own_proposals(request), pk=pk)
+    try:
+        todo = unclear_proposals.to_todo(
+            proposal, request.POST.get("text", ""), by_user=request.user
+        )
+    except todos.TodoError as exc:
+        messages.error(request, TODO_PROBLEMS.get(exc.reason, str(exc)))
+        return redirect("web:proposal", pk=pk)
+    except approvals.ProposalError as exc:
+        _report(request, exc)
+        return redirect("web:proposal", pk=pk)
+    messages.success(
+        request,
+        _("Aufgabe angelegt: %(title)s. Ich qualifiziere sie gleich.") % {"title": todo.title},
+    )
+    return redirect("web:todo", pk=todo.pk)
+
+
+@login_required
+@require_POST
+def proposal_unclear_retry(request, pk: int):
+    """Run the unclear proposal's skill or agent again, with the person's hint (ADR 0075)."""
+    proposal = get_object_or_404(_own_proposals(request), pk=pk)
+    try:
+        unclear_proposals.retry(proposal, hint=request.POST.get("hint", ""), by_user=request.user)
+    except orchestration.OfferError as exc:
+        if exc.reason == "already_running":
+            messages.error(request, _("Das läuft schon. Einen Moment bitte."))
+        else:
+            _offer_problem(request, exc)
+        return redirect("web:proposal", pk=pk)
+    except approvals.ProposalError as exc:
+        _report(request, exc)
+        return redirect("web:proposal", pk=pk)
+    messages.success(
+        request,
+        _("Sehr wohl, ich versuche es noch einmal. Der neue Vorschlag kommt in den Eingang."),
+    )
+    return redirect("web:inbox")
 
 
 def _report(request, exc: approvals.ProposalError) -> None:
@@ -444,6 +617,43 @@ def proposal_reanalyse(request, pk: int):
         return redirect("web:proposal", pk=pk)
     messages.success(request, _("Sehr wohl, ich analysiere den Fehler noch einmal."))
     return redirect("web:home")
+
+
+@login_required
+@require_POST
+def proposal_take_over(request, pk: int):
+    """A Sentry analysis becomes a support case, optionally with code research (ADR 0093)."""
+    proposal = get_object_or_404(_own_proposals(request), pk=pk)
+    research = request.POST.get("research") == "1"
+    resolve = request.POST.get("resolve") == "1"
+    try:
+        outcome = sentry.take_over(
+            proposal, by_user=request.user, research=research, resolve=resolve
+        )
+    except orchestration.OfferError as exc:
+        _support_problem(request, exc)
+        return redirect("web:proposal", pk=pk)
+    except approvals.ProposalError as exc:
+        _report(request, exc)
+        return redirect("web:proposal", pk=pk)
+    if research:
+        messages.success(
+            request,
+            _(
+                "Sehr wohl, ich arbeite den Fall aus und sehe mir danach den Code an (nur lesend). "
+                "Das dauert einige Minuten."
+            ),
+        )
+    else:
+        messages.success(request, _("Sehr wohl, ich arbeite den Fall aus."))
+    if outcome.resolved:
+        messages.success(request, _("In Sentry als gelöst markiert."))
+    elif outcome.resolution is not None:
+        messages.error(
+            request,
+            _("Sentry konnte ich nicht auf gelöst setzen; Details stehen am Vorschlag."),
+        )
+    return redirect("web:support_case", pk=outcome.case.pk)
 
 
 @login_required
@@ -711,6 +921,7 @@ def control_room(request):
             "nav": "control",
             "autonomy": Autonomy.current(),
             "degree": autonomy_degree.overview(request.user),
+            "health": health.overview(),
             "rows": rows,
             "open_count": Task.objects.filter(
                 on_behalf_of=request.user, status__in=Task.OPEN
@@ -913,10 +1124,29 @@ def context_search(request):
     )
 
 
+@login_required
+def search_page(request):
+    """The global search (ADR 0095): one field in the header, hits from every area of the app,
+    grouped by area. Read only; the context page keeps the filters and the full hit list."""
+    result = global_search.search(request.GET.get("q") or "", user=request.user)
+    return render(
+        request,
+        "web/search.html",
+        {
+            "nav": "search",
+            "query": result.query,
+            "result": result,
+            "kind_labels": KIND_LABELS,
+        },
+    )
+
+
 SOURCES_PER_PAGE = 30
+MATTERS_IN_DOCK = 2
 SOURCE_PROBLEMS = {
     "not_offered": gettext_lazy("Das geht bei dieser Quelle nicht."),
     "running": gettext_lazy("Dafür läuft schon ein Auftrag. Einen Moment bitte."),
+    "too_long": gettext_lazy("Der Text ist zu lang, um ihn auf einmal zu gliedern."),
     "recipient": gettext_lazy("Die Empfängeradresse ist ungültig."),
     "mailbox": gettext_lazy("Dieses Postfach steht nicht zur Verfügung."),
     "sender": gettext_lazy("Unbekannter Absender."),
@@ -950,11 +1180,17 @@ def _source_page(request, source, *, forms_in=None, status=200):
     mailboxes = todos.reminder_mailboxes()
     offered = sources.options(source)
     mail = sources.mail_of(source)
+    # A mail's page also shows what is offered for its attachments (ADR 0092).
+    files = {str(u.urn): u.original_name for u in sources.attachment_uploads(source)}
     suggestions = list(
         Suggestion.objects.filter(
-            source_urn=source.urn, on_behalf_of=request.user, status=Suggestion.Status.OFFERED
-        )
+            source_urn__in=[source.urn, *files],
+            on_behalf_of=request.user,
+            status=Suggestion.Status.OFFERED,
+        ).order_by("source_urn", "rank", "pk")  # the mail's own offers first
     )
+    for suggestion in suggestions:
+        suggestion.attachment_name = files.get(suggestion.source_urn, "")
     return render(
         request,
         "web/source.html",
@@ -971,6 +1207,11 @@ def _source_page(request, source, *, forms_in=None, status=200):
             "removable": source.kind in sources.REMOVABLE,
             "advice": sources.advice(source),
             "letters": sources.letters(source),
+            "word": sources.word_offers(source),
+            "structured": sources.structured(source),
+            "structure_form": forms_in.get("structure") or StructureForm(prefix="structure"),
+            "word_brands": office.brands(),
+            "word_brand": office.suggested(source.contexts),
             "runs": sources.runs(source),
             "suggestions": suggestions,
             "unlikely_suggestions": [s for s in suggestions if s.fit == Suggestion.Fit.UNLIKELY],
@@ -1029,6 +1270,9 @@ SOURCE_DONE = {
         "Outlook unter Entwürfe. Senden musst du ihn selbst."
     ),
     "brief": gettext_lazy("Sehr wohl, ich setze den Brief auf. Der Text steht gleich hier."),
+    "gliedern": gettext_lazy(
+        "Sehr wohl, ich gliedere den Text. Die Word-Datei steht gleich hier zum Herunterladen."
+    ),
     "aufgabe": gettext_lazy("Aufgabe angelegt; ich qualifiziere sie."),
     "skills": gettext_lazy("Die passenden Skills stehen jetzt zur Auswahl."),
     "neu-analysieren": gettext_lazy(
@@ -1096,6 +1340,11 @@ def source_action(request, urn: str, action: str):
                 return _source_page(request, source, forms_in={"letter": form}, status=400)
             data = form.cleaned_data
             sources.draft_letter(source, sender=data["sender"], hint=data["hint"], by_user=user)
+        elif action == "gliedern":
+            form = StructureForm(post, prefix="structure")
+            if not form.is_valid():
+                return _source_page(request, source, forms_in={"structure": form}, status=400)
+            sources.structure(source, hint=form.cleaned_data["hint"], by_user=user)
         elif action == "aufgabe":
             todo = sources.to_todo(source, by_user=user)
             messages.success(request, SOURCE_DONE[action])
@@ -1129,6 +1378,130 @@ def mail_page(request):
             "mailboxes": Mailbox.objects.select_related("connection"),
             "rows": mail_intake.overview(),
         },
+    )
+
+
+FOLLOW_UP_PROBLEMS = {
+    "closed": gettext_lazy("Die Mail wartet nicht mehr auf eine Antwort."),
+    "recipient": gettext_lazy(
+        "Die Mail ging nicht an genau einen Empfänger: dafür schlage ich keine Erinnerung vor."
+    ),
+    "open_proposal": gettext_lazy("Eine Erinnerung wartet schon auf deine Freigabe."),
+    "no_skill": gettext_lazy("Kein Skill für Erinnerungen eingerichtet."),
+}
+
+
+NEW_MAIL_PROBLEMS = {
+    "unknown_sender": gettext_lazy("Dieses Postfach gibt es nicht (mehr). Bitte neu wählen."),
+    "no_sender": gettext_lazy("Bitte ein Postfach wählen."),
+    "recipient": gettext_lazy("Bitte genau eine gültige E-Mail-Adresse angeben."),
+    "subject": gettext_lazy("Eine neue Mail braucht einen Betreff."),
+    "empty": gettext_lazy("Der Text ist leer."),
+    "too_long": gettext_lazy("Der Text ist zu lang."),
+    "unknown_tool": gettext_lazy(
+        "Für dieses Postfach ist das Senden noch nicht eingerichtet: unter Verbindungen die "
+        "Werkzeuge abrufen und „send_mail“ als schreibend einstufen."
+    ),
+}
+
+
+@login_required
+def follow_ups_page(request):
+    """Sent mail waiting for an answer (ADR 0079), plus what recently stopped waiting."""
+    return render(
+        request,
+        "web/follow_ups.html",
+        {
+            "nav": "mail",
+            "rows": follow_ups.waiting(),
+            "recent": follow_ups.recent(),
+            "days": settings.JEEVES_FOLLOW_UP_DAYS,
+            "today": timezone.localdate(),
+            "senders": follow_ups.senders(),
+        },
+    )
+
+
+@login_required
+@require_POST
+def follow_up_action(request, pk: int, action: str):
+    sent = follow_ups.get(pk)
+    if sent is None:
+        raise Http404
+    try:
+        if action == "erledigt":
+            follow_ups.dismiss(sent, by_user=request.user)
+            messages.success(request, _("Erledigt: dafür schlage ich keine Erinnerung vor."))
+        elif action in ("warten", "spaeter"):
+            day = None
+            raw = request.POST.get("day", "").strip()
+            if raw:
+                try:
+                    day = timezone.datetime.fromisoformat(raw).date()
+                except ValueError:
+                    messages.error(request, _("Das Datum ist nicht lesbar."))
+                    return redirect("web:follow_ups")
+            elif action == "spaeter":
+                day = timezone.localdate() + timedelta(days=settings.JEEVES_FOLLOW_UP_DAYS)
+            sent = follow_ups.watch(sent, day=day, by_user=request.user)
+            messages.success(
+                request,
+                _("Sehr wohl. Ich fasse am %(day)s nach, wenn bis dahin keine Antwort kommt.")
+                % {"day": sent.follow_up_on.strftime("%d.%m.")},
+            )
+        elif action == "entwerfen":
+            follow_ups.draft_now(sent, by_user=request.user)
+            messages.success(
+                request, _("Ich entwerfe die Erinnerung. Sie kommt zur Freigabe in den Eingang.")
+            )
+        else:
+            raise Http404
+    except follow_ups.FollowUpError as exc:
+        messages.error(request, FOLLOW_UP_PROBLEMS.get(exc.reason, str(exc)))
+    if request.POST.get("next") == "home":
+        return redirect("web:home")
+    return redirect("web:follow_ups")
+
+
+@login_required
+def mail_new(request):
+    """Write a new mail in the app ("Neue Mail", ADR 0077). It becomes the same category C
+    proposal as a mail from the chat; Jeeves sends it only after approval."""
+    mailboxes = outgoing_mail.senders()
+    initial = {}
+    research_id = request.GET.get("recherche", "")
+    if request.method != "POST" and research_id.isdigit():
+        # Prefill from a web research (ADR 0087); the person still picks mailbox and recipient.
+        research = get_object_or_404(WebResearch, pk=int(research_id), on_behalf_of=request.user)
+        try:
+            initial = web_research.mail_initial(research)
+        except orchestration.OfferError:
+            initial = {}
+    form = NewMailForm(request.POST or None, mailboxes=mailboxes, initial=initial)
+    if request.method == "POST" and form.is_valid():
+        data = form.cleaned_data
+        try:
+            proposal = outgoing_mail.propose(
+                by_user=request.user,
+                kind="new",
+                sender=data["sender"],
+                to=data["to"],
+                subject=data["subject"],
+                text=data["text"],
+                origin="app",
+            )
+        except outgoing_mail.OutgoingError as exc:
+            form.add_error(None, NEW_MAIL_PROBLEMS.get(exc.reason, exc.message))
+        else:
+            messages.success(
+                request, _("Noch nicht gesendet: bitte prüfen und freigeben, dann sende ich sie.")
+            )
+            return redirect("web:proposal", pk=proposal.pk)
+    return render(
+        request,
+        "web/mail_new.html",
+        {"nav": "mail", "form": form, "mailboxes": mailboxes},
+        status=400 if form.errors else 200,
     )
 
 
@@ -1353,7 +1726,9 @@ def oauth_callback(request):
 @require_POST
 def connection_sync_tools(request, pk: int):
     connection = get_object_or_404(
-        Connection, pk=pk, kind__in=[Connection.Kind.MCP, Connection.Kind.M365]
+        Connection,
+        pk=pk,
+        kind__in=[Connection.Kind.MCP, Connection.Kind.M365, Connection.Kind.WEB],
     )
     try:
         sync_connection_tools(connection, on_behalf_of=request.user)
@@ -1661,7 +2036,13 @@ def manifest(request):
                 "short_name": str(_("Aufgabe")),
                 "url": todos_url,
                 "icons": icons[:1],
-            }
+            },
+            {
+                "name": str(_("Morgen-Briefing")),
+                "short_name": str(_("Briefing")),
+                "url": reverse("web:briefing"),
+                "icons": icons[:1],
+            },
         ],
         "share_target": {
             "action": todos_url,
@@ -1671,6 +2052,133 @@ def manifest(request):
     }
     response = JsonResponse(data, json_dumps_params={"ensure_ascii": False})
     response["Content-Type"] = "application/manifest+json"
+    return response
+
+
+# Push notifications (ADR 0082)
+
+PUSH_PROBLEMS = {
+    "not_configured": gettext_lazy("Push ist auf diesem Server noch nicht eingerichtet."),
+    "invalid": gettext_lazy("Dieses Gerät meldet einen unbekannten Push-Dienst."),
+    "too_many": gettext_lazy("Es sind schon zu viele Geräte eingerichtet."),
+    "no_device": gettext_lazy("Noch kein Gerät eingerichtet."),
+}
+
+
+@login_required
+def profile_page(request):
+    """Personal settings of the signed-in person (name, e-mail); sign out sits in the menu."""
+    form = ProfileForm(request.POST or None, instance=request.user)
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        messages.success(request, _("Einstellungen gespeichert."))
+        return redirect("web:profile")
+    return render(request, "web/profile.html", {"nav": "profile", "form": form})
+
+
+@login_required
+def push_page(request):
+    prefs = push_service.settings_for(request.user)
+    if request.method == "POST":
+        form = PushSettingsForm(request.POST)
+        if form.is_valid():
+            push_service.update_settings(request.user, by_user=request.user, **form.cleaned_data)
+            messages.success(request, _("Einstellungen gespeichert."))
+            return redirect("web:push")
+    else:
+        form = PushSettingsForm(
+            initial={
+                name: getattr(prefs, name)
+                for name in ("needs", "health", "due", "show_titles", "quiet_from", "quiet_until")
+            }
+        )
+    return render(
+        request,
+        "web/push.html",
+        {
+            "nav": "profile",
+            "form": form,
+            "prefs": prefs,
+            "configured": webpush.configured(),
+            "public_key": webpush.public_key(),
+            "devices": PushSubscription.objects.filter(on_behalf_of=request.user),
+            "paused": Autonomy.current().paused,
+        },
+    )
+
+
+def _json_body(request) -> dict:
+    try:
+        data = json.loads(request.body or b"{}")
+    except (ValueError, UnicodeDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+@login_required
+@require_POST
+def push_subscribe(request):
+    data = _json_body(request)
+    keys = data.get("keys") if isinstance(data.get("keys"), dict) else {}
+    try:
+        sub = push_service.subscribe(
+            request.user,
+            endpoint=str(data.get("endpoint") or ""),
+            p256dh=str(keys.get("p256dh") or ""),
+            auth=str(keys.get("auth") or ""),
+            user_agent=request.headers.get("User-Agent", ""),
+        )
+    except push_service.PushError as exc:
+        return JsonResponse(
+            {"ok": False, "error": str(PUSH_PROBLEMS.get(exc.reason, exc.reason))}, status=400
+        )
+    return JsonResponse({"ok": True, "device": sub.pk, "label": sub.label})
+
+
+@login_required
+@require_POST
+def push_unsubscribe(request):
+    """Remove a device: by its row (button in the list) or by endpoint (this browser)."""
+    pk = request.POST.get("device")
+    if pk is not None:
+        if not pk.isdigit():
+            raise Http404
+        push_service.unsubscribe(request.user, pk=int(pk))
+        messages.success(request, _("Gerät entfernt."))
+        return redirect("web:push")
+    endpoint = str(_json_body(request).get("endpoint") or "")
+    removed = bool(endpoint) and push_service.unsubscribe(request.user, endpoint=endpoint)
+    return JsonResponse({"ok": True, "removed": removed})
+
+
+@login_required
+@require_POST
+def push_test(request):
+    try:
+        counts = push_service.send_test(request.user)
+    except push_service.PushError as exc:
+        messages.error(request, PUSH_PROBLEMS.get(exc.reason, exc.reason))
+    else:
+        if counts["ok"]:
+            messages.success(
+                request, _("Testnachricht an %(n)d Gerät(e) gesendet.") % {"n": counts["ok"]}
+            )
+        else:
+            messages.error(request, _("Kein Gerät hat die Testnachricht angenommen."))
+    return redirect("web:push")
+
+
+def service_worker(request):
+    """The service worker, served from the root so its scope is the whole app. Public: it
+    holds no data, only shows pushes and opens their link."""
+    response = render(
+        request,
+        "web/sw.js",
+        {"icon": static("jeeves/icon-192.png")},
+        content_type="application/javascript",
+    )
+    response["Cache-Control"] = "no-cache"
+    response["Service-Worker-Allowed"] = "/"
     return response
 
 
@@ -1716,7 +2224,16 @@ SUPPORT_ERRORS = {
     "invalid_repo": gettext_lazy("Der Repository-Name in der Regel ist ungültig."),
     "error_max_turns": gettext_lazy("Die Recherche hat die Höchstzahl an Schritten erreicht."),
     "error_max_budget_usd": gettext_lazy("Die Recherche hat ihr Kostenlimit erreicht."),
-    "unreadable_output": gettext_lazy("Das Ergebnis war nicht lesbar."),
+    "unreadable_output": gettext_lazy(
+        "Claude Code hat keine Antwort im erwarteten Format geliefert (Details unten)."
+    ),
+    "model_unclear": gettext_lazy(
+        "Claude Code hat recherchiert, aber selbst kein klares Ergebnis gefunden."
+    ),
+    "error_max_structured_output_retries": gettext_lazy(
+        "Claude Code konnte seine Antwort nicht im erwarteten Format abgeben (Details unten)."
+    ),
+    "error_during_execution": gettext_lazy("Die Sitzung ist mit einem Fehler abgebrochen."),
     "session_failed": gettext_lazy("Die Sitzung ist abgebrochen (Claude Code)."),
     "interrupted": gettext_lazy("Die Recherche wurde durch einen Neustart unterbrochen."),
 }
@@ -1727,42 +2244,191 @@ def _support_problem(request, exc: orchestration.OfferError) -> None:
 
 
 def _support_rule_url(case: SupportCase) -> str:
-    """A prefilled admin link for the rule a case still lacks (targets only come from rules)."""
-    product = case.product or ""
-    conditions = [{"field": "result.product", "op": "eq", "value": product}] if product else []
-    query = urlencode(
-        {
-            "name": f"Support {product or '…'}",
-            "skill": support.skill_name(),
-            "conditions": json.dumps(conditions),
-            "effect": json.dumps(
-                {
-                    "targets": {
-                        "agira_project": 0,
-                        "agira_type": 0,
-                        "github_repo": "gdsanger/<repo>",
-                    }
-                }
-            ),
-        }
+    """Where the rule a case still lacks is made (ADR 0086): the product's support rule if there
+    is one, else the support rules page prefilled with the product."""
+    existing = support_rules.for_product(case.product)
+    if existing is not None:
+        return reverse("web:support_rule", args=[existing.pk])
+    url = reverse("web:support_rules")
+    return f"{url}?{urlencode({'produkt': case.product})}#neu" if case.product else f"{url}#neu"
+
+
+SUPPORT_RULE_PROBLEMS = {
+    "product": gettext_lazy("Das Produkt fehlt oder ist zu lang."),
+    "duplicate": gettext_lazy("Für dieses Produkt gibt es schon eine Regel."),
+    "agira_unavailable": gettext_lazy("Die Agira-Projekte sind gerade nicht abrufbar."),
+    "agira_project": gettext_lazy("Dieses Agira-Projekt kennt Agira nicht."),
+    "agira_type": gettext_lazy("Diesen Issue-Typ kennt Agira nicht."),
+    "github_repo": gettext_lazy("Das Repository muss die Form owner/repo haben."),
+    "github_ref": gettext_lazy("Dieser Branch-Name ist ungültig."),
+    "not_managed": gettext_lazy("Diese Regel wird im Admin gepflegt."),
+}
+
+
+def _support_rule_form(lists: dict, data=None, initial=None) -> SupportRuleForm:
+    projects, types = lists["projects"], lists["types"]
+    return SupportRuleForm(
+        data,
+        initial=initial,
+        projects=projects if isinstance(projects, list) else [],
+        types=types if isinstance(types, list) else None,
     )
-    return f"{reverse('admin:jeeves_rules_rule_add')}?{query}"
+
+
+def _support_rule_save(request, form: SupportRuleForm, lists: dict, rule=None):
+    """Save the form; on a refusal the reason goes onto the form and ``None`` comes back."""
+    if not form.is_valid():
+        return None
+    try:
+        return support_rules.save(by_user=request.user, rule=rule, lists=lists, **form.cleaned_data)
+    except support_rules.SupportRuleError as exc:
+        field = exc.reason if exc.reason in form.fields else None
+        form.add_error(field, SUPPORT_RULE_PROBLEMS.get(exc.reason, str(exc)))
+        return None
+
+
+def _support_rules_page(request, form, lists: dict, *, editing=None):
+    projects = lists["projects"]
+    return render(
+        request,
+        "web/support_rules.html",
+        {
+            "nav": "support",
+            "rows": support_rules.labels(support_rules.rules(), lists),
+            "form": form,
+            "editing": editing,
+            "projects_problem": projects if isinstance(projects, str) else "",
+            "types_problem": lists["types"] if isinstance(lists["types"], str) else "",
+            "repos": sorted(
+                {p["github_repo"] for p in projects if p["github_repo"]}
+                if isinstance(projects, list)
+                else set(),
+                key=str.lower,
+            ),
+            "skill": support.skill_name(),
+        },
+    )
+
+
+@login_required
+def support_rule_list(request):
+    """Support rules in the app (ADR 0086): which Agira project, issue type and repository a
+    product's cases go to. Agira's lists are read when this page opens, never elsewhere."""
+    lists = support_rules.choices(request.user)
+    if request.method == "POST":
+        form = _support_rule_form(lists, request.POST)
+        saved = _support_rule_save(request, form, lists)
+        if saved is not None:
+            messages.success(request, _("Regel für „%(p)s“ angelegt.") % {"p": saved.product})
+            return redirect("web:support_rules")
+    else:
+        product = request.GET.get("produkt", "")[:100]
+        form = _support_rule_form(lists, initial={"product": product, "enabled": True})
+    return _support_rules_page(request, form, lists)
+
+
+@login_required
+def support_rule(request, pk: int):
+    item = support_rules.get(pk)
+    if item is None or not item.managed:
+        raise Http404
+    lists = support_rules.choices(request.user)
+    if request.method == "POST":
+        form = _support_rule_form(lists, request.POST)
+        saved = _support_rule_save(request, form, lists, rule=item)
+        if saved is not None:
+            messages.success(request, _("Gespeichert."))
+            return redirect("web:support_rules")
+    else:
+        form = _support_rule_form(
+            lists,
+            initial={
+                "product": item.product,
+                "agira_project": item.agira_project,
+                "agira_type": item.agira_type,
+                "github_repo": item.github_repo,
+                "github_ref": item.github_ref,
+                "enabled": item.enabled,
+            },
+        )
+    return _support_rules_page(request, form, lists, editing=item)
+
+
+@login_required
+@require_POST
+def support_rule_action(request, pk: int, action: str):
+    item = support_rules.get(pk)
+    if item is None or not item.managed or action not in ("aktivieren", "pausieren", "loeschen"):
+        raise Http404
+    try:
+        if action == "loeschen":
+            if request.POST.get("confirm") != "1":
+                messages.error(request, _("Zum Löschen bitte bestätigen."))
+                return redirect("web:support_rule", pk=pk)
+            support_rules.delete(item, by_user=request.user)
+            messages.success(request, _("Regel gelöscht."))
+        else:
+            support_rules.set_enabled(item, action == "aktivieren", by_user=request.user)
+    except support_rules.SupportRuleError as exc:
+        messages.error(request, SUPPORT_RULE_PROBLEMS.get(exc.reason, str(exc)))
+    return redirect("web:support_rules")
 
 
 # Pages a failed start may lead back to (names only, never a URL from the request).
 SUPPORT_BACK = ("web:mail", "web:support_cases", "web:context", "web:home")
 
 
+def _support_new_form(request, data=None, files=None):
+    return SupportNewForm(data, files, matters=matter_service.open_matters(request.user))
+
+
 @login_required
 def support_cases(request):
-    cases = SupportCase.objects.filter(on_behalf_of=request.user)
+    """The support area (ADR 0078): start a case directly, and the cases as a work list."""
+    if request.method == "POST":
+        form = _support_new_form(request, request.POST, request.FILES)
+        if form.is_valid():
+            data = form.cleaned_data
+            try:
+                case = support.create(
+                    data["text"],
+                    by_user=request.user,
+                    product=data["product"],
+                    files=data["files"],
+                    matter_urn=data["matter"],
+                    agira_item=data["agira_item"],
+                )
+            except orchestration.OfferError as exc:
+                _support_problem(request, exc)
+            else:
+                messages.success(request, _("Sehr wohl, ich arbeite den Fall aus."))
+                return redirect("web:support_case", pk=case.pk)
+    else:
+        form = _support_new_form(request)
+    cases = list(SupportCase.objects.filter(on_behalf_of=request.user)[:200])
+    open_cases = [c for c in cases if c.is_open]
+    closed = [c for c in cases if not c.is_open][:30]
+    totals = support.costs_by_case(open_cases + closed)
+    for case in open_cases + closed:
+        case.cost_total = totals.get(case.pk)
+    busy = [
+        c
+        for c in open_cases
+        if c.status == SupportCase.Status.ANALYSING or c.research == SupportCase.Research.RUNNING
+    ]
+    waiting = [c for c in open_cases if c not in busy]
     return render(
         request,
         "web/support_cases.html",
         {
             "nav": "support",
-            "open": [c for c in cases if c.is_open],
-            "closed": [c for c in cases if not c.is_open][:30],
+            "form": form,
+            "products": support.known_products(),
+            "waiting": waiting,
+            "busy": busy,
+            "open": open_cases,
+            "closed": closed,
+            "open_costs": sum((c.cost_total or 0 for c in open_cases), 0),
         },
     )
 
@@ -1795,6 +2461,7 @@ def support_case(request, pk: int):
     else:
         form = SupportCaseForm(instance=case)
     missing = support.missing_rule(case) if case.status == SupportCase.Status.READY else []
+    mailboxes = [] if case.is_mail else outgoing_mail.senders()
     return render(
         request,
         "web/support_case.html",
@@ -1802,6 +2469,20 @@ def support_case(request, pk: int):
             "nav": "support",
             "case": case,
             "form": form,
+            "ask_form": SupportAskForm(),
+            "answer_mail_form": SupportAnswerMailForm(
+                mailboxes=mailboxes, initial={"subject": case.title}
+            ),
+            "has_mailboxes": bool(mailboxes),
+            "conversation": list(case.messages.all()),
+            "files": support.files(case),
+            "matter": (
+                matter_service.get(
+                    int(case.matter_urn.removeprefix("jeeves:matter:")), request.user
+                )
+                if case.matter_urn.removeprefix("jeeves:matter:").isdigit()
+                else None
+            ),
             "costs": support.costs(case),
             "research_task": support.research_task(case),
             "research_ready": bool(case.code_question.strip()) and "github_repo" not in missing,
@@ -1822,6 +2503,48 @@ def _source_link(source_urn: str) -> str:
         return reverse("web:source", args=[source_urn])
     except NoReverseMatch:  # an URN the route does not accept gets no link
         return ""
+
+
+@login_required
+@require_POST
+def support_ask(request, pk: int):
+    """A follow-up question on the case (ADR 0078)."""
+    case = get_object_or_404(SupportCase, pk=pk, on_behalf_of=request.user)
+    form = SupportAskForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, _("Die Rückfrage ist leer oder zu lang."))
+    else:
+        try:
+            support.ask(case, form.cleaned_data["text"], by_user=request.user)
+        except orchestration.OfferError as exc:
+            _support_problem(request, exc)
+        else:
+            messages.success(request, _("Sehr wohl, ich sehe es mir an."))
+    return redirect(reverse("web:support_case", args=[case.pk]) + "#gespraech")
+
+
+@login_required
+@require_POST
+def support_answer_mail(request, pk: int):
+    """The answer of a case without a mail as a new mail, sent after approval (ADR 0074)."""
+    case = get_object_or_404(SupportCase, pk=pk, on_behalf_of=request.user)
+    form = SupportAnswerMailForm(request.POST, mailboxes=outgoing_mail.senders())
+    if not form.is_valid():
+        messages.error(request, _("Bitte Postfach, Empfänger und Betreff angeben."))
+        return redirect("web:support_case", pk=case.pk)
+    try:
+        proposal = support.propose_answer_mail(
+            case,
+            by_user=request.user,
+            to=form.cleaned_data["to"],
+            subject=form.cleaned_data["subject"],
+            sender=form.cleaned_data["sender"],
+        )
+    except orchestration.OfferError as exc:
+        _support_problem(request, exc)
+        return redirect("web:support_case", pk=case.pk)
+    messages.success(request, _("Die Antwort liegt zur Freigabe im Eingang."))
+    return redirect("web:proposal", pk=proposal.pk)
 
 
 SUPPORT_ACTIONS = {
@@ -1873,18 +2596,30 @@ def _info_next(request, item=None):
     return redirect("web:info")
 
 
+def _info_list_context(user) -> dict:
+    return {
+        "nav": "info",
+        "items": info_mails.open_items(user),
+        "recent": info_mails.recently_acknowledged(user),
+        "days": settings.JEEVES_INFO_DAYS,
+    }
+
+
+def _info_swap(request):
+    """Answer an HTMX tick with the region it came from, instead of a redirect.
+
+    A full reload jumps back to the top of the page, and the next entry has to be scrolled to
+    again. The dashboard card is swapped as a whole (``#info``), the list page as its open and
+    recent sections (``#info-list``). Without HTMX the plain form post redirects as before.
+    """
+    if request.POST.get("next") == "home":
+        return render(request, "web/_info.html", {"info": info_mails.board(request.user)})
+    return render(request, "web/_info_list.html", _info_list_context(request.user))
+
+
 @login_required
 def info_page(request):
-    return render(
-        request,
-        "web/info.html",
-        {
-            "nav": "info",
-            "items": info_mails.open_items(request.user),
-            "recent": info_mails.recently_acknowledged(request.user),
-            "days": settings.JEEVES_INFO_DAYS,
-        },
-    )
+    return render(request, "web/info.html", _info_list_context(request.user))
 
 
 @login_required
@@ -1920,11 +2655,16 @@ def info_action(request, pk: int, action: str):
     item = info_mails.get(request.user, pk)
     if item is None:
         raise Http404
+    htmx = request.headers.get("HX-Request") == "true"
     if action == "gesehen":
         info_mails.acknowledge(item, by_user=request.user)
+        if htmx:
+            return _info_swap(request)
         messages.success(request, _("Zur Kenntnis genommen."))
     elif action == "zurueck":
         info_mails.reopen(item, by_user=request.user)
+        if htmx:
+            return _info_swap(request)
         messages.success(request, _("Die Info steht wieder in der Liste."))
     elif action == "aufgabe":
         text = request.POST.get("text") or info_mails.todo_text(item)
@@ -1974,6 +2714,14 @@ MATTER_PROBLEMS = {
     "mail": gettext_lazy("Diese Mail gehört nicht zum Vorgang."),
     "no_mail": gettext_lazy("Am Vorgang hängt noch keine Mail, auf die ich antworten könnte."),
     "running": gettext_lazy("Das läuft schon für diesen Vorgang. Einen Moment bitte."),
+    "agira_project": gettext_lazy("Dieses Agira-Projekt kenne ich nicht."),
+    "agira_unavailable": gettext_lazy(
+        "Agira ist gerade nicht erreichbar oder „list_projects“ ist nicht als lesend eingestuft."
+    ),
+}
+UPLOAD_PROBLEMS = {
+    "too_large": gettext_lazy("zu groß"),
+    "empty": gettext_lazy("leer"),
 }
 MATTER_DONE = {
     "bearbeiten": gettext_lazy("Gespeichert."),
@@ -1988,6 +2736,8 @@ MATTER_DONE = {
         "geht, liegt vorher im Eingang zur Freigabe."
     ),
     "aufgabe": gettext_lazy("Aufgabe angelegt und dem Vorgang zugeordnet; ich qualifiziere sie."),
+    "dateien": gettext_lazy("Dateien abgelegt."),
+    "agira": gettext_lazy("Agira-Projekt gespeichert."),
 }
 MATTER_ITEMS_FOUND = 15
 
@@ -2067,6 +2817,8 @@ def _matter_page(request, matter, *, forms_in=None, status=200):
             "suggested": suggested,
             "timeline": matter_service.timeline(items, results),
             "stand": matter_service.latest_summary(matter, results),
+            "word_brands": office.brands(),
+            "word_brand": office.suggested(matter.contexts),
             "running": [r for r in results if r["task"].status in Task.OPEN],
             "skills": skills,
             "mails": mails,
@@ -2084,6 +2836,7 @@ def _matter_page(request, matter, *, forms_in=None, status=200):
                 }
             ),
             "reference_form": forms_in.get("reference") or MatterReferenceForm(),
+            "files_form": forms_in.get("files") or MatterFilesForm(),
             "statuses": Matter.Status.choices,
             "kind_labels": KIND_LABELS,
         },
@@ -2151,6 +2904,10 @@ def matter_action(request, pk: int, action: str):
             matter_service.detach(matter, _item_id(post), by_user=user)
         elif action in ("annehmen", "ablehnen"):
             matter_service.decide(matter, _item_id(post), accept=action == "annehmen", by_user=user)
+            back = post.get("next", "")
+            if back == "home":  # decided on the dashboard card: stay there (ADR 0076)
+                messages.success(request, MATTER_DONE[action])
+                return redirect("web:home")
         elif action == "skill":
             form = MatterSkillForm(post, mails=matter_service.mails(matter))
             data = form.cleaned_data if form.is_valid() else {}
@@ -2161,6 +2918,20 @@ def matter_action(request, pk: int, action: str):
                 hint=data.get("hint") or "",
                 by_user=user,
             )
+        elif action == "dateien":
+            form = MatterFilesForm(post, request.FILES)
+            if not form.is_valid():
+                return _matter_page(request, matter, forms_in={"files": form}, status=400)
+            _files_messages(
+                request, matter_service.add_files(matter, form.cleaned_data["files"], by_user=user)
+            )
+            return redirect("web:matter", pk=matter.pk)
+        elif action == "agira":
+            raw = post.get("agira_project", "").strip()
+            project_id = int(raw) if raw.isdigit() else None
+            if raw and project_id is None:
+                raise matter_service.MatterError("Bad project.", reason="agira_project")
+            matter_service.set_agira_project(matter, project_id, by_user=user)
         elif action == "aufgabe":
             todo = matter_service.to_todo(matter, by_user=user)
             messages.success(request, MATTER_DONE[action])
@@ -2174,6 +2945,48 @@ def matter_action(request, pk: int, action: str):
     return redirect("web:matter", pk=matter.pk)
 
 
+def _files_messages(request, outcome: dict) -> None:
+    stored = outcome["added"] + outcome["known"]
+    if stored:
+        messages.success(
+            request,
+            _("Am Vorgang und im Kontext: %(names)s. Ich lese den Inhalt gleich ein.")
+            % {"names": ", ".join(stored)},
+        )
+    if outcome["removed"]:
+        messages.warning(
+            request,
+            _(
+                "Am Vorgang, aber aus dem Kontext entfernt: %(names)s. Auf der Seite der Quelle "
+                "kannst du sie wiederherstellen."
+            )
+            % {"names": ", ".join(outcome["removed"])},
+        )
+    for name, reason in outcome["refused"]:
+        messages.error(
+            request,
+            _("%(name)s nicht abgelegt: %(why)s.")
+            % {"name": name, "why": UPLOAD_PROBLEMS.get(reason, reason)},
+        )
+
+
+@login_required
+def matter_agira_projects(request, pk: int):
+    """The Agira project picker, loaded only when the person opens it: a page view never
+    calls Agira (ADR 0084)."""
+    matter = _matter_or_404(request, pk)
+    projects = matter_service.agira_projects(request.user)
+    return render(
+        request,
+        "web/_matter_agira.html",
+        {
+            "matter": matter,
+            "projects": projects if isinstance(projects, list) else [],
+            "problem": projects if isinstance(projects, str) else "",
+        },
+    )
+
+
 def matter_panel(request, urn: str) -> dict:
     """What the source and todo pages show about matters: the matters holding ``urn``, the
     open matters it is suggested to and the form to attach it."""
@@ -2181,11 +2994,14 @@ def matter_panel(request, urn: str) -> dict:
     return {
         "urn": urn,
         "holding": context_matters.matters_with(urn).filter(on_behalf_of=request.user),
-        "suggested": MatterItem.objects.filter(
-            urn=urn,
-            state=MatterItem.State.SUGGESTED,
-            matter__in=matters,
-        ).select_related("matter"),
+        "suggested": [
+            {"item": item, "matter": item.matter, "percent": matter_service.percent(item)}
+            for item in MatterItem.objects.filter(
+                urn=urn,
+                state=MatterItem.State.SUGGESTED,
+                matter__in=matters,
+            ).select_related("matter")
+        ],
         "form": MatterAttachForm(matters=matters),
     }
 

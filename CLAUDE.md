@@ -19,7 +19,7 @@ Contract tests that guard these rules are named after the rule
 
 - Dependency direction is enforced by import-linter (`pyproject.toml`):
   `web | api | mcp_server` → `orchestration` → `agents` → `skills` →
-  `rules | approvals | context | memory` → `ai | connections | storage` →
+  `rules | approvals | context | memory | documents` → `ai | connections | storage` →
   `audit` → `core`. Nothing imports upwards.
 - Every building block has **one** entry point; its package docstring states the
   invariant. In short:
@@ -42,8 +42,11 @@ Contract tests that guard these rules are named after the rule
     draft: a new mail to one recipient (plain text, or HTML a person edited, ADR 0073; with at
     most one stored file), a forward of a mail to one recipient (`createForward`) and a reply in
     the mail's thread (`createReply`).
-    Nothing is ever hard-deleted, moved elsewhere or sent except that reply; a draft is sent by
-    Christian in Outlook; calendars are only read (ADR 0049). All are
+    Nothing is ever hard-deleted or moved elsewhere; a skill's draft is sent by Christian in
+    Outlook. Besides that reply only a chat mail is sent (`send_mail`, `send_forward`, one
+    recipient each, ADR 0074), a follow-up in the thread of a sent mail to its one recipient
+    (`send_follow_up`, ADR 0079) and the morning briefing to Christian himself (ADR 0080);
+    calendars are only read (ADR 0049). All are
     built-in tools behind the tool gate (`jeeves.connections.m365_tools`); the recipient comes
     from the mail or, for a draft or forward, from what the person typed, never from a model.
     Their skills name no connection slug: the action goes to the connection of the mail's (or
@@ -57,7 +60,10 @@ Contract tests that guard these rules are named after the rule
   - Mail enters only through `jeeves.orchestration.mail`: poll records it, one job per mail
     fetches it, stores attachments, indexes the text and accepts one `mail.received` event per
     internet message id (ADR 0034). Mail text reaches a skill only in its own `<mail>` section
-    and counts as data.
+    and counts as data; the mail's stored attachments follow it, each in its own
+    `<file from="mail">` section, read by code from the stored mail (bounded; a scan not read
+    yet travels as image/PDF). Offers on a mail include the upload skills for its files
+    (ADR 0092).
   - Uploads only through `jeeves.storage.service.store` (content-addressed, ADR
     0024); binary data never in PostgreSQL; files are delivered through
     authenticated views with `nosniff`, never via storage URLs.
@@ -67,6 +73,11 @@ Contract tests that guard these rules are named after the rule
     The relevance shown per search hit is computed by code from the measured similarity and
     whether the words stand literally or as keywords in the text, never by a model; a literal hit
     always ranks above one that is only similar (ADR 0064).
+    What a query is about is decided by code (`jeeves.context.query`): question and filler words
+    are dropped for the keyword and literal legs, the vector leg takes the whole sentence. The
+    global search (`jeeves.orchestration.search`, header field, `/suche/`, MCP
+    `search_everything`) reads every area grouped, only the person's own rows, and calls no
+    model (ADR 0095).
     A person can remove a source from the index (`jeeves.orchestration.sources`): its chunks go,
     the row stays as a tombstone that no sync or upload refills until the person restores it; the
     original (mail, Outline document, stored file) is never touched (ADR 0056).
@@ -148,7 +159,10 @@ Contract tests that guard these rules are named after the rule
     document id, no recipient and fixed category C, in `jeeves.orchestration.kigis_drafts`; no
     model, no rule lowers the category, the notice steps back while the proposal holds the case
     (ADR 0058). Only a person's click on a Sentry notice starts its analysis skill, once per
-    Sentry issue (ADR 0040). One Sentry error is one entry under "Braucht dich": the notice steps
+    Sentry issue (ADR 0040); a click takes its proposal over as a support case (request written
+    by code, proposal closed, code research once after the analysis only if the click asked for
+    it; if ticked, the same click approves one C proposal resolving the issue through Sentry's
+    `update_issue`, arguments from code, ADR 0093). One Sentry error is one entry under "Braucht dich": the notice steps
     back once an analysis or its proposal exists; a dismissed notice stays dismissed until the
     source resolves the case (ADR 0041).
   - Model-written text is shown escaped; Markdown is rendered only by
@@ -173,28 +187,103 @@ Contract tests that guard these rules are named after the rule
   - Matters ("Vorgänge") are a relation in the context: items by URN, never copied, read through
     `jeeves.context.matters`, written only through `jeeves.orchestration.matters`. A mail of the
     same thread is attached by code, a mail from the same sender only suggested; a dismissed or
-    removed item never comes back by a rule. Skills on a matter come from `suggest_for: [matter]`,
-    inputs built by code, the matter in its own `<matter>` section (ADR 0065).
-  - Support cases live only in `jeeves.orchestration.support`: a click on a source starts the
-    skill `support-case`, which writes nothing; code applies its result and never over the
-    person's edit. Issue and answer leave Jeeves only as category C proposals built from the
-    case as the person left it (`create_item` with project/type from rules, `draft_mail` to the
-    mail's sender). The code research (`jeeves.agents.code_research`, the one Agent SDK runtime)
-    only reads: `Read`/`Grep`/`Glob` inside a fresh shallow clone, a `PreToolUse` guard on every
-    call, no repository settings; the repository comes from a rule (`github_repo`), the GitHub
-    token is read-only. Price and budget are checked before, the session is capped and booked
-    from our price table; an interrupted research is never restarted (ADR 0057).
+    removed item never comes back by a rule. A new mail no open matter holds is compared once
+    with the matters' items by embedding similarity (code, no model) and only suggested to the
+    closest ones above a threshold, never attached (ADR 0076). Files uploaded on a matter go the
+    usual upload way (store, index, event) and are attached, with no skill offer; an Agira
+    project is picked from Agira's list (read tool, loaded only when the picker opens) and is
+    context, never a target (ADR 0084). Skills on a matter come from
+    `suggest_for: [matter]`, inputs built by code, the matter in its own `<matter>` section
+    (ADR 0065).
+  - Support cases live only in `jeeves.orchestration.support`: a click on a source, a request
+    typed in the support area or `create_support_case` over MCP starts the skill
+    `support-case`, which writes nothing; references (files, matter, Agira item) are the
+    person's and reach it as sections built by code. Code applies its result and never over the
+    person's edit; a follow-up (`ask`) revises the drafts as they stood when asked, and its
+    reply is stored on the case (ADR 0078). Issue and answer leave Jeeves only as category C
+    proposals built from the case as the person left it (`create_item` with project/type from
+    rules, `draft_mail` to the mail's sender, or for a case without a mail a new mail through
+    `outgoing_mail` to the address the person typed). The code research
+    (`jeeves.agents.code_research`, the one Agent SDK runtime) only reads: `Read`/`Grep`/`Glob`
+    inside a fresh shallow clone, a `PreToolUse` guard on every call (its one other tool is
+    Claude Code's `StructuredOutput`, which only carries the answer back), no repository settings;
+    the repository comes from a rule (`github_repo`), the GitHub token is read-only. Price and
+    budget are checked before, the session is capped and booked from our price table; an
+    interrupted research is never restarted (ADR 0057); its deadline is an anyio scope with a
+    thread backstop that kills the CLI, so a stuck session ends as `timeout` (ADR 0091). Every session leaves a diagnosis on the
+    case (end, refused calls, schema errors, closing text), shown to the person, never audited
+    (ADR 0085). Its recent history reaches it only as a
+    plain file code writes before `.git` is removed; it never gets git or a shell (ADR 0083).
+  - Support rules are written in the app only through `jeeves.orchestration.support_rules`: an
+    ordinary rule of `support-case` in one fixed shape (`result.product eq`, targets only); the
+    Agira project and issue type are picked from Agira's read tools and checked against them, an
+    empty repository is taken from the Agira project by code; rules of another shape stay in the
+    admin and are never rewritten; no MCP tool changes rules (ADR 0086).
+  - The internet is reached only through the connection of kind `web`
+    (`jeeves.connections.web`, tools `web_search` and `fetch_page` behind the tool gate): https,
+    public addresses checked at connect time, robots.txt honoured, no cookies, size and redirect
+    limits. A page is fetched only if its URL is in the task's ledger (hits of the task's own
+    searches or URLs the person typed), never because a model names it. Every search is priced
+    and booked through `gateway.begin_service_call`/`settle_service_call`. Web text reaches a
+    skill only through the context sources `web`/`web_findings`, each page in its own section;
+    such a skill declares no actions, is never offered, gets no memory and proposes no facts.
+    Research settings come from the task's own inputs. Researches and their follow-ups (mail,
+    Agira issue with project/type picked from Agira, todo, archive) live only in
+    `jeeves.orchestration.web_research` and start by a click (ADR 0087). Background a person
+    gives a research (text, own matter, context sources) reaches only the report through
+    `research_background`; it never shares a prompt with raw web pages (ADR 0088).
+  - Office files are built only in `jeeves.documents` from its document model; a model delivers at
+    most that structure, colours, fonts, logo, header and footer come by code from a `Brand`. The
+    brand is chosen by code from the context labels (exactly one fits) or by the person, never by a
+    model; brands are instance data, never repository content. Document text is always a plain run,
+    never a field, formula, HTML or a link other than `https://`. Flows live only in
+    `jeeves.orchestration.office` (ADR 0089). A letter's sender is a context label the person
+    picked; letterhead, date and typed name come by code. Uploaded TXT, Markdown and HTML become
+    Word by code; a structure from `structure-document` (writes nothing) is stored as its run's
+    result and rendered by code on each click (ADR 0090).
   - Reconcilers (`jeeves.orchestration.reconcile`) keep a business application in step without
     a model: a *read* tool finds the cases, each becomes one proposal with a declared action
     (idempotent per case via an event), rules decide, category A runs by rule unless paused.
     The Agira merge reconciler records only merges Agira confirms with GitHub; Jeeves never
     merges (ADR 0038).
+  - Jeeves checks itself only through `jeeves.orchestration.health` (schedule `jeeves:health`):
+    code reads counts, timestamps, codes and the pull deployment's state files, stores one
+    `HealthCheck` row per finding and raises a `health` notice for an error (deterministic ones
+    at once, others from the second run). A notice watch that would skip silently (identifier
+    in another case, tool not read, failing or missing calls) is reported (ADR 0091). A check
+    repairs nothing; its only call besides
+    reading is one embedding probe while chunks wait. A page view never probes; stale checks
+    (worker down) are judged at display time (ADR 0081).
   - The degree of autonomy is counted by code only in `jeeves.orchestration.autonomy`, from tasks
     and proposals; notices are never cases, and a "Kandidat für A" is a hint, never a rule change
     (ADR 0045).
   - Audit entries only through `jeeves.audit.service.record()`.
   - Work starts only through `jeeves.orchestration.service` (submit, accept_event, schedules).
     Every skill or agent run carries the URN of its task (ADR 0026).
+  - A mail Christian asks for in a chat (MCP `propose_mail`) or writes in the app ("Neue Mail")
+    goes only through `jeeves.orchestration.outgoing_mail`: code picks the mailbox from the mail,
+    a named sender or the context labels and asks when it is unclear, never guesses; the
+    proposal is category C, fixed, and is sent once after approval in the app (ADR 0074,
+    ADR 0077).
+  - Following up on sent mail lives only in `jeeves.orchestration.follow_ups`: Sent Items are
+    read from a baseline, code (never a model) decides whether a mail waits for an answer (one
+    To recipient, a question or request), an answer in the same thread ends the wait, an
+    out-of-office reply does not. A due mail gets one reminder draft (category C) whose
+    mailbox, mail and recipient come from the stored sent mail; a reminder whose mail was
+    answered meanwhile expires and its tool refuses (ADR 0079).
+  - The morning briefing is built only by `jeeves.orchestration.briefing`, by code from the
+    dashboard's snapshots, no model, once a day. Its mail is the one write without approval:
+    mailbox and recipient from settings only, the recipient must be one of Jeeves' own mailboxes,
+    plain text through the tool gate (`send_mail`), at most once a day, never retried, never
+    while paused; the intake does not triage it (ADR 0080).
+  - Push notifications to the person's devices come only from `jeeves.orchestration.push`
+    (schedule `jeeves:push`) and reach a push service only through `jeeves.connections.webpush`
+    (https endpoints on `JEEVES_PUSH_HOSTS` only, VAPID key from the environment). Code decides,
+    no model: new under "Braucht dich", health notices, todos and follow-ups due today; each case
+    once (`PushItem`), the first run is a baseline, nothing while paused, switched off or without
+    a device and nothing caught up later; quiet hours hold and gather. The text is fixed phrases,
+    never a title, subject, sender or amount (the person's todo title only if they switch it on);
+    a failed push is never retried (ADR 0082).
 - `api`, `mcp_server` and `web` contain no business logic; they call services.
 - The Jeeves MCP server (`/mcp`) needs an OAuth token of Jeeves' own authorization server; the
   token's user is the principal. It offers no tool to approve, accept skill drafts, change
@@ -234,6 +323,10 @@ Contract tests that guard these rules are named after the rule
   (`JEEVES_SUGGESTION_SKILL`) judges for uploads, mails and todos how well each candidate fits
   (`fit`), code hides `unlikely` ones from the dock. The person's words are optional: a chosen
   skill runs without them, and without a skill they only guide the ranking (ADR 0067).
+  An upload's offers are ranked only after the file is read (index job, or the end of the
+  vision reading); until then the dock says it is looking instead of showing them unranked.
+  A file uploaded through the dock is compared with the open matters like a new mail and only
+  suggested to them (ADR 0094).
 - Emergency stop: while paused, autonomous tasks are held and category A is not approved by
   rule. Only the app switches it.
 - Rules: most restrictive matching category wins; a run that is not `ok` is
@@ -241,6 +334,11 @@ Contract tests that guard these rules are named after the rule
 - An unclear proposal closes by a person's click as "Erledigt" (`dismissed`) or "Verwerfen"
   (`rejected`). An agent that ends not ok carries its case: unclear proposals of its steps are
   folded into its proposal by code, pending ones stay (ADR 0051).
+- Ways forward from an unclear proposal come only from `jeeves.orchestration.unclear`, built by
+  code from what the run read: run again with the same inputs and the person's hint (only a
+  declared `hint`/`instruction` input, never a target), or a todo; the existing follow-ups
+  (reclassify, matter, support, source actions) are shown, not rebuilt. Nothing runs before a
+  click (ADR 0075).
 - Every executed action has exactly one `ActionExecution` row (unique per
   proposal and index); a failed action is never retried, it needs a new proposal.
 

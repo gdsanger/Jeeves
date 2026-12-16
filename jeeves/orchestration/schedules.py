@@ -26,6 +26,13 @@ SYSTEM = {
         "cron": None,
         "args": None,
     },
+    "jeeves:matter-topics": {
+        "func": "jeeves.orchestration.jobs.matter_topics",
+        "schedule_type": Schedule.MINUTES,
+        "minutes": 10,
+        "cron": None,
+        "args": None,
+    },
     "jeeves:mail": {
         "func": "jeeves.orchestration.jobs.poll_mailboxes",
         "schedule_type": Schedule.MINUTES,
@@ -37,6 +44,23 @@ SYSTEM = {
         "func": "jeeves.orchestration.jobs.poll_notices",
         "schedule_type": Schedule.MINUTES,
         "minutes": 5,
+        "cron": None,
+        "args": None,
+    },
+    # Jeeves checks itself (ADR 0081); the interval is also the dashboard's staleness clock.
+    "jeeves:health": {
+        "func": "jeeves.orchestration.jobs.check_health",
+        "schedule_type": Schedule.MINUTES,
+        "minutes": settings.JEEVES_HEALTH_INTERVAL_MINUTES,
+        "cron": None,
+        "args": None,
+    },
+    # Web push to the person's devices (ADR 0082): no model call, one short HTTP call per
+    # device and push, the short cluster timeout applies.
+    "jeeves:push": {
+        "func": "jeeves.orchestration.jobs.send_pushes",
+        "schedule_type": Schedule.MINUTES,
+        "minutes": settings.JEEVES_PUSH_INTERVAL_MINUTES,
         "cron": None,
         "args": None,
     },
@@ -68,6 +92,22 @@ SYSTEM = {
         "cron": None,
         "args": None,
     },
+    # Sent Items for follow-ups (ADR 0079): no model call, the short cluster timeout applies.
+    "jeeves:sent-mail": {
+        "func": "jeeves.orchestration.jobs.poll_sent_mail",
+        "schedule_type": Schedule.MINUTES,
+        "minutes": 10,
+        "cron": None,
+        "args": None,
+    },
+    # Queues the reminder skill for due follow-ups; the skill runs in its own task.
+    "jeeves:follow-ups": {
+        "func": "jeeves.orchestration.jobs.draft_follow_ups",
+        "schedule_type": Schedule.HOURLY,
+        "minutes": None,
+        "cron": None,
+        "args": None,
+    },
     "jeeves:expire-proposals": {
         "func": "jeeves.orchestration.jobs.expire_proposals",
         "schedule_type": Schedule.HOURLY,
@@ -91,8 +131,20 @@ def _backup() -> dict:
     }
 
 
+def _briefing() -> dict:
+    """The morning briefing (ADR 0080), weekdays at 8 in Europe/Berlin by default. No model
+    call and at most one Graph write: the short cluster timeout applies."""
+    return {
+        "func": "jeeves.orchestration.jobs.run_briefing",
+        "schedule_type": Schedule.CRON,
+        "minutes": None,
+        "cron": settings.JEEVES_BRIEFING_CRON,
+        "args": None,
+    }
+
+
 def wanted() -> dict[str, dict]:
-    schedules = {**SYSTEM, "jeeves:backup": _backup()}
+    schedules = {**SYSTEM, "jeeves:backup": _backup(), "jeeves:briefing": _briefing()}
     for agent in valid_agents():
         if agent.schedule:
             schedules[f"{PREFIX}agent:{agent.name}"] = {

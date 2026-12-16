@@ -6,6 +6,7 @@ import hashlib
 import json
 
 from django.conf import settings
+from django.core.validators import RegexValidator
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 
@@ -22,9 +23,23 @@ class Connection(models.Model):
         OUTLINE = "outline", _("Outline (nur lesend)")
         # A read-only GitHub token for the code research (ADR 0057); no tools, no writes.
         GITHUB = "github", _("GitHub (nur lesend)")
+        # Web search (Brave Search API key as secret) and page fetching, read only (ADR 0087).
+        WEB = "web", _("Websuche (Brave)")
 
     name = models.CharField(_("Name"), max_length=100)
-    slug = models.SlugField(_("Kennung"), max_length=50, unique=True)
+    # Lower case only: watches, rules and skills name a connection by this exact identifier,
+    # and "Sentry" next to "sentry" looked right in the admin while nothing found it.
+    slug = models.SlugField(
+        _("Kennung"),
+        max_length=50,
+        unique=True,
+        validators=[
+            RegexValidator(
+                r"^[a-z0-9_-]+$",
+                _("Nur Kleinbuchstaben, Ziffern, Bindestrich und Unterstrich."),
+            )
+        ],
+    )
     kind = models.CharField(_("Art"), max_length=10, choices=Kind.choices)
     config = models.JSONField(
         _("Konfiguration"),
@@ -198,6 +213,23 @@ class Mailbox(models.Model):
         blank=True,
         help_text=_("Kontexte, die neue Mails dieses Postfachs als Hinweis tragen (F30)."),
     )
+    # Sent Items of this address, read for follow-ups (ADR 0079). Only one mailbox row per
+    # connection and address reads them (the first, as for senders); its own delta link.
+    watch_sent = models.BooleanField(
+        _("Gesendete Mails nachfassen"),
+        default=True,
+        help_text=_(
+            "Gesendete Mails, die eine Antwort erwarten, merken und nach einigen Tagen ohne "
+            "Antwort eine Erinnerung vorschlagen."
+        ),
+    )
+    sent_delta_link = models.TextField(blank=True, editable=False)
+    sent_baseline_at = models.DateTimeField(
+        _("Gesendete beobachtet ab"), null=True, blank=True, editable=False
+    )
+    sent_sync_error = models.CharField(
+        _("Fehler beim Abgleich der Gesendeten"), max_length=200, blank=True, editable=False
+    )
 
     class Meta:
         verbose_name = _("Postfach")
@@ -242,6 +274,9 @@ class MailMessage(models.Model):
     error_type = models.CharField(max_length=100, blank=True)
     attachments = models.JSONField(_("Anhänge"), default=list, blank=True)
     event_urn = models.CharField(max_length=200, blank=True)
+    # When the mail was compared with the open matters by topic (ADR 0076); set once, also when
+    # nothing matched, so a mail is checked only once.
+    topic_checked_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -296,3 +331,65 @@ class OAuthGrant(models.Model):
 
     def set_secrets(self, values: dict) -> None:
         self.secrets_encrypted = crypto.encrypt(json.dumps(values)) if values else ""
+
+
+class SentMail(models.Model):
+    """A mail sent from a watched address, read from its Sent Items (ADR 0079).
+
+    Header data plus the mail's own new text (Graph ``uniqueBody``, without the quoted thread),
+    cut short: what the follow-up skill needs to write a reminder. Whether it waits for an
+    answer is decided by code (``jeeves.orchestration.follow_ups``) or by the person, never by a
+    model. ``recipient`` is the one To address the reminder may go to; a mail to several To
+    recipients is not followed up.
+    """
+
+    class Status(models.TextChoices):
+        NEW = "new", _("Neu")
+        WATCHING = "watching", _("Wartet auf Antwort")
+        ANSWERED = "answered", _("Beantwortet")
+        SUPERSEDED = "superseded", _("Später nachgeschrieben")
+        DISMISSED = "dismissed", _("Erledigt")
+        IGNORED = "ignored", _("Keine Antwort erwartet")
+        FAILED = "failed", _("Nicht lesbar")
+
+    OPEN = (Status.WATCHING,)
+
+    mailbox = models.ForeignKey(Mailbox, on_delete=models.PROTECT, related_name="sent")
+    graph_id = models.CharField(max_length=300)
+    internet_message_id = models.CharField(max_length=500, blank=True)
+    conversation_id = models.CharField(max_length=300, blank=True, db_index=True)
+    subject = models.CharField(_("Betreff"), max_length=500, blank=True)
+    recipient = models.CharField(_("Empfänger"), max_length=320, blank=True)
+    recipient_name = models.CharField(_("Name"), max_length=200, blank=True)
+    to_count = models.PositiveSmallIntegerField(default=0)
+    sent_at = models.DateTimeField(_("Gesendet"), null=True, blank=True)
+    excerpt = models.TextField(_("Text"), blank=True)
+    status = models.CharField(
+        _("Status"), max_length=10, choices=Status.choices, default=Status.NEW
+    )
+    # Why code watches or ignores it (a short code, e.g. "question", "several_recipients").
+    reason = models.CharField(max_length=40, blank=True)
+    follow_up_on = models.DateField(_("Nachfassen am"), null=True, blank=True)
+    # The person changed status or date: code no longer overrides it (answers still close it).
+    by_person = models.BooleanField(default=False)
+    answered_by = models.CharField(max_length=200, blank=True)  # URN of the answer
+    draft_task_urn = models.CharField(max_length=200, blank=True)
+    reminders = models.PositiveSmallIntegerField(_("Erinnerungen"), default=0)
+    closed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = _("Gesendete Mail")
+        verbose_name_plural = _("Gesendete Mails")
+        ordering = ["-sent_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["mailbox", "graph_id"], name="sent_once_per_mailbox")
+        ]
+
+    def __str__(self) -> str:
+        return self.subject or self.graph_id
+
+    @property
+    def urn(self) -> URN:
+        return URN("jeeves", "sent_mail", str(self.pk))

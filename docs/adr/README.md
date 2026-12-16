@@ -74,6 +74,28 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0068](0068-skills-written-in-the-studio.md) | Skills are written in the Studio, in a conversation with Jeeves | Accepted |
 | [0069](0069-requests-become-jeeves-todos.md) | Requests become Jeeves todos, not KiGis tasks; the triage keeps newsletters to advertising | Accepted |
 | [0070](0070-second-instance-pulls-the-proven-revision.md) | A second instance pulls the revision the primary instance runs | Accepted |
+| [0080](0080-morning-briefing-built-by-code-mailed-to-christian.md) | The morning briefing is built by code and mailed to Christian without approval | Proposed |
+| [0088](0088-research-background.md) | A web research can be given background from Christian's world | Proposed |
+| [0087](0087-web-research.md) | Web research with search, page reading and a research agent | Proposed |
+| [0089](0089-office-documents-in-the-brand-of-a-context.md) | Office documents in the brand of a context | Proposed |
+| [0090](0090-letters-and-uploads-as-word.md) | Letters and uploads as Word in the sender's brand | Proposed |
+| [0095](0095-global-search.md) | One global search over every area, questions searched by what they are about | Accepted |
+| [0094](0094-upload-offers-judge-the-content.md) | Upload offers judge the content and include the matters a file may belong to | Accepted |
+| [0093](0093-sentry-analysis-taken-over-as-support-case.md) | A Sentry analysis can be taken over as a support case, with code research | Accepted |
+| [0092](0092-mail-attachments-travel-with-the-mail.md) | A mail's attachments travel with the mail to every skill | Accepted |
+| [0086](0086-support-rules-maintained-in-the-app.md) | Support rules are maintained in the app, picked from Agira | Proposed |
+| [0085](0085-code-research-delivers-its-answer-and-explains-itself.md) | The code research delivers its answer and explains a session without one | Proposed |
+| [0084](0084-files-and-agira-project-on-a-matter.md) | Files are uploaded on a matter; a matter names its Agira project | Proposed |
+| [0083](0083-code-research-digs-deeper.md) | The code research digs deeper and reports hypotheses, steps and a workaround | Proposed |
+| [0091](0091-silent-notice-watches-and-a-hard-deadline-for-code-research.md) | Silent notice watches are reported; code research has a hard deadline | Proposed |
+| [0081](0081-jeeves-reports-its-own-health.md) | Jeeves reports its own health | Proposed |
+| [0082](0082-push-notifications-to-the-persons-devices.md) | Push notifications to the person's devices, only for what matters | Proposed |
+| [0079](0079-follow-up-on-sent-mail-without-an-answer.md) | Sent mail without an answer is followed up, by code, with one approved reminder | Proposed |
+| [0078](0078-working-in-the-support-area.md) | Working in the support area: cases without a source, follow-ups, answer as mail | Proposed |
+| [0076](0076-new-mails-suggested-to-matters-by-topic.md) | New mails are suggested to matters by topic; the dashboard shows what is new on matters | Proposed |
+| [0075](0075-ways-forward-from-an-unclear-proposal.md) | Ways forward from an unclear proposal | Proposed |
+| [0074](0074-mail-from-the-chat-sent-through-jeeves.md) | Mail from the chat is sent through Jeeves, from the right mailbox, after approval | Accepted |
+| [0077](0077-quick-actions-and-new-mail-in-the-app.md) | The quick actions tile offers fixed shortcuts; a new mail can be written in the app | Proposed |
 | [0073](0073-mail-bodies-edited-as-html-before-approval.md) | Mail bodies are edited as HTML before approval; a refused proposal can be proposed again | Accepted |
 | [0072](0072-advertising-spam-and-routine-notices-stay-out-of-the-context.md) | Advertising, spam and routine notices stay out of the context | Accepted |
 | [0071](0071-mail-files-in-the-context.md) | Uploaded mail files (.eml, .msg) are read into the context by code | Accepted |

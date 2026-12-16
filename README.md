@@ -59,6 +59,17 @@ your Jeeves account. Approvals, skill drafts and the emergency stop stay in the 
 
 The page "Post" shows what arrived and what the mail butler proposed.
 
+## Web research
+
+1. Get a Brave Search API key (search.brave.com, plan "Search").
+2. In the app under *Verbindungen*, create a connection of kind *Websuche (Brave)* with slug
+   `web` and the key as secret; optional config `{"country": "DE", "search_lang": "de"}`.
+3. Synchronise its tools and classify `web_search` and `fetch_page` as *read*.
+4. For "Als Agira-Issue": Agira's `create_item` classified *write*, `list_projects` and
+   `list_item_types` *read*.
+
+Researches start under *Recherche* (`/recherchen/`). Background: ADR 0087.
+
 ## License
 
 Jeeves is licensed under the **Business Source License 1.1** (see [LICENSE](LICENSE)).

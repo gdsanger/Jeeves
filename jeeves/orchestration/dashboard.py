@@ -15,7 +15,7 @@ from jeeves.ai import gateway
 from jeeves.approvals.models import Proposal
 from jeeves.connections.health import overview
 
-from . import backup, calendar
+from . import backup, calendar, follow_ups, health
 from .models import Autonomy, CalendarEvent, Notice, Task, Todo
 from .notices import WATCHES, board_notices, open_notices, watch_ready
 
@@ -71,6 +71,7 @@ def systems() -> dict:
         "cost_month": gateway.month_to_date_eur(),
         "budget": settings.JEEVES_AI_MONTHLY_BUDGET_EUR,
         "backup": backup.status(),
+        "health": health.overview(),
     }
 
 
@@ -281,7 +282,8 @@ def _todo_row(todo, day, today) -> dict | None:
 def agenda(user, days: int = 2) -> dict:
     """The "Heute & morgen" card (ADR 0049): appointments from the calendar snapshot, the
     person's open todos due or up for follow-up on these days (overdue ones and follow-ups not
-    yet dealt with under today, ADR 0055) and proposals that expire. Read only; nothing here
+    yet dealt with under today, ADR 0055), sent mails still without an answer (ADR 0079) and
+    proposals that expire. Read only; nothing here
     calls a calendar."""
     today = timezone.localdate()
     dates = [today + timedelta(days=n) for n in range(days)]
@@ -312,6 +314,7 @@ def agenda(user, days: int = 2) -> dict:
         rows.sort(key=lambda r: r["order"])
         day_todos = [row for row in (_todo_row(t, day, today) for t in todos) if row]
         day_todos.sort(key=lambda r: (r["date"], r["todo"].priority, r["todo"].pk))
+        day_follow_ups = follow_ups.agenda_rows(day, today)
         day_proposals = [
             {"kind": "proposal", "proposal": p}
             for p in expiring
@@ -324,8 +327,9 @@ def agenda(user, days: int = 2) -> dict:
                 "today": day == today,
                 "events": rows,
                 "todos": day_todos,
+                "follow_ups": day_follow_ups,
                 "proposals": day_proposals,
-                "empty": not (rows or day_todos or day_proposals),
+                "empty": not (rows or day_todos or day_follow_ups or day_proposals),
             }
         )
     seen = [e.last_seen_at for e in events]

@@ -25,13 +25,14 @@ fields its skill read; the file stays where ``jeeves.storage`` put it.
 from __future__ import annotations
 
 import hashlib
+import logging
 import time
 from dataclasses import dataclass
 
 from django.conf import settings
 from django.contrib.postgres.search import SearchQuery, SearchRank, SearchVector
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Min, Q
 from django.utils import timezone
 from pgvector.django import CosineDistance
 
@@ -39,6 +40,7 @@ from jeeves.ai import gateway
 from jeeves.core.urn import URN
 from jeeves.storage.models import Upload
 
+from . import query as query_terms
 from . import visual
 from .chunking import chunk_text
 from .extraction import ExtractionError, extract, readable_by_code
@@ -53,6 +55,8 @@ EXCLUDABLE = (Source.Status.INDEXED, Source.Status.KEYWORDS_ONLY, Source.Status.
 RRF_K = 60
 # A literal substring search runs for short queries only (document numbers, names).
 LITERAL_MAX_WORDS = 4
+
+logger = logging.getLogger(__name__)
 
 
 class SourceGone(Exception):
@@ -87,9 +91,12 @@ def _embed(texts: list[str], *, run_urn=None) -> list[list[float]] | None:
                 _choice(), texts[start : start + EMBED_BATCH], skill="context", run_urn=run_urn
             )
             vectors.extend(result.vectors)
-    except gateway.GatewayError:
+    except gateway.GatewayError as exc:
+        # Visible in the worker log (ADR 0081); the caller keeps the text for keyword search.
+        logger.warning("Embedding failed: %s", exc.error_type or type(exc).__name__)
         return None
     if len(vectors) != len(texts):
+        logger.warning("Embedding failed: %d vectors for %d texts", len(vectors), len(texts))
         return None
     return vectors
 
@@ -343,6 +350,20 @@ def archive_source(urn: str, *, title: str, fields: dict, run_urn: str = "") -> 
     return source
 
 
+def title_for(urn: str) -> str:
+    """Title of a source (an upload's file name if it is not indexed yet), or ``""``."""
+    source = Source.objects.filter(urn=str(urn)).first()
+    if source is not None and source.title:
+        return source.title
+    upload = _upload_from_urn(urn)
+    return upload.original_name if upload is not None else ""
+
+
+def is_removed(urn: str) -> bool:
+    """Whether a person took ``urn`` out of the context (ADR 0056)."""
+    return Source.objects.filter(urn=str(urn), status=Source.Status.REMOVED).exists()
+
+
 def text_for(urn: str, *, max_chars: int | None = None) -> str:
     """Full text of a source, from the index or, for an upload not indexed yet, read now."""
     source = Source.objects.filter(urn=str(urn)).first()
@@ -487,8 +508,7 @@ class SourceHit:
 def query_words(query: str) -> list[str]:
     """The words of a query for the literal match: case folded, without surrounding quotes and
     punctuation, at least two characters."""
-    words = (w.strip("\"'„“”‚‘’«»()[]{}.,;:!?").casefold() for w in (query or "").split())
-    return [w for w in words if len(w) >= 2]
+    return query_terms.query_words(query)
 
 
 def is_exact(words: list[str], *texts: str) -> bool:
@@ -539,7 +559,8 @@ def search_sources(
     (ADR 0064): a source counts with its best passage, and passages are shown best first.
     With ``urns`` only those sources are searched (the items of a matter, ADR 0065)."""
     hits = search(query, contexts=contexts, kinds=kinds, limit=limit * 3, urns=urns)
-    words = query_words(query)
+    # A hit is literal if the words the query is about stand in the text (ADR 0095).
+    words = query_terms.focus_terms(query)
     grouped: dict[str, list[tuple[int, str, Hit]]] = {}
     for hit in hits:
         value, match = _rate(hit, words)
@@ -640,7 +661,11 @@ def search(
             chunks[chunk.pk] = chunk
             similarity[chunk.pk] = 1 - float(chunk.distance)
             ranked[chunk.pk] = ranked.get(chunk.pk, 0) + 1 / (RRF_K + rank + 1)
-    ts_query = SearchQuery(query, config="german", search_type="websearch")
+    # The keyword legs look for what the query is about, without question and filler words; the
+    # vector leg above takes the whole sentence (ADR 0095).
+    ts_query = SearchQuery(
+        query_terms.keyword_query(query), config="german", search_type="websearch"
+    )
     vector = SearchVector("text", config="german")
     # Filter on the match itself: ``ts_rank`` gives 1e-20, not 0, to a chunk that does not match,
     # so ``rank > 0`` would let every chunk in as a keyword hit (ADR 0064).
@@ -655,7 +680,7 @@ def search(
         ranked[chunk.pk] = ranked.get(chunk.pk, 0) + 1 / (RRF_K + rank + 1)
     # Literal leg: the German parser keeps ``Rechnung_RE0061_03.11.2026.pdf`` as one token, so a
     # document number inside a file name or URL is found only by a substring match.
-    words = query_words(query)
+    words = query_terms.focus_terms(query)
     if words and len(words) <= LITERAL_MAX_WORDS:
         literal = base
         for word in words:
@@ -679,6 +704,31 @@ def search(
         )
         for pk, score in best
     ]
+
+
+def similarity_to(text: str, urns: list[str]) -> dict[str, float] | None:
+    """How close ``text`` is in meaning to each of the sources ``urns``: per source the cosine
+    similarity of its closest chunk (ADR 0076). Measured by code, no model judges it.
+
+    Hidden and removed sources and chunks without a current embedding take no part. ``None`` if
+    the embedding host is down (the caller tries again later), ``{}`` if nothing compares."""
+    text = (text or "").strip()
+    if not text or not urns:
+        return {}
+    vectors = _embed([text])
+    if not vectors:
+        return None
+    rows = (
+        Chunk.objects.filter(
+            source__urn__in=list(urns),
+            source__status__in=[Source.Status.INDEXED, Source.Status.KEYWORDS_ONLY],
+            embedding__isnull=False,
+            embedding_model=settings.JEEVES_EMBEDDINGS_MODEL,
+        )
+        .values("source__urn")
+        .annotate(distance=Min(CosineDistance("embedding", vectors[0])))
+    )
+    return {row["source__urn"]: 1 - float(row["distance"]) for row in rows}
 
 
 def _contexts_filter(contexts: list[str]) -> Q:
@@ -713,6 +763,9 @@ def reindex_pending(budget_seconds: float | None = None) -> int:
             break
         vectors = _embed([c.text for c in batch])
         if vectors is None:
+            logger.warning(
+                "Reindex stopped: embedding host failed, %d chunks wait", pending.count()
+            )
             break
         with transaction.atomic():
             for chunk, vector in zip(batch, vectors, strict=True):

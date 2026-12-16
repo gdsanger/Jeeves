@@ -15,6 +15,21 @@ writes matters (``jeeves.context.matters`` reads them):
   sender is not: someone writes about several topics, so that stays a suggestion the person
   accepts or dismisses. Mails from Christian's own mailboxes are never matched by sender. A
   dismissed suggestion or a removed item never comes back by itself.
+- **Suggest by topic** (code, no model, ADR 0076): a new mail that no open matter holds yet is
+  compared, once it is indexed, with the items of the open matters by embedding similarity
+  (``check_topics``, a scheduled job). The closest matters above a threshold get it as a
+  suggestion with the measured similarity; a topic is never attached by itself, because similar
+  is not the same.
+- **Suggest a file by topic** (ADR 0094): a file uploaded through the dock is compared the same
+  way once it is read (``suggest_upload``), and offered in the dock next to the skills.
+- **Files on the matter** (ADR 0084): the person uploads files right on the matter. Each one
+  is stored and indexed like any other upload (``jeeves.storage.service.store``, the index job,
+  the ``upload.received`` event) and attached at once; no skill is offered for it, because the
+  person already said where it belongs. A file Jeeves already holds is only attached.
+- **Agira project** (ADR 0084): the person picks the Agira project the matter is about from
+  Agira's project list (read tool ``list_projects``); the pick is checked against that list and
+  kept with its name. Skills read it in the ``<matter>`` section. It is not a target: where an
+  issue goes is still decided by the rules.
 - **Skills on the matter**: skills that declare ``suggest_for: [matter]`` are offered on the
   matter page; inputs are built here (the matter, a mail of the matter the person picks, the
   options a recommendation may choose from), never by a model. They read the matter in its own
@@ -24,6 +39,9 @@ writes matters (``jeeves.context.matters`` reads them):
 """
 
 from __future__ import annotations
+
+import time
+from datetime import timedelta
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -35,14 +53,18 @@ from jeeves.approvals.models import Proposal
 from jeeves.audit import service as audit
 from jeeves.connections.models import Mailbox, MailMessage
 from jeeves.context import matters as reading
-from jeeves.context.models import Matter, MatterItem
+from jeeves.context import service as context
+from jeeves.context.models import Matter, MatterItem, Source
 from jeeves.skills.definition import SkillInvalid, load, valid_skills
 from jeeves.skills.models import SkillRun
+from jeeves.skills.sources import agira_project_list
+from jeeves.storage import service as storage
 
 from . import service, todos
 from .models import Task
 
 TITLE_MAX = 200
+FILES_MAX = 10
 NOTES_MAX = 8000
 HINT_MAX = 1000
 LABELS_MAX = 10
@@ -162,8 +184,8 @@ def _parse(urn: str) -> str:
 def _put(matter: Matter, urn: str, *, state: str, via: str, title: str = "", url: str = ""):
     """Create the item or, for a person's attach, attach it again. Returns ``(item, changed)``.
 
-    Automatic rules (``thread``, ``sender``) never touch an item that exists in any state: a
-    dismissed suggestion or a removed item stays so."""
+    Automatic rules (``thread``, ``sender``, ``topic``) never touch an item that exists in any
+    state: a dismissed suggestion or a removed item stays so."""
     info = reading.describe(urn, title=title)
     item = MatterItem.objects.select_for_update().filter(matter=matter, urn=urn).first()
     if item is None:
@@ -179,7 +201,7 @@ def _put(matter: Matter, urn: str, *, state: str, via: str, title: str = "", url
             decided_at=timezone.now() if state == MatterItem.State.ATTACHED else None,
         )
         return item, True
-    if via in (MatterItem.Via.THREAD, MatterItem.Via.SENDER):
+    if via in (MatterItem.Via.THREAD, MatterItem.Via.SENDER, MatterItem.Via.TOPIC):
         return item, False
     if item.state == MatterItem.State.ATTACHED:
         return item, False
@@ -273,6 +295,75 @@ def attach_many(matter: Matter, urns: list[str], *, by_user) -> int:
     return count
 
 
+def add_files(matter: Matter, files, *, by_user) -> dict:
+    """Store, index and attach files the person uploads on the matter. Returns what happened:
+    ``added`` (new to Jeeves), ``known`` (Jeeves held them already, now attached), ``removed``
+    (attached, but the person once removed them from the context; they stay out of it until
+    restored on the source page) and ``refused`` as ``(name, reason)``."""
+    outcome = {"added": [], "known": [], "removed": [], "refused": []}
+    for uploaded in list(files)[:FILES_MAX]:
+        name = (getattr(uploaded, "name", "") or "datei").rsplit("/", 1)[-1]
+        try:
+            upload, created = storage.store(uploaded, uploaded_by=by_user)
+        except storage.UploadRejected as exc:
+            outcome["refused"].append((name, exc.reason))
+            continue
+        urn = str(upload.urn)
+        source = Source.objects.filter(urn=urn).first()
+        if source is not None and source.status == Source.Status.REMOVED:
+            outcome["removed"].append(upload.original_name)
+        else:
+            service.index_upload(upload)
+            outcome["added" if created else "known"].append(upload.original_name)
+        if created:
+            service.accept_event(
+                source="upload",
+                external_id=f"{upload.sha256}:{timezone.now().isoformat()}",
+                type="upload.received",
+                on_behalf_of=by_user,
+                object_urn=urn,
+                payload={
+                    "filename": upload.original_name,
+                    "content_type": upload.content_type,
+                    "matter": str(matter.urn),
+                },
+                contexts=list(matter.contexts or []),
+            )
+        attach(matter, urn, by_user=by_user)
+    return outcome
+
+
+def agira_projects(by_user) -> list[dict] | str:
+    """Agira's projects to pick from, or a German reason why there are none."""
+    return agira_project_list(by_user)
+
+
+def set_agira_project(matter: Matter, project_id: int | None, *, by_user) -> Matter:
+    """Set the matter's Agira project (checked against Agira's list) or clear it (``None``)."""
+    name = ""
+    if project_id is not None:
+        projects = agira_project_list(by_user)
+        if isinstance(projects, str):
+            raise MatterError(f"Agira projects {projects}.", reason="agira_unavailable")
+        found = next((p for p in projects if p["id"] == project_id), None)
+        if found is None:
+            raise MatterError("Unknown Agira project.", reason="agira_project")
+        name = found["name"]
+    with transaction.atomic():
+        matter = Matter.objects.select_for_update().get(pk=matter.pk)
+        if matter.agira_project == project_id and matter.agira_project_name == name:
+            return matter
+        matter.agira_project, matter.agira_project_name = project_id, name
+        matter.save(update_fields=["agira_project", "agira_project_name", "updated_at"])
+        _record(
+            "matter_agira_project_set",
+            matter,
+            by_user=by_user,
+            details={"agira_project": project_id},
+        )
+    return matter
+
+
 def _item(matter: Matter, item_id: int) -> MatterItem:
     item = MatterItem.objects.select_for_update().filter(matter=matter, pk=item_id).first()
     if item is None:
@@ -357,6 +448,172 @@ def _open_with(urns: list[str]):
     ).distinct()
 
 
+# Topic ------------------------------------------------------------------------------------
+
+
+def _topic_text(mail: MailMessage) -> str:
+    """Subject and the start of the body: the header lines of the indexed text (Von, An, Datum)
+    are the same in every mail and would make any two mails look alike."""
+    text = context.text_for(str(mail.urn), max_chars=settings.JEEVES_MATTER_TOPIC_TEXT_CHARS * 2)
+    _, _, body = text.partition("\n\n")
+    body = " ".join(body.split())[: settings.JEEVES_MATTER_TOPIC_TEXT_CHARS]
+    return f"{mail.subject or ''}\n\n{body}".strip()
+
+
+def _topic_candidates() -> dict[int, tuple[Matter, list[str]]]:
+    """Open matters with the sources a comparison covers (items and their mails' attachments)."""
+    candidates = {}
+    for matter in Matter.objects.filter(status__in=Matter.OPEN):
+        urns = reading.source_urns(matter)
+        if urns:
+            candidates[matter.pk] = (matter, urns)
+    return candidates
+
+
+def _suggest_by_topic(mail: MailMessage, candidates: dict) -> int | None:
+    """Suggest one mail to its closest open matters. ``None`` if the embedding host is down."""
+    return _suggest_source(str(mail.urn), _topic_text(mail), candidates)
+
+
+def suggest_upload(upload) -> int:
+    """Suggest a file uploaded through the dock to its closest open matters (ADR 0094), the
+    same way as a new mail (ADR 0076): once, after the file is read, by embedding similarity,
+    only a suggestion. The dock and the "Vorgänge" card offer it with one click. A file
+    uploaded on a matter is already attached and is skipped."""
+    urn = str(upload.urn)
+    text = context.text_for(urn, max_chars=settings.JEEVES_MATTER_TOPIC_TEXT_CHARS)
+    text = " ".join(text.split())
+    if not text:
+        return 0
+    candidates = _topic_candidates()
+    if not candidates:
+        return 0
+    return _suggest_source(urn, f"{upload.original_name}\n\n{text}", candidates) or 0
+
+
+def upload_suggestions(urns) -> list[MatterItem]:
+    """Open matter suggestions for these uploads, closest first (for the dock)."""
+    return list(
+        MatterItem.objects.filter(
+            urn__in=list(urns),
+            state=MatterItem.State.SUGGESTED,
+            matter__status__in=Matter.OPEN,
+        )
+        .select_related("matter")
+        .order_by("-similarity", "pk")
+    )
+
+
+def _suggest_source(urn: str, topic: str, candidates: dict) -> int | None:
+    source = Source.objects.filter(urn=urn).first()
+    if source is None or source.status not in (Source.Status.INDEXED, Source.Status.KEYWORDS_ONLY):
+        return 0  # hidden as noise, removed or without text: nothing to suggest
+    known = set(MatterItem.objects.filter(urn=urn).values_list("matter_id", "state"))
+    if any(state == MatterItem.State.ATTACHED for _, state in known):
+        return 0  # its thread already found its matter (ADR 0065)
+    held = {matter_id for matter_id, _ in known}
+    open_ones = {pk: c for pk, c in candidates.items() if pk not in held}
+    if not open_ones:
+        return 0
+    measured = context.similarity_to(
+        topic,
+        list({u for _, urns in open_ones.values() for u in urns if u != urn}),
+    )
+    if measured is None:
+        return None
+    scored = []
+    for matter, urns in open_ones.values():
+        best = max((measured.get(u, 0.0) for u in urns if u != urn), default=0.0)
+        if best >= settings.JEEVES_MATTER_TOPIC_MIN_SIMILARITY:
+            scored.append((best, matter))
+    scored.sort(key=lambda pair: pair[0], reverse=True)
+    suggested = 0
+    for best, matter in scored[: settings.JEEVES_MATTER_TOPIC_SUGGESTIONS]:
+        with transaction.atomic():
+            item, changed = _put(matter, urn, state=MatterItem.State.SUGGESTED, via="topic")
+            if not changed:
+                continue
+            item.similarity = round(best, 4)
+            item.save(update_fields=["similarity"])
+        suggested += 1
+        _record(
+            "matter_item_suggested",
+            matter,
+            details={"urn": urn, "via": "topic", "similarity": round(best, 3)},
+        )
+    return suggested
+
+
+def percent(item: MatterItem) -> int | None:
+    """A topic suggestion's similarity as the relevance the search shows (ADR 0064)."""
+    if item.similarity is None:
+        return None
+    return context.relevance(item.similarity, keyword=False, exact=False)
+
+
+def check_topics(budget_seconds: float | None = None) -> int:
+    """Compare newly arrived mails with the open matters by topic (scheduled, ADR 0076).
+
+    A mail is checked once, after ``JEEVES_MATTER_TOPIC_DELAY_MINUTES`` (so the triage can hide
+    it as noise first) and only within ``JEEVES_MATTER_TOPIC_DAYS`` of its arrival, so older mail
+    is never suggested. Stops when the time budget is spent or the embedding host is down; the
+    next run continues. Returns the number of suggestions made."""
+    budget = (
+        settings.JEEVES_MATTER_TOPIC_BUDGET_SECONDS if budget_seconds is None else budget_seconds
+    )
+    deadline = time.monotonic() + budget
+    now = timezone.now()
+    pending = MailMessage.objects.filter(
+        status=MailMessage.Status.INGESTED,
+        topic_checked_at__isnull=True,
+        received_at__gte=now - timedelta(days=settings.JEEVES_MATTER_TOPIC_DAYS),
+        updated_at__lte=now - timedelta(minutes=settings.JEEVES_MATTER_TOPIC_DELAY_MINUTES),
+    ).order_by("received_at", "pk")
+    candidates = None
+    suggested = 0
+    for mail in pending[: settings.JEEVES_MATTER_TOPIC_BATCH]:
+        if time.monotonic() >= deadline:
+            break
+        if candidates is None:
+            candidates = _topic_candidates()
+        result = _suggest_by_topic(mail, candidates) if candidates else 0
+        if result is None:
+            break  # embedding host down: leave the mail unchecked for the next run
+        suggested += result
+        MailMessage.objects.filter(pk=mail.pk).update(topic_checked_at=timezone.now())
+    return suggested
+
+
+def board(user, *, days: int | None = None, limit: int = 5) -> dict:
+    """What the dashboard shows about matters (ADR 0076): open suggestions to decide with one
+    click and mails attached by their thread recently. Never counts towards "Braucht dich"."""
+    days = settings.JEEVES_MATTER_BOARD_DAYS if days is None else days
+    since = timezone.now() - timedelta(days=days)
+    hidden = Source.objects.filter(
+        status__in=[Source.Status.EXCLUDED, Source.Status.REMOVED]
+    ).values("urn")
+    base = MatterItem.objects.filter(
+        matter__on_behalf_of=user, matter__status__in=Matter.OPEN
+    ).exclude(urn__in=hidden)
+    suggested_qs = base.filter(state=MatterItem.State.SUGGESTED).order_by("-added_at", "-pk")
+    attached_qs = base.filter(
+        state=MatterItem.State.ATTACHED, via=MatterItem.Via.THREAD, added_at__gte=since
+    ).order_by("-added_at", "-pk")
+
+    def row(item):
+        info = reading.describe(item.urn, title=item.title)
+        return {"item": item, "matter": item.matter, "info": info, "percent": percent(item)}
+
+    suggested = [row(i) for i in suggested_qs.select_related("matter")[:limit]]
+    attached = [row(i) for i in attached_qs.select_related("matter")[:limit]]
+    return {
+        "suggested": suggested,
+        "suggested_count": suggested_qs.count(),
+        "attached": attached,
+        "days": days,
+    }
+
+
 # Reading for the app ----------------------------------------------------------------------
 
 
@@ -365,7 +622,14 @@ def rows(matter: Matter, state: str = MatterItem.State.ATTACHED) -> list[dict]:
     result = []
     for item in matter.items.filter(state=state):
         info = reading.describe(item.urn, title=item.title)
-        result.append({"item": item, "info": info, "at": info.occurred_at or item.occurred_at})
+        result.append(
+            {
+                "item": item,
+                "info": info,
+                "at": info.occurred_at or item.occurred_at,
+                "percent": percent(item),
+            }
+        )
     result.sort(key=lambda r: r["at"] or r["item"].added_at, reverse=True)
     return result
 

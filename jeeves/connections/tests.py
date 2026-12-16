@@ -361,8 +361,10 @@ class M365Tests(Base):
 class M365ReadOnlyContract(TestCase):
     """Microsoft 365 is read-only (ADR 0019) except for the allow-list of ADR 0035, ADR 0043 and
     ADR 0055: the Graph client has GET plus one ``write`` method that only sends the
-    allow-listed calls. Moving goes to Deleted Items only; nothing is ever hard-deleted; a new
-    mail is only ever a draft, never sent."""
+    allow-listed calls. Moving goes to Deleted Items only; nothing is ever hard-deleted. A new
+    mail or a forward is sent only to exactly one recipient, as the action of a proposal a person
+    approved (ADR 0074), and so is a follow-up in the thread of a sent mail (ADR 0079);
+    everything else is a draft."""
 
     def test_graph_client_has_no_write_methods(self):
         for name in ("post", "put", "patch", "delete", "send"):
@@ -376,13 +378,23 @@ class M365ReadOnlyContract(TestCase):
 
     def test_write_allow_list_is_categories_reply_trash_and_draft_only(self):
         # ADR 0056 adds two drafts: a forward (createForward) and a reply (createReply).
+        # ADR 0074 adds sending a new mail (sendMail) and a forward (/forward) to one recipient.
+        # ADR 0079 adds a reply to one named recipient (the follow-up on a sent mail).
         self.assertEqual(
             [method for method, _p, _c in m365.WRITE_ALLOW_LIST],
-            ["PATCH", "POST", "POST", "POST", "POST", "POST", "POST"],
+            ["PATCH", "POST", "POST", "POST", "POST", "POST", "POST", "POST", "POST", "POST"],
         )
         allowed = [
             ("PATCH", "/users/a/messages/1", {"categories": ["Jeeves"]}),
             ("POST", "/users/a/messages/1/reply", {"comment": "x"}),
+            (
+                "POST",
+                "/users/a/messages/1/reply",
+                {
+                    "comment": "x",
+                    "message": {"toRecipients": [{"emailAddress": {"address": "b@example.org"}}]},
+                },
+            ),
             ("POST", "/users/a/messages/1/move", {"destinationId": "deleteditems"}),
             ("POST", "/users/a/outlook/masterCategories", {"displayName": "Jeeves: Spam"}),
             (
@@ -392,6 +404,18 @@ class M365ReadOnlyContract(TestCase):
                     "subject": "Nachfrage",
                     "body": {"contentType": "Text", "content": "Hallo"},
                     "toRecipients": [{"emailAddress": {"address": "b@example.org"}}],
+                },
+            ),
+            (
+                "POST",
+                "/users/a/sendMail",
+                {
+                    "message": {
+                        "subject": "Nachfrage",
+                        "body": {"contentType": "Text", "content": "Hallo"},
+                        "toRecipients": [{"emailAddress": {"address": "b@example.org"}}],
+                    },
+                    "saveToSentItems": True,
                 },
             ),
         ]

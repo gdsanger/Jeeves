@@ -132,6 +132,10 @@ class Matter(models.Model):
         _("Status"), max_length=10, choices=Status.choices, default=Status.OPEN, db_index=True
     )
     contexts = models.JSONField(_("Kontexte"), default=list, blank=True)
+    # The Agira project the matter is about, picked by the person from Agira's project list
+    # (ADR 0084). The name is kept as it was when picked, so the page needs no Agira call.
+    agira_project = models.PositiveIntegerField(_("Agira-Projekt"), null=True, blank=True)
+    agira_project_name = models.CharField(_("Agira-Projektname"), max_length=200, blank=True)
     on_behalf_of = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
     )
@@ -169,6 +173,7 @@ class MatterItem(models.Model):
         PERSON = "person", _("Von dir zugeordnet")
         THREAD = "thread", _("Gleicher Mailverlauf")
         SENDER = "sender", _("Gleicher Absender")
+        TOPIC = "topic", _("Ähnliches Thema")
         MCP = "mcp", _("Über Claude (MCP)")
 
     matter = models.ForeignKey(Matter, on_delete=models.CASCADE, related_name="items")
@@ -184,6 +189,9 @@ class MatterItem(models.Model):
     occurred_at = models.DateTimeField(_("Zeitpunkt"), null=True, blank=True)
     added_at = models.DateTimeField(auto_now_add=True)
     decided_at = models.DateTimeField(null=True, blank=True)
+    # For a suggestion by topic: how similar the mail is to the matter's closest item (cosine
+    # similarity, measured by code), shown so the person can judge it (ADR 0076).
+    similarity = models.FloatField(_("Ähnlichkeit"), null=True, blank=True)
 
     class Meta:
         verbose_name = _("Element eines Vorgangs")

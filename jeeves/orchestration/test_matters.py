@@ -513,3 +513,182 @@ class PageTests(Base):
     def test_login_required(self, _async):
         self.client.logout()
         self.assertEqual(self.client.get(reverse("web:matters")).status_code, 302)
+
+
+PROJECTS = [
+    {"id": 25, "name": "Jeeves", "status": "Working"},
+    {"id": 4, "name": "Agira", "status": "Working"},
+]
+
+
+@mock.patch("jeeves.orchestration.service.async_task")
+class FilesAndAgiraTests(Base):
+    """Files uploaded on the matter and the matter's Agira project (ADR 0084)."""
+
+    def setUp(self):
+        super().setUp()
+        import tempfile
+
+        self.tmp = tempfile.TemporaryDirectory()
+        self.media = override_settings(
+            STORAGES={
+                "default": {
+                    "BACKEND": "django.core.files.storage.FileSystemStorage",
+                    "OPTIONS": {"location": self.tmp.name},
+                },
+                "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+            }
+        )
+        self.media.enable()
+        self.matter = matters.create(
+            "Verrechnung Gotschall", contexts=["privat"], by_user=self.user
+        )
+        self.client.force_login(self.user)
+
+    def tearDown(self):
+        self.media.disable()
+        self.tmp.cleanup()
+
+    def post_files(self, *files):
+        with self.captureOnCommitCallbacks(execute=True):
+            return self.client.post(
+                reverse("web:matter_action", args=[self.matter.pk, "dateien"]),
+                {"files": list(files)},
+                follow=True,
+            )
+
+    def file(self, name, content=b"Abrechnung November", content_type="text/plain"):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        return SimpleUploadedFile(name, content, content_type)
+
+    def test_files_are_stored_indexed_attached_and_announced(self, _async):
+        from jeeves.orchestration.models import Event
+        from jeeves.orchestration.service import JOB_INDEX_UPLOAD
+        from jeeves.storage.models import Upload
+
+        response = self.post_files(self.file("a.txt"), self.file("b.txt", b"Belege Dezember"))
+        self.assertContains(response, "Am Vorgang und im Kontext: a.txt, b.txt")
+        uploads = list(Upload.objects.order_by("pk"))
+        self.assertEqual(len(uploads), 2)
+        urns = {str(u.urn) for u in uploads}
+        self.assertEqual(
+            set(
+                self.matter.items.filter(state=MatterItem.State.ATTACHED).values_list(
+                    "urn", flat=True
+                )
+            ),
+            urns,
+        )
+        indexed = [c.args[1] for c in _async.call_args_list if c.args[0] == JOB_INDEX_UPLOAD]
+        self.assertEqual(sorted(indexed), sorted(u.pk for u in uploads))
+        events = Event.objects.filter(type="upload.received")
+        self.assertEqual(events.count(), 2)
+        self.assertEqual(events.first().payload["matter"], str(self.matter.urn))
+        page = self.client.get(reverse("web:matter", args=[self.matter.pk]))
+        self.assertContains(page, "a.txt")
+        self.assertContains(page, "Dateien hochladen")
+
+    def test_known_file_is_attached_without_a_second_event(self, _async):
+        from jeeves.orchestration.models import Event
+        from jeeves.storage import service as storage
+
+        upload, _ = storage.store(self.file("alt.txt"), uploaded_by=self.user)
+        response = self.post_files(self.file("alt-kopie.txt"))
+        self.assertContains(response, "alt.txt")
+        self.assertTrue(self.matter.items.filter(urn=str(upload.urn)).exists())
+        self.assertFalse(Event.objects.filter(type="upload.received").exists())
+
+    def test_file_removed_from_context_stays_removed(self, _async):
+        from jeeves.context.models import Source
+        from jeeves.orchestration.service import JOB_INDEX_UPLOAD
+        from jeeves.storage import service as storage
+
+        upload, _ = storage.store(self.file("weg.txt"), uploaded_by=self.user)
+        source = context.index_text(
+            str(upload.urn), kind="upload", title="weg.txt", text="x", embed=False
+        )
+        Source.objects.filter(pk=source.pk).update(status=Source.Status.REMOVED)
+        response = self.post_files(self.file("weg.txt"))
+        self.assertContains(response, "aus dem Kontext entfernt: weg.txt")
+        self.assertTrue(self.matter.items.filter(urn=str(upload.urn)).exists())
+        self.assertFalse([c for c in _async.call_args_list if c.args[0] == JOB_INDEX_UPLOAD])
+        self.assertEqual(Source.objects.get(pk=source.pk).status, Source.Status.REMOVED)
+
+    def test_empty_file_is_refused_others_go_through(self, _async):
+        response = self.post_files(self.file("leer.txt", b""), self.file("voll.txt"))
+        self.assertContains(response, "leer.txt nicht abgelegt: leer")
+        self.assertContains(response, "voll.txt")
+        self.assertEqual(self.matter.items.count(), 1)
+
+    def test_no_file_is_a_form_error(self, _async):
+        response = self.client.post(reverse("web:matter_action", args=[self.matter.pk, "dateien"]))
+        self.assertEqual(response.status_code, 400)
+        self.assertContains(response, "mindestens eine Datei", status_code=400)
+
+    def test_agira_project_picked_from_the_list(self, _async):
+        with mock.patch("jeeves.orchestration.matters.agira_project_list", return_value=PROJECTS):
+            picker = self.client.get(reverse("web:matter_agira_projects", args=[self.matter.pk]))
+            self.assertContains(picker, "#25 Jeeves")
+            self.client.post(
+                reverse("web:matter_action", args=[self.matter.pk, "agira"]),
+                {"agira_project": "25"},
+            )
+            self.matter.refresh_from_db()
+            self.assertEqual(
+                (self.matter.agira_project, self.matter.agira_project_name), (25, "Jeeves")
+            )
+            self.assertTrue(
+                AuditEntry.objects.filter(action="orchestration.matter_agira_project_set").exists()
+            )
+            response = self.client.post(
+                reverse("web:matter_action", args=[self.matter.pk, "agira"]),
+                {"agira_project": "99"},
+                follow=True,
+            )
+            self.assertContains(response, "Dieses Agira-Projekt kenne ich nicht.")
+            self.matter.refresh_from_db()
+            self.assertEqual(self.matter.agira_project, 25)
+        page = self.client.get(reverse("web:matter", args=[self.matter.pk]))
+        self.assertContains(page, "Agira #25 Jeeves")
+        section = reading.prompt_section(str(self.matter.urn))
+        self.assertIn('agira_project="#25 Jeeves"', section)
+        self.client.post(
+            reverse("web:matter_action", args=[self.matter.pk, "agira"]), {"agira_project": ""}
+        )
+        self.matter.refresh_from_db()
+        self.assertIsNone(self.matter.agira_project)
+
+    def test_agira_unavailable_is_said_and_nothing_changes(self, _async):
+        reason = "nicht verfügbar (agira/list_projects fehlt oder ist nicht als lesend eingestuft)"
+        with mock.patch("jeeves.orchestration.matters.agira_project_list", return_value=reason):
+            picker = self.client.get(reverse("web:matter_agira_projects", args=[self.matter.pk]))
+            self.assertContains(picker, "nicht verfügbar")
+            response = self.client.post(
+                reverse("web:matter_action", args=[self.matter.pk, "agira"]),
+                {"agira_project": "25"},
+                follow=True,
+            )
+        self.assertContains(response, "nicht erreichbar")
+        self.matter.refresh_from_db()
+        self.assertIsNone(self.matter.agira_project)
+
+    def test_matter_page_never_calls_agira(self, _async):
+        with mock.patch("jeeves.orchestration.matters.agira_project_list") as listing:
+            self.client.get(reverse("web:matter", args=[self.matter.pk]))
+        listing.assert_not_called()
+
+    def test_project_list_reads_only_valid_entries(self, _async):
+        from jeeves.connections.mcp_client import ToolResult
+        from jeeves.skills import sources
+
+        result = ToolResult(
+            texts=[],
+            structured={"result": [{"id": 25, "name": " Jeeves "}, {"id": "x", "name": "kaputt"}]},
+            is_error=False,
+        )
+        with mock.patch.object(sources, "_call", return_value=result):
+            self.assertEqual(
+                sources.agira_project_list(self.user),
+                [{"id": 25, "name": "Jeeves", "status": "", "github_repo": ""}],
+            )

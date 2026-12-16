@@ -43,8 +43,15 @@ CONTEXT_SOURCES = (
     "agira_open_items",
     "agira_projects",
     "agira_similar",
+    "agira_item",
     "skill_catalogue",
+    "web",
+    "web_findings",
+    "research_background",
 )
+#: Sources that put internet text into the prompt (ADR 0087). A skill that declares one of them
+#: may not declare actions, may not be offered on an element (``suggest_for``) and gets no memory.
+WEB_SOURCES = ("web", "web_findings")
 SUGGEST_FOR = ("upload", "todo", "mail", "matter")
 # Inputs code can build for a skill offered on a matter (ADR 0065): the matter itself, a mail of
 # the matter the person picks, and the options a recommendation may choose from.
@@ -327,6 +334,13 @@ def lint(folder: Path) -> list[str]:
         or len(set(sources)) != len(sources)
     ):
         problems.append(f"context_sources must be a list of distinct {CONTEXT_SOURCES}.")
+    elif set(sources) & set(WEB_SOURCES):
+        if meta.get("actions"):
+            problems.append("A skill that reads the web (context_sources) may not declare actions.")
+        if meta.get("suggest_for"):
+            problems.append("A skill that reads the web may not be offered (suggest_for).")
+        if "web" in sources and "research_background" in sources:
+            problems.append("Raw web pages and Christian's background never share a prompt.")
     if not isinstance(meta.get("vision", False), bool):
         problems.append("vision must be true or false.")
     return problems

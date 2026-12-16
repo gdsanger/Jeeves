@@ -40,6 +40,11 @@ def writes_today(connection: Connection) -> int:
     )
 
 
+def limit_reached(connection: Connection) -> bool:
+    """The daily write limit is used up: the next write call through it would be refused."""
+    return writes_today(connection) >= connection.daily_write_limit
+
+
 def _refuse(connection, tool_name, tool, reason, on_behalf_of, is_write=False):
     ToolInvocation.objects.create(
         connection=connection,
@@ -125,11 +130,15 @@ def call_tool(
 
 
 def client_for(connection: Connection):
-    """The tool client of a connection: MCP, or Jeeves' built-in Microsoft 365 tools."""
+    """The tool client of a connection: MCP, or Jeeves' built-in Microsoft 365 or web tools."""
     if connection.kind == Connection.Kind.M365:
         from .m365_tools import M365Tools
 
         return M365Tools(connection)
+    if connection.kind == Connection.Kind.WEB:
+        from .web import WebTools
+
+        return WebTools(connection)
     return McpClient.for_connection(connection)
 
 

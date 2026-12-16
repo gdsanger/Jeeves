@@ -4,6 +4,7 @@
 <p class="greet serif">{{ greeting }}, <b>{{ user.get_short_name|default:user.username }}</b>.{% if not open_count and not core.working %} {% translate "Es ist alles vorbereitet." %}{% endif %}</p>
 
 <section class="col">
+  {% include "web/_briefing.html" with briefing=briefing csrf_token=csrf_token only %}
   {% include "web/_needs.html" %}
   <div class="card">
     <h2><a href="{% url 'web:todos' %}" style="color:inherit;text-decoration:none">{% translate "Aufgaben" %}</a>{% if todo_count %}<span class="count">{{ todo_count }}</span>{% endif %}</h2>
@@ -11,6 +12,7 @@
   </div>
   {% include "web/_agenda.html" with agenda=agenda only %}
   {% include "web/_info.html" with info=info csrf_token=csrf_token only %}
+  {% include "web/_matters_board.html" with board=matters_board csrf_token=csrf_token only %}
 </section>
 
 <section class="col">
@@ -33,14 +35,7 @@
       <p class="muted">{% translate "Im Moment gibt es nichts, was ich dir vorschlagen würde." %}</p>
     {% endif %}
   </div>
-  <div class="card">
-    <h2>{% translate "Schnellaktionen" %}</h2>
-    <div class="quick">
-      {% for qa in quick_actions %}
-      <form method="post" action="{% url 'web:quick_action' %}" class="inline">{% csrf_token %}<input type="hidden" name="kind" value="{{ qa.kind }}"><input type="hidden" name="name" value="{{ qa.name }}"><button class="btn">{{ qa.label }}</button></form>
-      {% empty %}<p class="muted small">{% translate "Noch keine. Skills und Agenten mit „quick_action: true“ erscheinen hier." %}</p>{% endfor %}
-    </div>
-  </div>
+  {% include "web/_quick.html" with quick_actions=quick_actions upload_file_id=upload_form.file.id_for_label csrf_token=csrf_token only %}
 </section>
 
 <section class="col">
@@ -52,6 +47,10 @@
       {% for c in systems.connections %}<div><span class="dot {{ c.state }}"></span>{{ c.name }}</div>{% endfor %}
       <div title="{% translate 'Letzte erfolgreiche Datenbank-Sicherung' %}"><span class="dot {{ systems.backup.state }}"></span>{% translate "Datensicherung" %} · {% if systems.backup.last_success %}{{ systems.backup.last_success|date:"d.m. H:i" }}{% elif systems.backup.state == "off" %}{% translate "nicht eingerichtet" %}{% else %}{% translate "noch keine" %}{% endif %}</div>
     </div>
+    {% with h=systems.health %}<div class="health-sum">
+      <a href="{% url 'web:control_room' %}#gesundheit"><span class="dot {% if h.state == 'error' %}red{% else %}{{ h.state }}{% endif %}"></span>{% translate "Gesundheit" %} · {% if h.stale %}{% translate "Prüfungen laufen nicht (Worker?)" %}{% elif not h.checked_at %}{% translate "noch nicht geprüft" %}{% elif h.problems %}{% blocktranslate count n=h.problems|length %}{{ n }} Auffälligkeit{% plural %}{{ n }} Auffälligkeiten{% endblocktranslate %}{% else %}{% translate "alles in Ordnung" %}{% endif %}</a>
+      {% for r in h.problems|slice:":4" %}<div class="small"><span class="dot {% if r.state == 'error' %}red{% else %}warn{% endif %}"></span>{{ r.label }}: {{ r.reason }}</div>{% endfor %}
+    </div>{% endwith %}
     <p class="muted small">{% translate "Grün: zuletzt erfolgreich · Gelb: letzter Aufruf fehlgeschlagen · Grau: in 24 Stunden nicht benutzt" %}</p>
     <div class="costs">
       <div><b>{{ systems.cost_today|floatformat:2 }} €</b><span>{% translate "KI-Kosten heute" %}</span></div>
@@ -64,17 +63,7 @@
 
 <div class="dock">
   <div class="dock-inner">
-    {% if suggestions %}
-    <div class="assist">
-      <div class="lead serif">{% translate "Darf ich vorschlagen …" %}</div>
-      {% for s in suggestions %}
-      <form method="post" action="{% url 'web:suggestion_accept' s.pk %}" class="sug">{% csrf_token %}
-        <button><span class="n">{% blocktranslate with n=forloop.counter %}VORSCHLAG {{ n }}{% endblocktranslate %}</span><span class="x">{{ s.label }}</span><span class="y">{% if s.fit == 'good' %}{% translate "Passt gut" %} · {% endif %}{% if s.reason %}{{ s.reason }}{% else %}{{ s.inputs.filename }}{% endif %}</span></button>
-      </form>
-      {% endfor %}
-      <form method="post" action="{% url 'web:suggestions_dismiss' suggestions.0.pk %}" class="inline" style="align-self:center">{% csrf_token %}<button class="btn no">{% translate "Keiner davon" %}</button></form>
-    </div>
-    {% endif %}
+    {% include "web/_assist.html" with assist=assist csrf_token=csrf_token only %}
     <form method="post" action="{% url 'web:upload' %}" enctype="multipart/form-data" class="bar-in">{% csrf_token %}
       {{ upload_form.file }}
       <input type="text" name="instruction" maxlength="4000" placeholder="{% translate 'Was soll ich damit tun? Freiwillig: ohne Anweisung schlage ich dir etwas vor …' %}">

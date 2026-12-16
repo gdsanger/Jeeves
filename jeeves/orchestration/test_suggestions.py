@@ -1,14 +1,17 @@
 import json
+from datetime import timedelta
 
 import yaml
 from cryptography.fernet import Fernet
 from django.contrib.auth import get_user_model
 from django.test import override_settings
+from django.utils import timezone
 
 from jeeves.agents.tests import SequenceProvider, TempDefinitions, write_agent
 from jeeves.ai.models import ModelPrice
 from jeeves.ai.providers import override_provider
 from jeeves.audit.models import AuditEntry
+from jeeves.context.models import Source
 from jeeves.orchestration import service
 from jeeves.orchestration.models import Suggestion, Task
 from jeeves.orchestration.tests import Jobs
@@ -32,6 +35,15 @@ def offering_skill(root, name, label, **extra):
         **extra,
     }
     write_skill(root, name=name, meta=meta, front={"name": name, "description": label})
+
+
+def read(upload, status=Source.Status.INDEXED):
+    """The index job has been through the upload (ADR 0094): offers are ranked at once."""
+    Source.objects.update_or_create(
+        urn=str(upload.urn),
+        defaults={"kind": "upload", "title": upload.original_name, "status": status},
+    )
+    return upload
 
 
 def rank_envelope(*names):
@@ -76,6 +88,7 @@ class SuggestionTests(TempDefinitions):
             size=10,
             uploaded_by=self.user,
         )
+        read(self.upload)
 
     def offer(self, q, upload=None):
         with self.captureOnCommitCallbacks(execute=True):
@@ -144,12 +157,16 @@ class SuggestionTests(TempDefinitions):
             size=1,
             uploaded_by=self.user,
         )
+        read(other)
         with Jobs(self) as q:
             self.offer(q)
             self.offer(q, upload=other)
-        offered = service.offered_suggestions(self.user)
+        offered = service.open_upload_offers(self.user)
         self.assertEqual({s.source_urn for s in offered}, {str(other.urn)})
         self.assertEqual(len(offered), 3)
+        # Its ranking is under way: the dock says it is looking (ADR 0094).
+        self.assertEqual(service.uploads_being_read(self.user), {str(other.urn): "b.pdf"})
+        self.assertEqual(service.offered_suggestions(self.user), [])
 
     def test_dismiss(self):
         with Jobs(self) as q:
@@ -250,6 +267,7 @@ class FittingSkillTests(TempDefinitions):
             size=10,
             uploaded_by=self.user,
         )
+        read(self.upload)
 
     def offer_upload(self, instruction=""):
         with self.captureOnCommitCallbacks(execute=True):
@@ -354,3 +372,79 @@ class FittingSkillTests(TempDefinitions):
         self.assertEqual(
             (ranking.inputs["kind"], ranking.inputs["todo_urn"]), ("todo", str(todo.urn))
         )
+
+
+@override_settings(
+    JEEVES_ENCRYPTION_KEYS=[Fernet.generate_key().decode()],
+    JEEVES_SUGGESTION_SKILL="ranker",
+)
+class ReadBeforeRankingTests(TempDefinitions):
+    """ADR 0094: an upload's offers are ranked on its content, not on its name, and the dock
+    says it is looking instead of showing them unranked."""
+
+    def setUp(self):
+        super().setUp()
+        self.user = get_user_model().objects.create_user("christian")
+        skills = self.root / "skills"
+        offering_skill(skills, "beleg", "Als Eingangsbeleg nach KiGis", suggest_for=["upload"])
+        offering_skill(skills, "archiv", "Privat archivieren", suggest_for=["upload"])
+        offering_skill(skills, "ranker", "Sortieren", result_schema=RANK_RESULT)
+        self.upload = Upload.objects.create(
+            file="uploads/aa/x",
+            sha256="a" * 64,
+            original_name="20260829123823_001.pdf",
+            content_type="application/pdf",
+            size=10,
+            uploaded_by=self.user,
+        )
+        self.rankings = Task.objects.filter(followup=Task.Followup.RANK_SUGGESTIONS)
+
+    def offer(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            return service.offer_for_upload(self.upload, by_user=self.user)
+
+    def test_unread_upload_is_not_ranked_and_the_dock_waits(self):
+        with Jobs(self):
+            self.offer()
+        self.assertFalse(self.rankings.exists())
+        self.assertEqual(
+            service.uploads_being_read(self.user), {str(self.upload.urn): "20260829123823_001.pdf"}
+        )
+        self.assertEqual(service.offered_suggestions(self.user), [])
+
+    def test_reading_done_ranks_once(self):
+        with Jobs(self):
+            self.offer()
+            read(self.upload)
+            with self.captureOnCommitCallbacks(execute=True):
+                first = service.rank_upload_offers(self.upload)
+                second = service.rank_upload_offers(self.upload)
+        self.assertIsNotNone(first)
+        self.assertIsNone(second)
+        self.assertEqual(self.rankings.count(), 1)
+
+    def test_vision_still_reading_waits(self):
+        with Jobs(self):
+            self.offer()
+            read(self.upload, Source.Status.READING)
+            self.assertIsNone(service.rank_upload_offers(self.upload))
+        self.assertIn(str(self.upload.urn), service.uploads_being_read(self.user))
+
+    def test_ranked_offers_show_and_a_failed_ranking_shows_them_unranked(self):
+        with Jobs(self):
+            self.offer()
+            read(self.upload)
+            with self.captureOnCommitCallbacks(execute=True):
+                service.rank_upload_offers(self.upload)
+        self.assertEqual(service.offered_suggestions(self.user), [])
+        self.rankings.update(status=Task.Status.FAILED)
+        self.assertEqual(service.uploads_being_read(self.user), {})
+        self.assertEqual(len(service.offered_suggestions(self.user)), 2)
+
+    @override_settings(JEEVES_SUGGESTION_WAIT_SECONDS=60)
+    def test_the_dock_waits_only_so_long(self):
+        with Jobs(self):
+            self.offer()
+        Suggestion.objects.update(created_at=timezone.now() - timedelta(minutes=2))
+        self.assertEqual(service.uploads_being_read(self.user), {})
+        self.assertEqual(len(service.offered_suggestions(self.user)), 2)

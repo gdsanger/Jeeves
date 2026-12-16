@@ -65,6 +65,7 @@ class Task(models.Model):
         SUPPORT_CASE = "support_case", _("Support-Fall ausarbeiten")
         ARCHIVE_UPLOAD = "archive_upload", _("Privat archivieren")
         AUTHOR_SKILL = "author_skill", _("Skill entwerfen")
+        WEB_RESEARCH = "web_research", _("Web-Recherche")
 
     OPEN = (Status.QUEUED, Status.RUNNING, Status.HELD)
 
@@ -474,10 +475,35 @@ class SupportCase(models.Model):
         UNCLEAR = "unclear", _("Ohne klares Ergebnis")
         FAILED = "failed", _("Fehlgeschlagen")
 
-    OPEN = (Status.ANALYSING, Status.READY, Status.FAILED)
+    class Origin(models.TextChoices):
+        SOURCE = "source", _("An einer Quelle")
+        APP = "app", _("Im Support-Bereich")
+        CHAT = "chat", _("Aus dem Claude-Chat")
+        SENTRY = "sentry", _("Aus einem Sentry-Fehler")
 
-    source_urn = models.CharField(_("Quelle"), max_length=200, db_index=True)
+    OPEN = (Status.ANALYSING, Status.READY, Status.FAILED)
+    # Files a case started in the support area may carry (screenshots, logs, the customer's mail).
+    MAX_FILES = 5
+
+    # Empty for a case started directly in the support area (ADR 0078); then ``request_text``
+    # is the request, and ``source_title`` a short title code takes from its first line.
+    source_urn = models.CharField(_("Quelle"), max_length=200, db_index=True, blank=True)
     source_title = models.CharField(_("Titel der Quelle"), max_length=300, blank=True)
+    origin = models.CharField(
+        _("Angelegt"), max_length=10, choices=Origin.choices, default=Origin.SOURCE
+    )
+    # The question or problem as the person wrote or pasted it; never changed afterwards.
+    request_text = models.TextField(_("Frage / Problem"), blank=True)
+    # References the person gave: stored uploads (URNs), a matter, an Agira item number.
+    upload_urns = models.JSONField(default=list, blank=True)
+    matter_urn = models.CharField(_("Vorgang"), max_length=200, blank=True)
+    agira_item = models.PositiveIntegerField(_("Agira-Issue"), null=True, blank=True)
+    # The Sentry short id of a case taken over from a Sentry analysis (ADR 0093); one open case
+    # per Sentry issue.
+    sentry_issue = models.CharField(_("Sentry-Fehler"), max_length=100, blank=True, db_index=True)
+    # The person asked for the code research together with the take-over: code starts it once,
+    # right after the first analysis (ADR 0093). Cleared when it starts or cannot start.
+    research_on_ready = models.BooleanField(default=False)
     status = models.CharField(
         _("Status"), max_length=10, choices=Status.choices, default=Status.ANALYSING
     )
@@ -502,6 +528,9 @@ class SupportCase(models.Model):
     # questions), or ``{}``. Written by code from the validated session output.
     research_result = models.JSONField(default=dict, blank=True)
     research_error = models.CharField(max_length=100, blank=True)
+    # How the last research session went, for the person's diagnosis (ADR 0085): its end, turns,
+    # refused tool calls, schema errors and closing text. Shown on the case, never audited.
+    research_diagnostics = models.JSONField(default=dict, blank=True)
     analysis_task_urn = models.CharField(max_length=200, blank=True)
     research_task_urn = models.CharField(max_length=200, blank=True)
     issue_proposal_urn = models.CharField(max_length=200, blank=True)
@@ -520,7 +549,7 @@ class SupportCase(models.Model):
         ordering = ["-created_at", "-pk"]
 
     def __str__(self) -> str:
-        return self.issue_title or self.source_title or self.source_urn
+        return self.title
 
     @property
     def urn(self) -> URN:
@@ -533,6 +562,35 @@ class SupportCase(models.Model):
     @property
     def is_mail(self) -> bool:
         return self.source_urn.startswith("jeeves:mail:")
+
+    @property
+    def title(self) -> str:
+        return self.issue_title or self.source_title or self.source_urn
+
+
+class SupportCaseMessage(models.Model):
+    """One turn of the conversation on a support case (ADR 0078): the person's follow-up
+    question, or Jeeves' reply to it. Jeeves' text is the ``reply`` field of a ``support-case``
+    run, copied by code; shown escaped like all model text."""
+
+    class Role(models.TextChoices):
+        PERSON = "person", _("Du")
+        JEEVES = "jeeves", _("Jeeves")
+
+    case = models.ForeignKey(SupportCase, on_delete=models.CASCADE, related_name="messages")
+    role = models.CharField(max_length=10, choices=Role.choices)
+    text = models.TextField()
+    # The analysis task the question started (person) or that wrote the reply (Jeeves).
+    task_urn = models.CharField(max_length=200, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("Nachricht am Support-Fall")
+        verbose_name_plural = _("Nachrichten am Support-Fall")
+        ordering = ["created_at", "pk"]
+
+    def __str__(self) -> str:
+        return f"{self.get_role_display()}: {self.text[:60]}"
 
 
 class InfoAcknowledgement(models.Model):
@@ -637,3 +695,243 @@ class SkillChat(models.Model):
     @property
     def is_open(self) -> bool:
         return self.status in self.OPEN
+
+
+class HealthCheck(models.Model):
+    """Last result of one health check of Jeeves itself (ADR 0081).
+
+    Written only by ``jeeves.orchestration.health`` in the worker, read by the dashboard and
+    the control room, so a page view never probes a host. One row per check key (a mailbox, a
+    connection, a schedule); a check that is no longer reported is removed. Text is built by
+    code from codes and counts, never from content.
+    """
+
+    class State(models.TextChoices):
+        OK = "ok", _("In Ordnung")
+        WARN = "warn", _("Hinweis")
+        ERROR = "error", _("Störung")
+
+    key = models.CharField(max_length=120, unique=True)
+    label = models.CharField(_("Prüfung"), max_length=120)
+    state = models.CharField(_("Zustand"), max_length=5, choices=State.choices)
+    reason = models.CharField(_("Befund"), max_length=200, blank=True)
+    detail = models.CharField(_("Details"), max_length=300, blank=True)
+    url = models.CharField(_("Link"), max_length=500, blank=True)
+    # When the check entered its current state; ``checked_at`` is the last run.
+    since = models.DateTimeField()
+    checked_at = models.DateTimeField()
+
+    class Meta:
+        verbose_name = _("Gesundheitsprüfung")
+        verbose_name_plural = _("Gesundheitsprüfungen")
+        ordering = ["key"]
+
+    def __str__(self) -> str:
+        return f"{self.label}: {self.state}"
+
+
+class Briefing(models.Model):
+    """The morning briefing of one day (ADR 0080).
+
+    Built by code (``jeeves.orchestration.briefing``) from what the dashboard already shows, no
+    model call. ``content`` is a snapshot of that morning: titles, counts and app paths, never
+    mail bodies. The mail to Christian himself goes out at most once per day; a failed mail is
+    never retried.
+    """
+
+    class Mail(models.TextChoices):
+        NONE = "", _("–")
+        SENDING = "sending", _("Wird gesendet")
+        SENT = "sent", _("Gesendet")
+        FAILED = "failed", _("Fehlgeschlagen")
+        PAUSED = "paused", _("Angehalten (Not-Aus)")
+        OFF = "off", _("Nicht eingerichtet")
+
+    day = models.DateField(_("Tag"))
+    content = models.JSONField(_("Inhalt"), default=dict)
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    created_at = models.DateTimeField(_("Erstellt"))
+    read_at = models.DateTimeField(_("Gelesen"), null=True, blank=True)
+    mail_status = models.CharField(
+        _("Mail"), max_length=8, choices=Mail.choices, blank=True, default=""
+    )
+    # A short code (exception type, Graph status, tool gate reason), never mail content.
+    mail_error = models.CharField(max_length=100, blank=True)
+    mail_subject = models.CharField(max_length=255, blank=True)
+    mail_from = models.EmailField(blank=True)
+    mailed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = _("Morgen-Briefing")
+        verbose_name_plural = _("Morgen-Briefings")
+        ordering = ["-day", "-pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["on_behalf_of", "day"], name="briefing_once_a_day")
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.day:%Y-%m-%d}"
+
+    @property
+    def urn(self) -> URN:
+        return URN("jeeves", "briefing", str(self.pk))
+
+
+class PushSettings(models.Model):
+    """What the person wants pushed to their devices, and when not (ADR 0082).
+
+    Changed only by the person in the app. ``baseline_at`` is set by the first push run:
+    whatever already waited then is recorded without a push, like the first mailbox sync.
+    """
+
+    on_behalf_of = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    needs = models.BooleanField(_("Neu unter „Braucht dich“"), default=True)
+    health = models.BooleanField(_("Störungen von Jeeves selbst"), default=True)
+    due = models.BooleanField(_("Fällige Wiedervorlagen und Nachfassen"), default=True)
+    # The person's own todo text on the lock screen; off by default.
+    show_titles = models.BooleanField(_("Titel von Aufgaben zeigen"), default=False)
+    # Quiet hours in Europe/Berlin; both empty means none. May span midnight (22:00–07:00).
+    quiet_from = models.TimeField(_("Ruhezeit von"), null=True, blank=True)
+    quiet_until = models.TimeField(_("Ruhezeit bis"), null=True, blank=True)
+    baseline_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = _("Push-Einstellungen")
+        verbose_name_plural = _("Push-Einstellungen")
+
+    def __str__(self) -> str:
+        return str(self.on_behalf_of)
+
+
+class PushSubscription(models.Model):
+    """One device (browser) that receives pushes (ADR 0082).
+
+    Endpoint and keys come from the browser; ``label`` is built by code from the user agent.
+    A subscription the push service reports as gone (404/410) is deleted.
+    """
+
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    endpoint = models.CharField(max_length=1000, unique=True)
+    p256dh = models.CharField(max_length=120)
+    auth = models.CharField(max_length=40)
+    label = models.CharField(_("Gerät"), max_length=80, blank=True)
+    created_at = models.DateTimeField(_("Eingerichtet"), auto_now_add=True)
+    last_sent_at = models.DateTimeField(_("Zuletzt gesendet"), null=True, blank=True)
+    failures = models.PositiveIntegerField(default=0)
+    # A short code (HTTP status), never content.
+    last_error = models.CharField(max_length=40, blank=True)
+
+    class Meta:
+        verbose_name = _("Push-Gerät")
+        verbose_name_plural = _("Push-Geräte")
+        ordering = ["created_at", "pk"]
+
+    def __str__(self) -> str:
+        return self.label or str(self.pk)
+
+
+class PushItem(models.Model):
+    """One thing Jeeves has decided about pushing, at most once per key (ADR 0082).
+
+    The key names the case and its moment (a proposal, a notice since it was raised, a todo
+    for one due date), so the same case is never pushed twice and a case that comes back is.
+    """
+
+    class State(models.TextChoices):
+        SENT = "sent", _("Gesendet")
+        BASELINE = "baseline", _("Schon vorhanden")
+        SKIPPED = "skipped", _("Nicht gesendet")
+
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    kind = models.CharField(max_length=10)
+    key = models.CharField(max_length=120)
+    state = models.CharField(max_length=8, choices=State.choices)
+    # Why it was not sent (paused, off, no_device), a short code.
+    reason = models.CharField(max_length=20, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        verbose_name = _("Push-Eintrag")
+        verbose_name_plural = _("Push-Einträge")
+        ordering = ["-created_at", "-pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["on_behalf_of", "key"], name="push_item_once")
+        ]
+
+    def __str__(self) -> str:
+        return self.key
+
+
+class WebResearch(models.Model):
+    """A web research Christian started (ADR 0087): his question and limits, and the report.
+
+    The agent ``web-research`` does the rounds; code copies the report of its last
+    ``research-report`` run into these fields once the task ends. Nothing leaves Jeeves from
+    here by itself: a mail, an Agira issue, a todo or archiving in the context start only by the
+    person's click, each the usual way (proposal, ``todos.capture``, ``jeeves.context``).
+    """
+
+    class Status(models.TextChoices):
+        RUNNING = "running", _("Läuft")
+        READY = "ready", _("Fertig")
+        FAILED = "failed", _("Fehlgeschlagen")
+
+    question = models.TextField(_("Frage"))
+    guiding_questions = models.JSONField(default=list, blank=True)
+    instructions = models.TextField(_("Hinweise zum Bericht"), blank=True)
+    urls = models.JSONField(default=list, blank=True)
+    allowed_domains = models.JSONField(default=list, blank=True)
+    blocked_domains = models.JSONField(default=list, blank=True)
+    # Background the person gave (ADR 0088): free text, a matter, sources from the context.
+    background = models.TextField(_("Hintergrund"), blank=True)
+    matter_urn = models.CharField(_("Vorgang"), max_length=200, blank=True)
+    source_urns = models.JSONField(default=list, blank=True)
+    max_rounds = models.PositiveSmallIntegerField(_("Runden"), default=4)
+    pages_per_round = models.PositiveSmallIntegerField(_("Seiten je Runde"), default=4)
+    contexts = models.JSONField(default=list, blank=True)
+    status = models.CharField(
+        _("Status"), max_length=10, choices=Status.choices, default=Status.RUNNING
+    )
+    # Why the research ended without a report, as a code (metadata only, never model text).
+    error_type = models.CharField(max_length=100, blank=True)
+    # The report run ended "unclear": the findings did not answer the question well.
+    unclear = models.BooleanField(default=False)
+    title = models.CharField(_("Titel"), max_length=200, blank=True)
+    answer = models.TextField(_("Antwort"), blank=True)
+    report = models.TextField(_("Bericht"), blank=True)
+    open_questions = models.JSONField(default=list, blank=True)
+    task_urn = models.CharField(max_length=200, blank=True, db_index=True)
+    cost_eur = models.DecimalField(max_digits=10, decimal_places=4, default=0)
+    archived_at = models.DateTimeField(null=True, blank=True)
+    todo_urn = models.CharField(max_length=200, blank=True)
+    issue_proposal_urn = models.CharField(max_length=200, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = _("Web-Recherche")
+        verbose_name_plural = _("Web-Recherchen")
+        ordering = ["-created_at", "-pk"]
+
+    def __str__(self) -> str:
+        return self.display_title
+
+    @property
+    def urn(self) -> URN:
+        return URN("jeeves", "research", str(self.pk))
+
+    @property
+    def display_title(self) -> str:
+        return self.title or " ".join(self.question.split())[:120]

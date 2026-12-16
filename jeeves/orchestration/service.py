@@ -20,6 +20,7 @@ from jeeves.agents.models import AgentRun
 from jeeves.agents.runner import reset_interrupted_step
 from jeeves.audit import service as audit
 from jeeves.audit.models import AuditEntry
+from jeeves.context.models import Source
 from jeeves.core.urn import URN
 from jeeves.skills.definition import SkillInvalid, valid_skills
 from jeeves.skills.definition import load as load_skill
@@ -380,29 +381,41 @@ def _takes_instruction(skill) -> bool:
     )
 
 
-def offer_for_upload(upload, *, by_user, instruction: str = "") -> list[Suggestion]:
+def offer_for_upload(
+    upload, *, by_user, instruction: str = "", replace_others: bool = True
+) -> list[Suggestion]:
     """AI-first upload: offer every skill that declares ``suggest_for: [upload]``.
 
     The suggestions exist at once in a fixed order; with two or more candidates a ranking
     skill (``JEEVES_SUGGESTION_SKILL``) orders them in the background. The model only ranks:
     it cannot add a skill, and the inputs are built here, from the upload. An ``instruction``
     the person typed is optional: it guides the ranking and reaches the chosen skill. A new
-    upload replaces older open offers for files; offers for todos and mails stay.
+    upload replaces older open offers for files; offers for todos and mails stay. A mail's
+    attachments are offered side by side (``replace_others=False``, ADR 0092).
+
+    The ranking judges the file's content, not its name (ADR 0094): while the upload is not
+    read yet (no index entry, or vision still reading) it is not queued here; the index job
+    (``rank_upload_offers``) or the end of the reading queues it. Until then the dock shows
+    that Jeeves is looking at the file instead of the unranked list.
     """
     inputs = upload_inputs(upload)
+    urn = str(upload.urn)
     with transaction.atomic():
-        Suggestion.objects.filter(
-            on_behalf_of=by_user,
-            status=Suggestion.Status.OFFERED,
-            source_urn__startswith=UPLOAD_URN_PREFIX,
-        ).exclude(source_urn=str(upload.urn)).update(
-            status=Suggestion.Status.DISMISSED, decided_at=timezone.now()
-        )
+        if replace_others:
+            Suggestion.objects.filter(
+                on_behalf_of=by_user,
+                status=Suggestion.Status.OFFERED,
+                source_urn__startswith=UPLOAD_URN_PREFIX,
+            ).exclude(source_urn=urn).update(
+                status=Suggestion.Status.DISMISSED, decided_at=timezone.now()
+            )
         return offer(
-            str(upload.urn),
+            urn,
             upload_candidates(),
             inputs=inputs,
-            ranking_inputs={"kind": "upload", **inputs, "size": upload.size},
+            ranking_inputs=(
+                {"kind": "upload", **inputs, "size": upload.size} if upload_read(urn) else None
+            ),
             instruction=True,
             instruction_text=instruction,
             by_user=by_user,
@@ -537,6 +550,81 @@ def rerank_offers(source_urn: str, *, by_user) -> Task | None:
     )
 
 
+def upload_read(urn: str) -> bool:
+    """Whether an upload has been through the index job and is not waiting for vision: from
+    then on what Jeeves knows about its content is final (text, or none at all)."""
+    status = Source.objects.filter(urn=str(urn)).values_list("status", flat=True).first()
+    return status is not None and status != Source.Status.READING
+
+
+def _ranking_open(source_urn: str) -> bool:
+    return Task.objects.filter(
+        origin_urn=source_urn,
+        followup=Task.Followup.RANK_SUGGESTIONS,
+        status__in=(Task.Status.QUEUED, Task.Status.RUNNING),
+    ).exists()
+
+
+def has_offers(source_urn: str) -> bool:
+    return Suggestion.objects.filter(
+        source_urn=source_urn, status=Suggestion.Status.OFFERED
+    ).exists()
+
+
+def rank_upload_offers(upload) -> Task | None:
+    """Rank the offers for an upload once the index job has read it (ADR 0094). Nothing if
+    no offer waits, vision still reads the file (the reading ranks when it ends) or a ranking
+    is already on its way."""
+    urn = str(upload.urn)
+    if not upload_read(urn) or _ranking_open(urn):
+        return None
+    return rerank_offers(urn, by_user=upload.uploaded_by)
+
+
+def _being_read(source_urn: str, offers: list[Suggestion]) -> bool:
+    """Whether the dock still waits for Jeeves to look at an upload: not read yet, or its
+    ranking is under way. Never longer than ``JEEVES_SUGGESTION_WAIT_SECONDS``: a held vision
+    task (emergency stop) or a stuck job must not hide the offers for good."""
+    if any(s.fit for s in offers):
+        return False
+    oldest = min(s.created_at for s in offers)
+    if timezone.now() - oldest > timedelta(seconds=settings.JEEVES_SUGGESTION_WAIT_SECONDS):
+        return False
+    return not upload_read(source_urn) or _ranking_open(source_urn)
+
+
+def _upload_offers(user) -> dict[str, list[Suggestion]]:
+    grouped: dict[str, list[Suggestion]] = {}
+    for s in Suggestion.objects.filter(
+        on_behalf_of=user,
+        status=Suggestion.Status.OFFERED,
+        source_urn__startswith=UPLOAD_URN_PREFIX,
+    ):
+        grouped.setdefault(s.source_urn, []).append(s)
+    return grouped
+
+
+def uploads_being_read(user) -> dict[str, str]:
+    """The uploads whose offers wait for Jeeves' look at the content (dock): URN -> file name."""
+    return {
+        urn: offers[0].inputs.get("filename") or urn
+        for urn, offers in _upload_offers(user).items()
+        if _being_read(urn, offers)
+    }
+
+
+def open_upload_offers(user) -> list[Suggestion]:
+    """Every offered upload suggestion, newest upload first, the unlikely ones included: the
+    dock needs their uploads (matter suggestions, "Nur ablegen") even if no skill fits."""
+    return list(
+        Suggestion.objects.filter(
+            on_behalf_of=user,
+            status=Suggestion.Status.OFFERED,
+            source_urn__startswith=UPLOAD_URN_PREFIX,
+        ).order_by("-created_at", "rank")
+    )
+
+
 def apply_ranking(source_urn: str, result) -> int:
     """Reorder offered suggestions by a ranking result. Unknown names are ignored; a skill the
     ranking calls ``unlikely`` stays offered but goes behind the others and is not shown in the
@@ -574,13 +662,18 @@ def apply_ranking(source_urn: str, result) -> int:
 
 def offered_suggestions(user) -> list[Suggestion]:
     """Open offers for the dock: uploads only (a todo's and a mail's offers stay on their own
-    page), without those the ranking found unlikely."""
+    page), without those the ranking found unlikely and without those of an upload Jeeves is
+    still looking at (ADR 0094): an unranked list in declaration order says nothing about the
+    file."""
+    waiting = list(uploads_being_read(user))
     return list(
         Suggestion.objects.filter(
             on_behalf_of=user,
             status=Suggestion.Status.OFFERED,
             source_urn__startswith=UPLOAD_URN_PREFIX,
-        ).exclude(fit=Suggestion.Fit.UNLIKELY)[:SUGGESTIONS_SHOWN]
+        )
+        .exclude(fit=Suggestion.Fit.UNLIKELY)
+        .exclude(source_urn__in=waiting)[:SUGGESTIONS_SHOWN]
     )
 
 

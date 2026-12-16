@@ -14,6 +14,7 @@ from jeeves.approvals.models import Proposal
 from jeeves.connections.catalogue import ToolSpec, classify_tool, sync_tools
 from jeeves.connections.mcp_client import ToolResult
 from jeeves.connections.models import Connection, Tool
+from jeeves.context.models import Source
 from jeeves.orchestration.models import Autonomy, Event, Suggestion, Task
 from jeeves.storage.models import Upload
 
@@ -311,9 +312,16 @@ class WebTests(TestCase):
         f = SimpleUploadedFile("rechnung.pdf", b"%PDF-1.4", "application/pdf")
         with override_settings(JEEVES_SUGGESTION_SKILL=""):
             response = self.client.post(reverse("web:upload"), {"file": f}, follow=True)
-        self.assertContains(response, "Darf ich vorschlagen")
-        self.assertContains(response, "VORSCHLAG 1")
+        # Not read yet (ADR 0094): the dock says it is looking and polls, no fixed list.
+        self.assertContains(response, "Ich sehe mir „rechnung.pdf“ an")
+        self.assertContains(response, reverse("web:live_assist"))
+        self.assertNotContains(response, "VORSCHLAG 1")
         suggestion = Suggestion.objects.get()
+        Source.objects.create(urn=suggestion.source_urn, kind="upload", status="indexed")
+        response = self.client.get(reverse("web:live_assist"))
+        self.assertContains(response, "VORSCHLAG 1")
+        self.assertContains(response, "Nur ablegen")
+        self.assertNotContains(response, "hx-trigger")
         with mock.patch("jeeves.orchestration.service.async_task"):
             response = self.client.post(
                 reverse("web:suggestion_accept", args=[suggestion.pk]), follow=True
@@ -350,6 +358,17 @@ class WebTests(TestCase):
             reverse("web:quick_action"), {"kind": "skill", "name": "nope"}, follow=True
         )
         self.assertContains(response, "gibt es nicht")
+
+    def test_quick_actions_tile_has_shortcuts_without_any_skill(self):
+        response = self.client.get(reverse("web:home"))
+        for target in (
+            reverse("web:mail_new"),
+            reverse("web:matters") + "#neuer-vorgang",
+            reverse("web:studio") + "#skill-erstellen",
+            'action="' + reverse("web:context") + '"',
+            'for="id_file"',
+        ):
+            self.assertContains(response, target)
 
 
 class ContextPageTests(TestCase):
@@ -714,3 +733,72 @@ class IsolatedIncludesKeepTheCsrfTokenContract(SimpleTestCase):
                 if "csrf_token=csrf_token" not in match.group(2):
                     offenders.append(f"{page.relative_to(templates)} -> {match.group(1)}")
         self.assertEqual(offenders, [])
+
+
+class NavigationTests(TestCase):
+    """Seven entries at the top; inbox, mail, info and context under "Kontext"; control room,
+    memory, connections and studio under "Einstellungen"; sign-out in the profile menu."""
+
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            "christian", password="pw", first_name="Christian", last_name="Angermeier"
+        )
+        self.client.force_login(self.user)
+
+    def nav(self, url):
+        html = self.client.get(url).content.decode()
+        return html[html.index('<nav id="main-nav"') : html.index("</nav>")]
+
+    def test_top_level_holds_seven_entries(self):
+        nav = self.nav(reverse("web:home"))
+        top = re.findall(r"\n  <a [^>]*>([^<]+)</a>|<summary[^>]*>([^<]+)</summary>", nav)
+        labels = [a or b for a, b in top]
+        self.assertEqual(
+            labels, ["Übersicht", "Aufgaben", "Vorgänge", "Support", "Kontext", "Einstellungen"]
+        )
+
+    def test_groups_hold_their_pages_and_mark_the_current_one(self):
+        nav = self.nav(reverse("web:memory"))
+        groups = nav.split('<details class="nav-group"')
+        self.assertEqual(len(groups), 3)
+        for url in ("web:inbox", "web:mail", "web:info", "web:context", "web:researches"):
+            self.assertIn(f'href="{reverse(url)}"', groups[1])
+        for url in (
+            "web:control_room",
+            "web:memory",
+            "web:connections",
+            "web:studio",
+            "web:brands",
+        ):
+            self.assertIn(f'href="{reverse(url)}"', groups[2])
+        self.assertIn('<summary class="on">Einstellungen', groups[2])
+        self.assertIn('<summary class="">Kontext', groups[1])
+
+    def test_profile_menu_shows_who_and_signs_out(self):
+        response = self.client.get(reverse("web:home"))
+        self.assertContains(response, ">CA</summary>")
+        self.assertContains(response, "Christian Angermeier")
+        self.assertContains(response, reverse("logout"))
+        self.assertContains(response, reverse("web:profile"))
+        self.assertNotContains(response, reverse("admin:index"))
+        self.user.is_staff = True
+        self.user.save()
+        self.assertContains(self.client.get(reverse("web:home")), reverse("admin:index"))
+
+    def test_profile_page_saves_name_and_email(self):
+        response = self.client.post(
+            reverse("web:profile"),
+            {"first_name": "Chris", "last_name": "A", "email": "c@example.org"},
+        )
+        self.assertRedirects(response, reverse("web:profile"))
+        self.user.refresh_from_db()
+        self.assertEqual((self.user.first_name, self.user.email), ("Chris", "c@example.org"))
+        page = self.client.post(reverse("web:profile"), {"email": "kein-mail"})
+        self.assertEqual(page.status_code, 200)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.email, "c@example.org")
+
+    def test_initials_fall_back_to_the_user_name(self):
+        from jeeves.web.context_processors import initials
+
+        self.assertEqual(initials(get_user_model()(username="jeeves")), "JE")

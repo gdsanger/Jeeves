@@ -183,6 +183,19 @@ class IndexTests(TestCase):
         relevances = [s.relevance for s in sources]
         self.assertEqual(relevances, sorted(relevances, reverse=True))
 
+    def test_a_question_finds_what_it_is_about_literally(self):
+        # ADR 0095: PostgreSQL keeps "tun" as a word, so the full-text leg found nothing for
+        # the whole question; the keyword legs now look for "allianz" only.
+        self.index("jeeves:note:1", "Kfz", "Beitragsrechnung der Allianz für das Auto.")
+        self.index("jeeves:note:2", "Hetzner", "Rechnung von Hetzner über 41,20 Euro.")
+        with override_provider("embeddings", VectorProvider()):
+            hits = service.search("Was habe ich mit der Allianz zu tun?")
+            sources = service.search_sources("Was habe ich mit der Allianz zu tun?")
+        self.assertTrue({h.source_urn: h for h in hits}["jeeves:note:1"].keyword)
+        self.assertEqual(sources[0].source.urn, "jeeves:note:1")
+        self.assertEqual(sources[0].match, service.Match.EXACT)
+        self.assertGreaterEqual(sources[0].relevance, 90)
+
     def test_search_sources_without_embeddings_still_rates_keywords(self):
         down = VectorProvider(error=ProviderError("down", error_type="connection"))
         self.index("jeeves:note:1", "Hetzner", "Rechnung von Hetzner.", down)
@@ -235,8 +248,14 @@ class IndexTests(TestCase):
                     raise ProviderError("down", error_type="connection")
                 return super().embed(model=model, texts=texts)
 
-        with override_provider("embeddings", OneBatchThenDown()):
+        with (
+            override_provider("embeddings", OneBatchThenDown()),
+            self.assertLogs("jeeves.context.service", "WARNING") as logs,
+        ):
             self.assertEqual(service.reindex_pending(budget_seconds=60), 0)
+        # The stop is visible in the worker log, with the error type (ADR 0081).
+        self.assertTrue(any("connection" in line for line in logs.output))
+        self.assertTrue(any("Reindex stopped" in line for line in logs.output))
         self.assertEqual(service.pending_embeddings(), chunks - service.EMBED_BATCH)
         with override_provider("embeddings", VectorProvider()):
             self.assertEqual(service.reindex_pending(budget_seconds=60), 1)

@@ -1,0 +1,13 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{% translate "Persönliche Einstellungen" %} · Jeeves{% endblock %}
+{% block content %}
+<section class="card profile">
+  <h2>{% translate "Persönliche Einstellungen" %}</h2>
+  <p class="muted small">{% blocktranslate with name=user.get_username %}Angemeldet als {{ name }}. Name und E-Mail gelten nur für die Anzeige in der App; an wen Jeeves Mails schickt, legen Regeln und Einstellungen fest.{% endblocktranslate %}</p>
+  <form method="post">{% csrf_token %}
+    {% for field in form %}<p><label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% for error in field.errors %}<span class="status-error small">{{ error }}</span>{% endfor %}</p>{% endfor %}
+    <div class="btns"><button class="btn primary">{% translate "Speichern" %}</button><a class="btn" href="{% url 'web:push' %}">{% translate "Benachrichtigungen" %}</a></div>
+  </form>
+  <form method="post" action="{% url 'logout' %}" class="profile-out">{% csrf_token %}<button class="btn no">{% translate "Abmelden" %}</button></form>
+</section>
+{% endblock %}

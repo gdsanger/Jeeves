@@ -46,3 +46,23 @@ class McpTests(Base):
             {"matter_id": created["matter_id"], "urns": ["kigis:beleg:1"]},
         )
         self.assertIn("nicht zugeordnet", error.as_text())
+
+
+class SearchEverythingTests(Base):
+    """``search_everything`` (ADR 0095): the global search for the Claude chat."""
+
+    def test_groups_hits_by_area(self):
+        from jeeves.orchestration.models import Todo
+
+        Todo.objects.create(text="Verrechnung prüfen", title="Verrechnung", on_behalf_of=self.user)
+        definition = next(d for d in mcp_tools.REGISTRY if d.name == "search_everything")
+        result, error = mcp_tools.run(
+            definition, self.user, {"query": "Was ist mit der Verrechnung?"}
+        )
+        self.assertIsNone(error)
+        self.assertEqual(result["terms"], ["verrechnung"])
+        self.assertTrue(result["sources"])
+        self.assertEqual([t["title"] for t in result["todos"]], ["Verrechnung"])
+        self.assertIn("/suche/?q=", result["url"])
+        _result, error = mcp_tools.run(definition, self.user, {"query": " "})
+        self.assertIn("Leere Suche", error.as_text())
