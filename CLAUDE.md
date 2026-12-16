@@ -173,7 +173,9 @@ Contract tests that guard these rules are named after the rule
     shown; exactly the edited body plus the signature is sent. A proposal refused by the tool
     gate before any action ran can be proposed again once (`approvals.repropose`, a new
     proposal and a new approval); the daily write limit is a setting, never raised by code
-    (ADR 0073).
+    (ADR 0073). The mailbox signature may be HTML: `mail_html.signature` keeps it through its
+    own allow-list (tables, inline text/box styles, no images); plain text stays escaped
+    (ADR 0096).
   - Material a skill needs besides its inputs is declared as `context_sources` and gathered by
     code (`jeeves.skills.sources`) through *read* tools and `jeeves.context`, each source in its
     own section, as data. A skill never fetches anything itself (ADR 0040).

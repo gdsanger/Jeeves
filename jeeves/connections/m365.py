@@ -633,13 +633,14 @@ def move_to_trash(mailbox: Mailbox, graph_id: str, *, client: GraphClient | None
 
 
 def _with_signature(mailbox: Mailbox, html: str) -> str:
-    """The body as Graph gets it: the (sanitized) HTML, then the mailbox's plain-text signature,
-    escaped. Graph puts ``comment`` into the HTML body of a reply or forward, where plain line
-    breaks would collapse into one paragraph (2026-12-14)."""
-    signature = mailbox.signature.strip()
+    """The body as Graph gets it: the (sanitized) HTML, then the mailbox's signature as HTML
+    (``mail_html.signature``: plain text escaped, an HTML signature kept, 2026-12-16). Graph
+    puts ``comment`` into the HTML body of a reply or forward, where plain line breaks would
+    collapse into one paragraph (2026-12-14)."""
+    signature = mail_html.signature(mailbox.signature)
     if not signature:
         return html
-    return (html + "<br>\n<br>\n" if html else "") + mail_html.from_text(signature)
+    return (html + "<br>\n<br>\n" if html else "") + signature
 
 
 def reply(mailbox: Mailbox, graph_id: str, html: str, *, client: GraphClient | None = None):
@@ -687,6 +688,10 @@ def create_draft(
 
 
 def _message_body(mailbox: Mailbox, text: str, html: str) -> dict:
+    """Plain text stays plain text, unless the body was edited as HTML or the signature is
+    HTML: then the text is escaped into HTML, so the signature is not sent as source code."""
+    if not html.strip() and mail_html.is_html(mailbox.signature):
+        html = mail_html.from_text(text.strip())
     if html.strip():
         return {
             "contentType": "HTML",

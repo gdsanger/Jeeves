@@ -79,6 +79,7 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0087](0087-web-research.md) | Web research with search, page reading and a research agent | Proposed |
 | [0089](0089-office-documents-in-the-brand-of-a-context.md) | Office documents in the brand of a context | Proposed |
 | [0090](0090-letters-and-uploads-as-word.md) | Letters and uploads as Word in the sender's brand | Proposed |
+| [0096](0096-html-signatures.md) | A mailbox signature may be HTML | Accepted |
 | [0095](0095-global-search.md) | One global search over every area, questions searched by what they are about | Accepted |
 | [0094](0094-upload-offers-judge-the-content.md) | Upload offers judge the content and include the matters a file may belong to | Accepted |
 | [0093](0093-sentry-analysis-taken-over-as-support-case.md) | A Sentry analysis can be taken over as a support case, with code research | Accepted |
