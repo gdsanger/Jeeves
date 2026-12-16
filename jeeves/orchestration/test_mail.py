@@ -406,9 +406,11 @@ class GraphWriteTests(MailBase):
             "draft_mail": ["mailbox_urn", "to"],
             "draft_mail_with_file": ["mailbox_urn", "to"],
             "forward_mail": ["mail_urn", "to"],
-            # Sending a chat mail has the same targets as its draft (ADR 0074).
-            "send_mail": ["mailbox_urn", "to"],
-            "send_forward": ["mail_urn", "to"],
+            # Sending a chat mail has the same targets as its draft (ADR 0074), plus the files
+            # a person attached before approval (ADR 0098).
+            "send_mail": ["mailbox_urn", "to", "attachments"],
+            "send_forward": ["mail_urn", "to", "attachments"],
+            "reply_to_mail": ["mail_urn", "attachments"],
             # A follow-up goes to the sent mail and its one recipient (ADR 0079).
             "send_follow_up": ["sent_mail_urn", "to"],
         }

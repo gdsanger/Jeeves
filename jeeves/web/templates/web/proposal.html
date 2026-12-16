@@ -57,7 +57,7 @@
   <div class="field"><span class="label">{% translate "Von" %}</span> <span class="value">{{ chat_mail.from }}</span></div>
   <div class="field"><span class="label">{% translate "An" %}</span> <span class="value">{{ chat_mail.to }}</span></div>
   <div class="field"><span class="label">{% translate "Betreff" %}</span> <span class="value">{{ chat_mail.subject|default:"–" }}</span></div>
-  {% if proposal.status == "pending" %}<p class="muted small">{% translate "Jeeves sendet diese Mail nach der Freigabe sofort aus diesem Postfach, mit dessen Signatur. Senden lässt sich nicht rückgängig machen. Den Text kannst du unten vorher bearbeiten." %}</p>{% endif %}
+  {% if proposal.status == "pending" %}<p class="muted small">{% translate "Jeeves sendet diese Mail nach der Freigabe sofort aus diesem Postfach, mit dessen Signatur. Senden lässt sich nicht rückgängig machen. Den Text kannst du unten vorher bearbeiten und Dateien anhängen." %}</p>{% endif %}
 </section>
 {% endif %}
 
@@ -89,6 +89,30 @@
   <div class="item">
     <div class="t">{{ action.name }} <span class="muted small">{{ action.connection }}/{{ action.tool }}</span></div>
     {% if action.target_args %}<div class="s">{% translate "Ziel" %}: {% for t in action.target_args %}<span class="tag ctx">{{ t }}</span>{% endfor %}</div>{% endif %}
+    {% if action.can_attach and proposal.status == "pending" %}
+    <div class="mail-files">
+      <span class="label">{% translate "Anhänge" %}</span>
+      {% for file in action.attachments %}
+      <form method="post" action="{% url 'web:proposal_files' proposal.pk %}" class="inline">{% csrf_token %}
+        <input type="hidden" name="action_index" value="{{ forloop.parentloop.counter0 }}">
+        <input type="hidden" name="fingerprint" value="{{ proposal.fingerprint }}">
+        <span class="tag">📎 {% if file.upload %}<a href="{% url 'web:download' file.upload.pk %}" target="_blank" rel="noopener">{{ file.name }}</a> <span class="muted small">{{ file.upload.size|filesizeformat }}</span>{% else %}{{ file.name }}{% endif %}</span>
+        <button class="btn" name="remove" value="{{ file.position }}" title="{% translate 'Anhang entfernen' %}">×</button>
+      </form>
+      {% empty %}<span class="muted small">{% translate "Keine." %}</span>{% endfor %}
+      <form method="post" action="{% url 'web:proposal_files' proposal.pk %}" enctype="multipart/form-data" class="btns">{% csrf_token %}
+        <input type="hidden" name="action_index" value="{{ forloop.counter0 }}">
+        <input type="hidden" name="fingerprint" value="{{ proposal.fingerprint }}">
+        <input type="file" name="files" multiple required>
+        <button class="btn">{% translate "Anhängen" %}</button>
+      </form>
+      <p class="muted small">{% translate "Bis zu 10 Dateien, zusammen höchstens etwa 3 MB. Erst anhängen, dann den Text bearbeiten: Anhängen lädt die Seite neu." %}</p>
+    </div>
+    {% elif action.attachments %}
+    <div class="mail-files"><span class="label">{% translate "Anhänge" %}</span>
+      {% for file in action.attachments %}<span class="tag">📎 {% if file.upload %}<a href="{% url 'web:download' file.upload.pk %}" target="_blank" rel="noopener">{{ file.name }}</a>{% else %}{{ file.name }}{% endif %}</span> {% endfor %}
+    </div>
+    {% endif %}
     {% if action.mail_body and proposal.status == "pending" %}
     <form method="post" action="{% url 'web:proposal_mail_body' proposal.pk %}" class="mail-editor-form">{% csrf_token %}
       <input type="hidden" name="action_index" value="{{ forloop.counter0 }}">

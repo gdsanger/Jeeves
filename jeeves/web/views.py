@@ -146,6 +146,14 @@ PROBLEM_MESSAGES = {
         "geschrieben haben."
     ),
     "already_reproposed": gettext_lazy("Dieser Vorschlag wurde schon erneut vorgeschlagen."),
+    "not_attachable": gettext_lazy("An diese Aktion lassen sich keine Dateien anhängen."),
+    "no_file": gettext_lazy("Keine Datei ausgewählt."),
+    "file_too_large": gettext_lazy("Die Datei ist zu groß."),
+    "file_empty": gettext_lazy("Die Datei ist leer."),
+    "too_many_files": gettext_lazy("Höchstens 10 Dateien je Mail."),
+    "files_too_large": gettext_lazy(
+        "Zusammen sind die Dateien zu groß für eine Mail (höchstens etwa 3 MB)."
+    ),
 }
 
 
@@ -361,6 +369,8 @@ def proposal_detail(request, pk: int):
             "arguments_json": json.dumps(action.get("arguments", {}), ensure_ascii=False, indent=2),
             "execution": executions.get(index),
             "mail_body": approvals.mail_body_html(action),
+            "can_attach": approvals.can_attach(action),
+            "attachments": approvals.mail_attachments(action),
         }
         for index, action in enumerate(proposal.actions)
     ]
@@ -712,6 +722,41 @@ def proposal_mail_body(request, pk: int):
         messages.success(request, _("Freigegeben und ausgeführt."))
     else:
         messages.error(request, _("Freigegeben, aber eine Aktion ist fehlgeschlagen."))
+    return redirect("web:proposal", pk=pk)
+
+
+@login_required
+@require_POST
+def proposal_files(request, pk: int):
+    """Attach files to a pending mail, or remove one, before approving it (ADR 0098)."""
+    proposal = get_object_or_404(_own_proposals(request), pk=pk)
+    try:
+        index = int(request.POST.get("action_index", ""))
+    except ValueError:
+        index = -1
+    fingerprint = request.POST.get("fingerprint", "")
+    remove = request.POST.get("remove", "")
+    try:
+        if remove.isdigit():
+            approvals.detach_file(
+                proposal,
+                by_user=request.user,
+                action_index=index,
+                position=int(remove),
+                expected_fingerprint=fingerprint,
+            )
+            messages.success(request, _("Anhang entfernt."))
+        else:
+            outgoing_mail.attach_uploaded(
+                proposal,
+                request.FILES.getlist("files"),
+                by_user=request.user,
+                action_index=index,
+                expected_fingerprint=fingerprint,
+            )
+            messages.success(request, _("Angehängt. Bitte jetzt prüfen und freigeben."))
+    except approvals.ProposalError as exc:
+        _report(request, exc)
     return redirect("web:proposal", pk=pk)
 
 
@@ -1495,9 +1540,24 @@ def mail_new(request):
         except outgoing_mail.OutgoingError as exc:
             form.add_error(None, NEW_MAIL_PROBLEMS.get(exc.reason, exc.message))
         else:
-            messages.success(
-                request, _("Noch nicht gesendet: bitte prüfen und freigeben, dann sende ich sie.")
-            )
+            files = request.FILES.getlist("files")
+            try:
+                if files:
+                    outgoing_mail.attach_uploaded(
+                        proposal,
+                        files,
+                        by_user=request.user,
+                        action_index=0,
+                        expected_fingerprint=proposal.fingerprint,
+                    )
+            except approvals.ProposalError as exc:
+                # The proposal stands; the files can be attached again on its page.
+                _report(request, exc)
+            else:
+                messages.success(
+                    request,
+                    _("Noch nicht gesendet: bitte prüfen und freigeben, dann sende ich sie."),
+                )
             return redirect("web:proposal", pk=proposal.pk)
     return render(
         request,

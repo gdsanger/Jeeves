@@ -100,6 +100,8 @@ log = logging.getLogger(__name__)
 JEEVES_CATEGORY = "Jeeves"
 TRASH_FOLDER = "deleteditems"
 CATEGORY_COLOR = "preset9"
+# Files a person may attach to one mail before approving it (ADR 0098).
+MAIL_ATTACHMENTS_MAX = 10
 
 
 def _own_category(body: dict) -> bool:
@@ -137,6 +139,16 @@ def _one_file(attachments) -> bool:
     )
 
 
+def _files(attachments) -> bool:
+    """One to ``MAIL_ATTACHMENTS_MAX`` file attachments, each with name, type and bytes: what a
+    person attached to a mail before approving it (ADR 0098)."""
+    return (
+        isinstance(attachments, list)
+        and 1 <= len(attachments) <= MAIL_ATTACHMENTS_MAX
+        and all(_one_file([item]) for item in attachments)
+    )
+
+
 def _draft_to_one(body: dict) -> bool:
     """A new mail to exactly one recipient, plain text or (edited by a person, sanitized) HTML
     (ADR 0073). ``POST /users/{id}/messages`` only saves it in Drafts; no copy, no Bcc, no send
@@ -169,16 +181,20 @@ def _forward_draft(body: dict) -> bool:
 
 def _send_to_one(body: dict) -> bool:
     """A new mail to exactly one recipient, sent at once (``sendMail``, ADR 0074): the same
-    message as a draft without a file, always kept in Sent Items. Only a proposal a person
-    approved in the app reaches this write."""
+    message as a draft, always kept in Sent Items, with the files a person attached (ADR 0098).
+    Only a proposal a person approved in the app reaches this write."""
     message = body.get("message")
-    return (
+    if not (
         set(body) == {"message", "saveToSentItems"}
         and body["saveToSentItems"] is True
         and isinstance(message, dict)
-        and "attachments" not in message
-        and _draft_to_one(message)
-    )
+    ):
+        return False
+    if "attachments" in message:
+        # Files a person attached on the proposal page (ADR 0098).
+        rest = {k: v for k, v in message.items() if k != "attachments"}
+        return _files(message["attachments"]) and _draft_to_one(rest)
+    return _draft_to_one(message)
 
 
 def _reply_to_one(body: dict) -> bool:
@@ -192,6 +208,28 @@ def _reply_to_one(body: dict) -> bool:
         and set(message) == {"toRecipients"}
         and _one_recipient(message["toRecipients"])
     )
+
+
+def _with_files(body: dict, keys: set) -> bool:
+    """A reply or forward sent at once with the files a person attached (ADR 0098): the usual
+    body plus ``message`` holding nothing but ``attachments``."""
+    message = body.get("message")
+    return (
+        set(body) == keys | {"message"}
+        and isinstance(message, dict)
+        and set(message) == {"attachments"}
+        and _files(message["attachments"])
+    )
+
+
+def _reply_with_files(body: dict) -> bool:
+    return _with_files(body, {"comment"}) and isinstance(body["comment"], str)
+
+
+def _forward_with_files(body: dict) -> bool:
+    if not _with_files(body, {"comment", "toRecipients"}):
+        return False
+    return _forward_draft({k: v for k, v in body.items() if k != "message"})
 
 
 # (method, path, body check). Moving goes to Deleted Items only; nothing is ever hard-deleted.
@@ -216,6 +254,9 @@ WRITE_ALLOW_LIST = (
     ("POST", re.compile(r"^/users/[^/]+/messages/[^/]+/forward$"), _forward_draft),
     # A follow-up in the thread of a sent mail, after approval (ADR 0079).
     ("POST", re.compile(r"^/users/[^/]+/messages/[^/]+/reply$"), _reply_to_one),
+    # A reply or forward with files a person attached, after approval (ADR 0098).
+    ("POST", re.compile(r"^/users/[^/]+/messages/[^/]+/reply$"), _reply_with_files),
+    ("POST", re.compile(r"^/users/[^/]+/messages/[^/]+/forward$"), _forward_with_files),
 )
 
 
@@ -643,15 +684,22 @@ def _with_signature(mailbox: Mailbox, html: str) -> str:
     return (html + "<br>\n<br>\n" if html else "") + signature
 
 
-def reply(mailbox: Mailbox, graph_id: str, html: str, *, client: GraphClient | None = None):
+def reply(
+    mailbox: Mailbox,
+    graph_id: str,
+    html: str,
+    *,
+    attachments: list[Attachment] | tuple = (),
+    client: GraphClient | None = None,
+):
     """Reply to the sender of a mail from its mailbox. Graph picks the recipient from the mail;
-    the mailbox's signature is appended by code. ``html`` comes from ``mail_html.body``."""
+    the mailbox's signature is appended by code. ``html`` comes from ``mail_html.body``. Files a
+    person attached go along in ``message`` (ADR 0098)."""
     client = client or GraphClient(mailbox.connection)
-    client.write(
-        "POST",
-        _message_path(mailbox, graph_id) + "/reply",
-        {"comment": _with_signature(mailbox, mail_html.sanitize(html))},
-    )
+    body = {"comment": _with_signature(mailbox, mail_html.sanitize(html))}
+    if attachments:
+        body["message"] = {"attachments": _file_payload(attachments)}
+    client.write("POST", _message_path(mailbox, graph_id) + "/reply", body)
 
 
 def create_draft(
@@ -675,16 +723,21 @@ def create_draft(
         "toRecipients": [{"emailAddress": {"address": to}}],
     }
     if attachment is not None:
-        payload["attachments"] = [
-            {
-                "@odata.type": "#microsoft.graph.fileAttachment",
-                "name": attachment.name,
-                "contentType": attachment.content_type,
-                "contentBytes": base64.b64encode(attachment.data).decode(),
-            }
-        ]
+        payload["attachments"] = _file_payload([attachment])
     created = client.write("POST", f"/users/{quote(mailbox.address, safe='@')}/messages", payload)
     return {"id": created.get("id", ""), "web_link": created.get("webLink", "")}
+
+
+def _file_payload(attachments) -> list[dict]:
+    return [
+        {
+            "@odata.type": "#microsoft.graph.fileAttachment",
+            "name": attachment.name,
+            "contentType": attachment.content_type,
+            "contentBytes": base64.b64encode(attachment.data).decode(),
+        }
+        for attachment in attachments
+    ]
 
 
 def _message_body(mailbox: Mailbox, text: str, html: str) -> dict:
@@ -710,16 +763,20 @@ def send_mail(
     text: str,
     *,
     html: str = "",
+    attachments: list[Attachment] | tuple = (),
     client: GraphClient | None = None,
 ) -> None:
     """Send a new mail to one recipient from the mailbox, with its signature, kept in Sent Items
-    (ADR 0074). Same body as ``create_draft``; no file, no copy, no Bcc."""
+    (ADR 0074). Same body as ``create_draft``; no copy, no Bcc. Files only as a person attached
+    them before approving (ADR 0098)."""
     client = client or GraphClient(mailbox.connection)
     message = {
         "subject": subject.strip(),
         "body": _message_body(mailbox, text, html),
         "toRecipients": [{"emailAddress": {"address": to}}],
     }
+    if attachments:
+        message["attachments"] = _file_payload(attachments)
     client.write(
         "POST",
         f"/users/{quote(mailbox.address, safe='@')}/sendMail",
@@ -728,19 +785,24 @@ def send_mail(
 
 
 def send_forward(
-    mailbox: Mailbox, graph_id: str, to: str, html: str, *, client: GraphClient | None = None
+    mailbox: Mailbox,
+    graph_id: str,
+    to: str,
+    html: str,
+    *,
+    attachments: list[Attachment] | tuple = (),
+    client: GraphClient | None = None,
 ) -> None:
     """Forward a mail (with its attachments) to one recipient at once, with the mailbox's
-    signature after the comment (ADR 0074)."""
+    signature after the comment (ADR 0074), plus the files a person attached (ADR 0098)."""
     client = client or GraphClient(mailbox.connection)
-    client.write(
-        "POST",
-        _message_path(mailbox, graph_id) + "/forward",
-        {
-            "comment": _with_signature(mailbox, mail_html.sanitize(html)),
-            "toRecipients": [{"emailAddress": {"address": to}}],
-        },
-    )
+    body = {
+        "comment": _with_signature(mailbox, mail_html.sanitize(html)),
+        "toRecipients": [{"emailAddress": {"address": to}}],
+    }
+    if attachments:
+        body["message"] = {"attachments": _file_payload(attachments)}
+    client.write("POST", _message_path(mailbox, graph_id) + "/forward", body)
 
 
 def create_forward(
