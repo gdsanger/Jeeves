@@ -58,3 +58,18 @@ your Jeeves account. Approvals, skill drafts and the emergency stop stay in the 
    old system (KiGis, Agira) before enabling it here.
 
 The page "Post" shows what arrived and what the mail butler proposed.
+
+## License
+
+Jeeves is licensed under the **Business Source License 1.1** (see [LICENSE](LICENSE)).
+On 2029-01-01 it changes to the Apache License, Version 2.0.
+
+Allowed: internal use, adapting it to your own needs, evaluation and use in customer
+projects. Not allowed: offering Jeeves as a SaaS or hosted service, selling, sublicensing or
+redistributing it or derived products as a product or service, or competing with the
+licensor with Jeeves or a derived product.
+
+ISARtec GmbH has a free, non-exclusive right to operate, use and modify Jeeves for its own
+internal purposes (see the additional use grant in [LICENSE](LICENSE)).
+
+For commercial licensing or special use cases, please contact the author.
