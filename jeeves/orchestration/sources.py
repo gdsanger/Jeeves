@@ -21,6 +21,9 @@ link to the original. Every write to another system goes through a skill and its
   source; the page shows them as links to the actions, nothing runs before a click.
 - **Analyse again** (mail): the mail butler runs again for the mail's event, with today's
   context and memory.
+- **Context labels**: the person sets the source's labels by hand (``set_contexts``, ADR
+  0099); they stay through every re-index and are the labels of a new butler run. A sentence
+  built by code, edited by the person, can be kept as a confirmed fact.
 - **Remove from the context**: the source (and a mail's attachments) leave Jeeves' index; the
   original stays where it is. ``restore`` takes it back.
 """
@@ -41,6 +44,7 @@ from jeeves.connections.models import Mailbox, MailMessage
 from jeeves.context import service as context
 from jeeves.context.models import Source
 from jeeves.core.urn import URN, InvalidURN
+from jeeves.memory import service as memory
 from jeeves.skills.models import SkillRun
 from jeeves.storage.models import Upload, is_pdf
 
@@ -578,7 +582,7 @@ def reanalyse(source: Source, *, by_user) -> Task:
             on_behalf_of=by_user,
             origin=Task.Origin.USER,
             origin_urn=mail.event_urn,
-            contexts=list(mail.mailbox.contexts or []),
+            contexts=labels_of(source, mail),
         )
         audit.record(
             action="orchestration.source_action_requested",
@@ -650,3 +654,82 @@ def keep(source: Source, *, by_user) -> None:
     if source.status != Source.Status.EXCLUDED:
         raise SourceError("The source is not hidden.", reason="not_excluded")
     noise.keep(source.urn, by_user=by_user)
+
+
+FACT_MAX = 300
+
+
+def labels_of(source: Source, mail: MailMessage | None = None) -> list[str]:
+    """The labels work on the source runs under: the person's (ADR 0099), else a mail's
+    mailbox labels, else the source's own."""
+    if source.contexts_set_at is not None:
+        return list(source.contexts or [])
+    mail = mail if mail is not None else mail_of(source)
+    if mail is not None:
+        return list(mail.mailbox.contexts or [])
+    return list(source.contexts or [])
+
+
+def known_labels(source: Source) -> list[str]:
+    """Labels to pick from: those in the index and those of the mailboxes."""
+    labels = set(context.facets()["contexts"]) | set(source.contexts or [])
+    for value in Mailbox.objects.values_list("contexts", flat=True):
+        labels.update(v for v in value or [] if isinstance(v, str))
+    return sorted(labels)
+
+
+LABEL_CHOICE = "[deine Wahl]"
+
+
+def label_fact(source: Source) -> str:
+    """A sentence for the memory, built by code; the person edits it before keeping it.
+    ``LABEL_CHOICE`` stands for the labels the person saves.
+
+    Labels on a source are set by code (a mail takes its mailbox's), so the fact does not
+    relabel the next mail: it tells skills (butler, letter, recommendation) how such mail is
+    meant."""
+    mail = mail_of(source)
+    if mail is not None:
+        what = f"Mails von {mail.sender} an {mail.mailbox.address} wie „{source.title}“"
+        return f"{what} gehören zum Kontext {LABEL_CHOICE}."[:FACT_MAX]
+    return f"„{source.title or source.urn}“ gehört zum Kontext {LABEL_CHOICE}."[:FACT_MAX]
+
+
+@dataclass(frozen=True)
+class Relabelled:
+    source: Source
+    before: list[str]
+    fact: object | None
+
+
+def set_contexts(source: Source, labels, *, by_user, remember: str = "") -> Relabelled:
+    """The person sets the source's context labels (ADR 0099). Only Jeeves' index changes:
+    the mail, the Outlook categories and earlier runs stay as they are. ``remember`` is kept
+    as a confirmed fact, labelled with the labels before and after so it reaches runs under
+    either."""
+    if source.status == Source.Status.REMOVED:
+        raise SourceError("The source is removed.", reason="removed")
+    with transaction.atomic():
+        result = context.set_contexts(source.urn, labels)
+        if result is None:
+            raise SourceError("The source is removed.", reason="removed")
+        updated, before = result
+        fact = None
+        chosen = ", ".join(f"„{c}“" for c in updated.contexts) or "„ohne Etikett“"
+        remember = " ".join((remember or "").split()).replace(LABEL_CHOICE, chosen)[:FACT_MAX]
+        if remember:
+            fact_labels = context.clean_labels([*before, *updated.contexts])
+            fact = memory.add_fact(remember, by_user=by_user, contexts=fact_labels)
+        audit.record(
+            action="context.source_labels_set",
+            on_behalf_of=by_user,
+            actor_user=by_user,
+            object_urn=source.urn,
+            contexts=updated.contexts,
+            details={
+                "before": before,
+                "after": list(updated.contexts),
+                "fact": str(fact.urn) if fact else "",
+            },
+        )
+    return Relabelled(updated, before, fact)

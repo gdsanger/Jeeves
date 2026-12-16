@@ -28,6 +28,7 @@ from jeeves.connections.tools import sync_connection_tools
 from jeeves.context import service as context
 from jeeves.context.chunking import chunk_text
 from jeeves.context.models import Source
+from jeeves.memory.models import Fact
 from jeeves.orchestration import sources
 from jeeves.orchestration.models import Event, Task, Todo
 from jeeves.skills import runner
@@ -472,6 +473,56 @@ class ServiceTests(Base):
         with self.assertRaises(sources.SourceError):
             sources.reanalyse(self.mail_source, by_user=self.user)
 
+    def test_person_labels_stay_through_a_new_intake_and_drive_the_butler(self, _async):
+        done = sources.set_contexts(
+            self.mail_source, ["Privat ", "privat", "Bussgeld"], by_user=self.user
+        )
+        self.assertEqual(done.before, ["privat"])
+        self.assertEqual(done.source.contexts, ["privat", "bussgeld"])
+        self.assertIsNone(done.fact)
+        # The intake indexes the mail again with its mailbox's labels: the person's stay.
+        again = context.index_text(
+            str(self.mail.urn),
+            kind="mail",
+            title=self.mail.subject,
+            text=MAIL_TEXT + "\nNachtrag",
+            contexts=["perculasoft"],
+            embed=False,
+        )
+        self.assertEqual(again.contexts, ["privat", "bussgeld"])
+        self.assertEqual(context.person_contexts(str(self.mail.urn)), ["privat", "bussgeld"])
+        self.assertIsNone(context.person_contexts(str(self.upload.urn)))
+        entry = AuditEntry.objects.get(action="context.source_labels_set")
+        self.assertEqual(entry.details["after"], ["privat", "bussgeld"])
+        event = Event.objects.create(
+            source="m365",
+            external_id="<abc@dhl.de>",
+            type="mail.received",
+            occurred_at=timezone.now(),
+            object_urn=str(self.mail.urn),
+            payload={"mail_urn": str(self.mail.urn)},
+        )
+        self.mail.event_urn = str(event.urn)
+        self.mail.save()
+        task = sources.reanalyse(Source.objects.get(urn=str(self.mail.urn)), by_user=self.user)
+        self.assertEqual(task.contexts, ["privat", "bussgeld"])
+
+    def test_label_fact_is_kept_only_when_asked(self, _async):
+        sentence = sources.label_fact(self.mail_source)
+        self.assertIn("noreply@dhl.de", sentence)
+        self.assertIn(sources.LABEL_CHOICE, sentence)
+        done = sources.set_contexts(
+            self.mail_source, ["perculasoft"], remember=sentence, by_user=self.user
+        )
+        self.assertIn("„perculasoft“", done.fact.text)
+        self.assertNotIn(sources.LABEL_CHOICE, done.fact.text)
+        self.assertEqual(sorted(done.fact.contexts), ["perculasoft", "privat"])
+        sources.remove(Source.objects.get(urn=str(self.mail.urn)), by_user=self.user)
+        with self.assertRaises(sources.SourceError):
+            sources.set_contexts(
+                Source.objects.get(urn=str(self.mail.urn)), ["privat"], by_user=self.user
+            )
+
     def test_todo_names_the_source(self, _async):
         todo = sources.to_todo(self.mail_source, by_user=self.user)
         self.assertIn(str(self.mail.urn), todo.text)
@@ -626,6 +677,35 @@ class PageTests(Base):
             ).status_code,
             404,
         )
+
+    def test_labels_are_changed_on_the_source_page(self):
+        page = self.client.get(reverse("web:source", args=[str(self.mail.urn)]))
+        self.assertContains(page, "Kontext-Etikett ändern")
+        self.assertContains(page, '<option value="perculasoft">')
+        url = reverse("web:source_action", args=[str(self.mail.urn), "etiketten"])
+        bad = self.client.post(url, {"labels-contexts": "privat", "labels-learn": "on"})
+        self.assertEqual(bad.status_code, 400)
+        ok = self.client.post(
+            url, {"labels-contexts": "perculasoft, privat", "labels-remember": "nicht gemerkt"}
+        )
+        self.assertRedirects(
+            ok, reverse("web:source", args=[str(self.mail.urn)]), fetch_redirect_response=False
+        )
+        source = Source.objects.get(urn=str(self.mail.urn))
+        self.assertEqual(source.contexts, ["perculasoft", "privat"])
+        self.assertIsNotNone(source.contexts_set_at)
+        self.assertFalse(Fact.objects.exists())
+        self.client.post(
+            url,
+            {
+                "labels-contexts": "privat",
+                "labels-learn": "on",
+                "labels-remember": f"Weitergeleitete Bescheide sind {sources.LABEL_CHOICE}.",
+            },
+        )
+        self.assertEqual(Fact.objects.get().text, "Weitergeleitete Bescheide sind „privat“.")
+        page = self.client.get(reverse("web:source", args=[str(self.mail.urn)]))
+        self.assertContains(page, "Etiketten von dir gesetzt am")
 
     def test_login_required(self):
         self.client.logout()

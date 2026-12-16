@@ -18,6 +18,9 @@ from the context (``exclude``, ADR 0072): its embeddings go and no search return
 text stays readable by URN, because Jeeves' own skills still work on the mail (the mail butler,
 "Falsch eingeordnet?"). A person can keep it (``keep``); code never hides it again.
 
+A person can set a source's context labels by hand (``set_contexts``, ADR 0099); from then on
+``index_text`` keeps them instead of the labels its caller derived (mailbox, sync).
+
 A private upload can be archived (``archive_source``, ADR 0061): labels, a neutral title and the
 fields its skill read; the file stays where ``jeeves.storage`` put it.
 """
@@ -122,6 +125,8 @@ def index_text(
     source = Source.objects.filter(urn=str(urn)).first()
     if source is not None and source.status == Source.Status.REMOVED:
         return source  # a person removed it; only ``restore`` brings it back (ADR 0056)
+    if source is not None and source.contexts_set_at is not None:
+        contexts = source.contexts  # a person's labels win over the caller's (ADR 0099)
     # A hidden source keeps its text for skills, never embeddings (ADR 0072).
     excluded = source is not None and source.status == Source.Status.EXCLUDED
     if (
@@ -322,6 +327,43 @@ def index_reading(
         contexts=source.contexts,
         metadata=metadata,
     )
+
+
+LABEL_MAX_CHARS = 40
+LABELS_MAX = 10
+
+
+def clean_labels(values) -> list[str]:
+    """Context labels as code stores them: lower case, single spaces, no duplicates."""
+    labels: list[str] = []
+    for value in values or []:
+        label = " ".join(str(value).split()).lower()[:LABEL_MAX_CHARS]
+        if label and label not in labels:
+            labels.append(label)
+    return labels[:LABELS_MAX]
+
+
+def set_contexts(urn: str, contexts) -> tuple[Source, list[str]] | None:
+    """A person sets the source's context labels (ADR 0099). They stay through every later
+    sync, re-index or re-read. Returns the source and its labels before, or ``None`` for an
+    unknown or removed source. Text and chunks are not touched."""
+    with transaction.atomic():
+        source = Source.objects.select_for_update().filter(urn=str(urn)).first()
+        if source is None or source.status == Source.Status.REMOVED:
+            return None
+        before = list(source.contexts or [])
+        source.contexts = clean_labels(contexts)
+        source.contexts_set_at = timezone.now()
+        source.save(update_fields=["contexts", "contexts_set_at", "updated_at"])
+    return source, before
+
+
+def person_contexts(urn: str) -> list[str] | None:
+    """The labels a person set on the source, or ``None`` if nobody did."""
+    source = (
+        Source.objects.filter(urn=str(urn), contexts_set_at__isnull=False).only("contexts").first()
+    )
+    return list(source.contexts or []) if source is not None else None
 
 
 ARCHIVE_CONTEXTS = ("privat", "aufbewahren")

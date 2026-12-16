@@ -366,6 +366,37 @@ def _split_labels(raw: str) -> list[str]:
     return [p.strip() for p in (raw or "").replace(";", ",").split(",") if p.strip()]
 
 
+class SourceContextsForm(forms.Form):
+    """A source's context labels, set by the person (ADR 0099), and an optional fact."""
+
+    contexts = forms.CharField(
+        label=_("Kontext-Etiketten (mit Komma getrennt)"),
+        max_length=300,
+        required=False,
+        widget=forms.TextInput(
+            attrs={"placeholder": _("z. B. privat"), "list": "source-labels", "autocomplete": "off"}
+        ),
+    )
+    learn = forms.BooleanField(label=_("Als Fakt merken"), required=False)
+    remember = forms.CharField(
+        label=_("Fakt (vor dem Speichern anpassbar)"),
+        max_length=300,
+        required=False,
+        widget=forms.Textarea(attrs={"rows": 2}),
+    )
+
+    def clean_contexts(self):
+        return _split_labels(self.cleaned_data.get("contexts", ""))
+
+    def clean(self):
+        data = super().clean()
+        if data.get("learn") and not (data.get("remember") or "").strip():
+            self.add_error("remember", _("Ohne Text kann ich mir nichts merken."))
+        if not data.get("learn"):
+            data["remember"] = ""
+        return data
+
+
 class MatterForm(forms.Form):
     """A matter's title, context labels and notes (ADR 0065)."""
 

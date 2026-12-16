@@ -51,6 +51,9 @@ class Source(models.Model):
     )
     excluded_at = models.DateTimeField(_("Ausgeblendet am"), null=True, blank=True)
     kept_at = models.DateTimeField(_("Im Kontext behalten am"), null=True, blank=True)
+    # Set when a person chose the context labels by hand (ADR 0099): from then on no sync,
+    # re-index or re-read replaces them with the labels of the mailbox or the sync.
+    contexts_set_at = models.DateTimeField(_("Etiketten gesetzt am"), null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
