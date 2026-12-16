@@ -1,0 +1,50 @@
+Business Source License 1.1
+
+Licensor: Christian Angermeier
+Licensed Work: Jeeves
+Additional Use Grant: Internal use, evaluation, and use in customer projects;
+                      free use by ISARtec GmbH as set out below
+Change Date: 2029-01-01
+Change License: Apache License, Version 2.0
+
+---
+
+Terms
+
+The Licensed Work is provided under the Business Source License 1.1.
+
+You may:
+- Use the Licensed Work internally
+- Modify the Licensed Work for your own purposes
+- Use the Licensed Work in internal systems and customer projects
+- Evaluate and test the Licensed Work
+
+You may NOT:
+- Offer the Licensed Work as a hosted service (SaaS)
+- Redistribute the Licensed Work as a product or service
+- Sell or sublicense the Licensed Work or derivatives
+- Compete with the Licensor by offering Jeeves or a derived product
+
+---
+
+Additional Use Grant for ISARtec GmbH
+
+The Licensor grants ISARtec GmbH, Steinheilstraße 4, 85737 Ismaning, Germany
+(Amtsgericht München HRB 283609), free of charge, a non-exclusive,
+non-transferable right to install, operate, use and modify the Licensed Work
+for its own internal business purposes, including running its own instances
+on systems it controls.
+
+No licence fee is payable for this use. The restrictions listed under
+"You may NOT" above continue to apply to ISARtec GmbH. This grant does not
+transfer any ownership or other rights in the Licensed Work; the Licensed Work
+remains the property of the Licensor. Data, configuration, rules and
+instance-specific skills that ISARtec GmbH creates in its own instances remain
+its own.
+
+---
+
+On the Change Date, the Licensed Work will automatically be licensed
+under the Apache License, Version 2.0.
+
+The Licensed Work is provided "AS IS", without warranty of any kind.
