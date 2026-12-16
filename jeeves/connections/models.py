@@ -205,7 +205,11 @@ class Mailbox(models.Model):
     signature = models.TextField(
         _("Signatur"),
         blank=True,
-        help_text=_("Wird an jede Antwort aus diesem Postfach angehängt."),
+        help_text=_(
+            "Wird an jede Mail aus diesem Postfach angehängt. Klartext oder HTML (z. B. aus "
+            "Outlook); HTML wird auf Text, Tabellen und Inline-Stile bereinigt, Bilder werden "
+            "entfernt."
+        ),
     )
     contexts = models.JSONField(
         _("Standard-Kontexte"),

@@ -339,3 +339,91 @@ class EditBeforeApprovalTests(MailBase):
         self.assertRedirects(response, reverse("web:proposal", args=[fresh.pk]))
         page = self.client.get(reverse("web:proposal", args=[proposal.pk]))
         self.assertNotContains(page, "Erneut zur Freigabe vorschlagen")
+
+
+ISARTEC_LIKE_SIGNATURE = (
+    '<table role="presentation" cellpadding="0" cellspacing="0" border="0" '
+    'style="border-collapse:collapse; font-family:Arial; color:#3A3A3C;">'
+    '<tr><td height="2" style="height:2px; background-color:#02566E;">&nbsp;</td></tr>'
+    '<tr><td style="font-size:12px; position:fixed;"><span style="font-weight:bold; '
+    'color:#02566E;">ISAR</span>TEC <a href="mailto:ca@example.com" style="color:#02566E;" '
+    'onclick="x()">ca@example.com</a></td></tr></table>'
+)
+
+
+class SignatureTests(SimpleTestCase):
+    def test_plain_text_signature_is_escaped_as_before(self):
+        self.assertEqual(
+            mail_html.signature("Viele Grüße\nChristian <ca@example.com>"),
+            "Viele Grüße<br>\nChristian &lt;ca@example.com&gt;",
+        )
+        self.assertFalse(mail_html.is_html("Christian <ca@example.com>"))
+        self.assertFalse(mail_html.is_html("<a@example.com>"))
+        self.assertEqual(mail_html.signature("  "), "")
+
+    def test_html_signature_keeps_layout_and_styles(self):
+        self.assertTrue(mail_html.is_html(ISARTEC_LIKE_SIGNATURE))
+        html = mail_html.signature(ISARTEC_LIKE_SIGNATURE)
+        self.assertIn('<table role="presentation" cellpadding="0"', html)
+        self.assertIn("background-color:#02566E", html)
+        self.assertIn('<span style="font-weight:bold;color:#02566E">ISAR</span>', html)
+        self.assertIn('href="mailto:ca@example.com"', html)
+        self.assertNotIn("&lt;table", html)
+
+    def test_html_signature_drops_what_the_allow_list_does_not_name(self):
+        dirty = (
+            '<div class="x" id="y" style="position:absolute; color:red">Gruß'
+            '<img src="https://example.org/logo.png"><script>alert(1)</script>'
+            '<a href="javascript:alert(1)">böse</a><form><input></form></div>'
+        )
+        html = mail_html.signature(dirty)
+        for gone in (
+            "<img",
+            "<script",
+            "javascript:",
+            "<form",
+            "<input",
+            "class=",
+            "id=",
+            "position",
+        ):
+            self.assertNotIn(gone, html)
+        self.assertIn('style="color:red"', html)
+        self.assertNotIn("onclick", mail_html.signature(ISARTEC_LIKE_SIGNATURE))
+        self.assertNotIn("position", mail_html.signature(ISARTEC_LIKE_SIGNATURE))
+
+
+class HtmlSignatureSentTests(MailBase):
+    def setUp(self):
+        super().setUp()
+        self.mailbox.signature = ISARTEC_LIKE_SIGNATURE
+        self.mailbox.save()
+
+    def posted(self, stub, suffix):
+        return json.loads([r for r in stub.requests if r.url.path.endswith(suffix)][0].content)
+
+    def test_reply_carries_the_signature_as_html_not_as_source(self):
+        stub = Graph()
+        tools = M365Tools(self.conn, graph=self.graph(stub))
+        tools.call_tool("reply_to_mail", {"mail_urn": str(self.mail().urn), "text": "Hallo\nLG"})
+        comment = self.posted(stub, "/reply")["comment"]
+        self.assertTrue(comment.startswith("Hallo<br>\nLG<br>\n<br>\n<table"))
+        self.assertNotIn("&lt;table", comment)
+
+    def test_plain_new_draft_becomes_html_for_an_html_signature(self):
+        stub = Graph()
+        tools = M365Tools(self.conn, graph=self.graph(stub))
+        tools.call_tool(
+            "draft_mail",
+            {
+                "mailbox_urn": str(self.mailbox.urn),
+                "to": "a@example.com",
+                "subject": "Betreff",
+                "text": "Hallo <Team>\nGruß",
+            },
+        )
+        body = self.posted(stub, "/messages")["body"]
+        self.assertEqual(body["contentType"], "HTML")
+        self.assertTrue(
+            body["content"].startswith("Hallo &lt;Team&gt;<br>\nGruß<br>\n<br>\n<table")
+        )
