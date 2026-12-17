@@ -359,6 +359,16 @@ Contract tests that guard these rules are named after the rule
   declared `hint`/`instruction` input, never a target), or a todo; the existing follow-ups
   (reclassify, matter, support, source actions) are shown, not rebuilt. Nothing runs before a
   click (ADR 0075).
+- A case worker (agent with `case_file: true`, repository agent `case-worker`) is started only
+  by `jeeves.orchestration.casework`: a click on an open unclear proposal about a mail or file,
+  or by itself after a task left such a proposal (`JEEVES_CASE_AUTOSTART`, autonomous, held
+  while paused); never on its own proposals, never twice per proposal, never for Sentry
+  analyses. Besides its skills it may only read (`search_context`, `read_source` through
+  `jeeves.context`). Hypotheses, findings and outcome are merged and capped by code; attempts
+  are limited by code (`JEEVES_CASE_MAX_ATTEMPTS`, 5–10), two steps without finding or a
+  repeated step stop it, and every end without a solution is a C proposal. A solved case
+  without step proposals still goes to the person; the unclear proposal it started from is
+  folded into the one that carries the case (ADR 0101).
 - Every executed action has exactly one `ActionExecution` row (unique per
   proposal and index); a failed action is never retried, it needs a new proposal.
 

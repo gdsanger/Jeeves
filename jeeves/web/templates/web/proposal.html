@@ -61,6 +61,39 @@
 </section>
 {% endif %}
 
+{% if case_file %}
+<section class="card" id="fallakte">
+  <h2>{% translate "Fallakte" %}</h2>
+  <div class="field"><span class="label">{% translate "Stand" %}</span> <span class="value">{% if case_file.running %}{% translate "Läuft" %}{% else %}{{ case_file.outcome|default:case_file.run.get_status_display }}{% endif %}{% if case_file.stopped_because %} · {{ case_file.stopped_because }}{% endif %}</span></div>
+  <div class="field"><span class="label">{% translate "Versuche" %}</span> <span class="value">{{ case_file.attempts }} / {{ case_file.limit }}</span></div>
+  <div class="field"><span class="label">{% translate "Kosten" %}</span> <span class="value">{{ case_file.run.cost_eur|floatformat:2 }} €</span></div>
+  {% if case_file.run.summary %}<p>{{ case_file.run.summary }}</p>{% endif %}
+  {% if case_file.hypotheses %}
+  <h3>{% translate "Vermutungen" %}</h3>
+  {% for h in case_file.hypotheses %}
+  <div class="item">
+    <div class="t">{{ h.statement }}</div>
+    <span class="tag">{% if h.status == "confirmed" %}{% translate "bestätigt" %}{% elif h.status == "rejected" %}{% translate "verworfen" %}{% else %}{% translate "offen" %}{% endif %}</span>
+    <span class="muted small">{% translate "Sicherheit:" %} {% if h.confidence == "high" %}{% translate "hoch" %}{% elif h.confidence == "medium" %}{% translate "mittel" %}{% else %}{% translate "niedrig" %}{% endif %}</span>
+    {% for e in h.history %}{% if e.evidence %}<div class="s small">{% if e.step %}{% blocktranslate with n=e.step %}Nach Versuch {{ n }}:{% endblocktranslate %}{% else %}{% translate "Zu Beginn:" %}{% endif %} {{ e.evidence }}</div>{% endif %}{% endfor %}
+  </div>
+  {% endfor %}
+  {% endif %}
+  {% if case_file.steps %}
+  <h3>{% translate "Versuche" %}</h3>
+  {% for s in case_file.steps %}
+  <div class="item">
+    <div class="t">{{ s.number }}. {{ s.kind }}: {{ s.what }}</div>
+    {% if s.repeated %}<div class="s muted small">{% translate "Wiederholung, nicht ausgeführt." %}</div>{% elif s.reasoning %}<div class="s small">{{ s.reasoning }}</div>{% endif %}
+    {% if s.finding %}<div class="s small">{% translate "Befund:" %} {{ s.finding }}</div>{% endif %}
+    {% if s.useful is True %}<span class="tag">{% translate "hat geholfen" %}</span>{% elif s.useful is False %}<span class="tag">{% translate "Sackgasse" %}</span>{% endif %}
+    <span class="muted small">{{ s.status }}</span>
+  </div>
+  {% endfor %}
+  {% endif %}
+</section>
+{% endif %}
+
 {% if step_proposals %}
 <section class="card">
   <h2>{% translate "Aus den Schritten des Agenten" %}</h2>
@@ -162,6 +195,16 @@
 <section class="card needs" id="wie-weiter">
   <h2>{% translate "Wie weiter?" %}</h2>
   {% if unclear_subject %}<p class="small">{% translate "Es geht um:" %} {% if unclear_source %}<a href="{% url 'web:source' unclear_subject.urn %}">{{ unclear_subject.title|default:unclear_subject.urn }}</a>{% else %}{{ unclear_subject.urn }}{% endif %}</p>{% endif %}
+  {% if case_offered %}
+  <form method="post" action="{% url 'web:proposal_case_work' proposal.pk %}" style="margin-bottom:12px">{% csrf_token %}
+    <span class="label">{% translate "Bis zur Lösung bearbeiten" %}</span>
+    <textarea name="hint" rows="2" maxlength="1000" style="width:100%" placeholder="{% translate 'Dein Hinweis (optional), z. B. „prüf, ob das Phishing ist“' %}"></textarea>
+    <div class="btns"><button class="btn ok">{% translate "Fallbearbeiter ansetzen" %}</button>
+    <span class="muted small">{% translate "Jeeves stellt Vermutungen auf, sucht im Kontext, liest Quellen und probiert Skills, bis der Fall gelöst ist oder die Versuche aufgebraucht sind. Alles mit Außenwirkung kommt zur Freigabe." %}</span></div>
+  </form>
+  {% elif case_file.running %}
+  <p class="small">{% translate "Der Fallbearbeiter arbeitet daran; seine Fallakte steht unten." %}</p>
+  {% endif %}
   {% if unclear_retry %}
   <form method="post" action="{% url 'web:proposal_unclear_retry' proposal.pk %}">{% csrf_token %}
     <span class="label">{% translate "Erneut versuchen" %}</span>

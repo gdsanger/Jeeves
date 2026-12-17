@@ -21,6 +21,7 @@ from . import (
     archive,
     briefing,
     calendar,
+    casework,
     follow_ups,
     health,
     mail,
@@ -118,6 +119,8 @@ def _run_skill_task(task: Task) -> None:
         result_status=run.status,
         error_type=run.error_type if run.status == SkillRun.Status.ERROR else "",
     )
+    # An unclear run about a mail or file is worked to its end (ADR 0101).
+    casework.autostart(task, run)
 
 
 def _run_research_task(task: Task) -> None:
@@ -155,6 +158,9 @@ def _after_agent_job(task: Task, run: AgentRun) -> None:
         )
         if task.followup == Task.Followup.WEB_RESEARCH:
             web_research.apply(task)
+        # A finished case carries its unclear origin; an unclear run starts one (ADR 0101).
+        casework.finished(task, run)
+        casework.autostart(task, run)
     else:
         service._enqueue(service.JOB_AGENT_STEP, run.pk)
 
@@ -166,7 +172,7 @@ def agent_step(agent_run_id: int) -> None:
         return
     task = Task.objects.get(pk=int(URN.parse(run.task_urn).id))
     if task.status == Task.Status.CANCELLED:
-        agents.fail(run, "cancelled")
+        casework.finished(task, agents.fail(run, "cancelled"))
         return
     if task.status != Task.Status.RUNNING:
         return
@@ -181,16 +187,17 @@ def agent_step(agent_run_id: int) -> None:
             run = agents.run_step(run, auto_approve=_auto_approve(task))
     except TimeoutException:
         # Terminal, never restarted: the step may have written.
-        agents.fail(run, "timeout")
+        run = agents.fail(run, "timeout")
         service.finish_task(task, status=Task.Status.FAILED, error_type="timeout")
         if task.followup == Task.Followup.WEB_RESEARCH:
             web_research.apply(task)
+        casework.finished(task, run)
         raise
     # The triage may have sorted the mail as advertising, spam or a routine notice (ADR 0072).
     noise.sweep(task_urn=run.task_urn)
     task.refresh_from_db()
     if task.status == Task.Status.CANCELLED and run.phase != AgentRun.Phase.DONE:
-        agents.fail(run, "cancelled")
+        casework.finished(task, agents.fail(run, "cancelled"))
         return
     _after_agent_job(task, run)
 

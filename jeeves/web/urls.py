@@ -60,6 +60,7 @@ urlpatterns = [
         views.proposal_unclear_retry,
         name="proposal_unclear_retry",
     ),
+    path("eingang/<int:pk>/fall/", views.proposal_case_work, name="proposal_case_work"),
     path("eingang/<int:pk>/freigeben/", views.proposal_approve, name="proposal_approve"),
     path("eingang/<int:pk>/ablehnen/", views.proposal_reject, name="proposal_reject"),
     path("eingang/<int:pk>/korrigieren/", views.proposal_correct, name="proposal_correct"),

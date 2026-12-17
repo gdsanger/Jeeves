@@ -390,6 +390,15 @@ LOGOUT_REDIRECT_URL = "login"
 # Proposals awaiting approval expire after this many days.
 JEEVES_PROPOSAL_TTL_DAYS = 7
 
+# Case worker (ADR 0101). Attempts per case: one attempt is one step (a skill, a context search,
+# reading a source). Clamped to 5..10 in code; afterwards Christian takes over. The euro limit is
+# only the agent's ``cost_limit_eur`` as a hidden emergency anchor.
+JEEVES_CASE_MAX_ATTEMPTS = env.int("JEEVES_CASE_MAX_ATTEMPTS", default=8)
+# An unclear run about a mail or file starts the case worker by itself (held while paused).
+JEEVES_CASE_AUTOSTART = env.bool("JEEVES_CASE_AUTOSTART", default=True)
+# Characters of a source the case worker reads in one step.
+JEEVES_CASE_READ_MAX_CHARS = 8000
+
 # Microsoft Graph / MCP HTTP timeout in seconds.
 JEEVES_CONNECTION_HTTP_TIMEOUT = 60
 # Calendar sync (ADR 0049), schedule ``jeeves:calendar``. One calendar read is a token request

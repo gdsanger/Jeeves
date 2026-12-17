@@ -23,6 +23,14 @@ class AgentRun(models.Model):
         UNCLEAR = "unclear", _("Unklar")
         ERROR = "error", _("Fehler")
 
+    class Outcome(models.TextChoices):
+        """How a case ended (ADR 0101); empty for agents without a case file."""
+
+        NONE = "", _("–")
+        SOLVED = "solved", _("Gelöst")
+        PARTIAL = "partial", _("Teilweise gelöst")
+        GAVE_UP = "gave_up", _("Aufgegeben")
+
     class Phase(models.TextChoices):
         DECIDE = "decide", _("Entscheidet")
         SKILL = "skill", _("Führt Skill aus")
@@ -36,6 +44,12 @@ class AgentRun(models.Model):
     inputs = models.JSONField(_("Eingaben"), default=dict)
     steps = models.JSONField(_("Schritte"), default=list)
     summary = models.TextField(_("Zusammenfassung"), blank=True)
+    # Case file (ADR 0101): the hypotheses with their history, and how the case ended. What
+    # each step brought (``finding``, ``useful``) is kept on the step itself.
+    hypotheses = models.JSONField(_("Hypothesen"), default=list, blank=True)
+    outcome = models.CharField(
+        _("Ausgang"), max_length=10, choices=Outcome.choices, blank=True, default=""
+    )
     contexts = models.JSONField(_("Kontexte"), default=list, blank=True)
     has_written = models.BooleanField(_("Hat geschrieben"), default=False)
     proposal_urn = models.CharField(max_length=200, blank=True)
