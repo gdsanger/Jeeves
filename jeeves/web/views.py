@@ -54,6 +54,7 @@ from jeeves.orchestration import (
 )
 from jeeves.orchestration import autonomy as autonomy_degree
 from jeeves.orchestration import briefing as morning
+from jeeves.orchestration import house as home_assistant
 from jeeves.orchestration import info as info_mails
 from jeeves.orchestration import mail as mail_intake
 from jeeves.orchestration import matters as matter_service
@@ -1073,6 +1074,12 @@ def notice_send(request, pk: int):
 @require_POST
 def notice_discard(request, pk: int):
     notice = get_object_or_404(Notice, pk=pk, on_behalf_of=request.user)
+    if notice.source == home_assistant.PROBLEM_SOURCE:
+        notices.dismiss(notice, by_user=request.user)
+        messages.success(
+            request, _("Ausgeblendet, bis die Störung vorbei ist und wieder auftritt.")
+        )
+        return redirect("web:house")
     if notice.source == "kigis-drafts":
         notices.dismiss(notice, by_user=request.user)
         messages.success(request, _("Ausgeblendet, solange der Beleg in KiGis ein Entwurf bleibt."))
@@ -1450,6 +1457,53 @@ NEW_MAIL_PROBLEMS = {
         "Werkzeuge abrufen und „send_mail“ als schreibend einstufen."
     ),
 }
+
+
+@login_required
+def house_page(request):
+    """What Home Assistant reports: problems, updates and the monthly energy reports (ADR
+    0100). Shows what is stored; a page view never calls Home Assistant."""
+    board = home_assistant.overview(request.user)
+    this_month = home_assistant.month_start(timezone.localdate())
+    months = [home_assistant.add_months(this_month, -n) for n in range(1, 13)]
+    return render(
+        request,
+        "web/house.html",
+        {"nav": "house", **board, "months": months},
+    )
+
+
+@login_required
+@require_POST
+def house_energy(request):
+    """Build the report of one past month on the person's click (e.g. to fill earlier
+    months). Reads Home Assistant once; replaces an existing report of that month."""
+    from datetime import date
+
+    try:
+        year, month = (int(part) for part in request.POST.get("month", "").split("-")[:2])
+        day = date(year, month, 1)
+    except ValueError:
+        messages.error(request, _("Unbekannter Monat."))
+        return redirect("web:house")
+    try:
+        report = home_assistant.build(day, user=request.user)
+    except home_assistant.EnergyError as exc:
+        reasons = {
+            "not_configured": _("Der Stromzähler ist an der Verbindung nicht eingetragen."),
+            "tools_not_read": _(
+                "ha_get_history und ha_get_state sind nicht als lesend eingestuft."
+            ),
+            "month_not_over": _("Der Monat ist noch nicht vorbei."),
+            "no_statistics": _("Home Assistant hat für diesen Monat keine Statistik."),
+            "unit": _("Der Zähler liefert keine Energie-Einheit (Wh, kWh, MWh)."),
+        }
+        messages.error(
+            request, reasons.get(exc.reason, _("Home Assistant war nicht zu erreichen."))
+        )
+    else:
+        messages.success(request, _("%(title)s erstellt.") % {"title": report.title})
+    return redirect(reverse("web:house") + "#energie")
 
 
 @login_required
@@ -2151,7 +2205,15 @@ def push_page(request):
         form = PushSettingsForm(
             initial={
                 name: getattr(prefs, name)
-                for name in ("needs", "health", "due", "show_titles", "quiet_from", "quiet_until")
+                for name in (
+                    "needs",
+                    "health",
+                    "due",
+                    "house",
+                    "show_titles",
+                    "quiet_from",
+                    "quiet_until",
+                )
             }
         )
     return render(

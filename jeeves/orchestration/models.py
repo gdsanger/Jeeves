@@ -836,6 +836,8 @@ class PushSettings(models.Model):
     needs = models.BooleanField(_("Neu unter „Braucht dich“"), default=True)
     health = models.BooleanField(_("Störungen von Jeeves selbst"), default=True)
     due = models.BooleanField(_("Fällige Wiedervorlagen und Nachfassen"), default=True)
+    # Problems Home Assistant reports in the house (ADR 0100).
+    house = models.BooleanField(_("Störungen im Haus"), default=True)
     # The person's own todo text on the lock screen; off by default.
     show_titles = models.BooleanField(_("Titel von Aufgaben zeigen"), default=False)
     # Quiet hours in Europe/Berlin; both empty means none. May span midnight (22:00–07:00).
@@ -979,3 +981,78 @@ class WebResearch(models.Model):
     @property
     def display_title(self) -> str:
         return self.title or " ".join(self.question.split())[:120]
+
+
+class EnergyReport(models.Model):
+    """Electricity of one month, read from Home Assistant (ADR 0100).
+
+    Built by code (``jeeves.orchestration.house``) from the recorder's monthly statistics of
+    the configured meters, priced with the price helpers' values at build time (no base fee).
+    One row per month; rebuilding replaces it. Kept in the context with the label ``privat``.
+    """
+
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    month = models.DateField(_("Monat"))
+    import_kwh = models.DecimalField(_("Netzbezug (kWh)"), max_digits=12, decimal_places=3)
+    export_kwh = models.DecimalField(
+        _("Einspeisung (kWh)"), max_digits=12, decimal_places=3, null=True, blank=True
+    )
+    price_import = models.DecimalField(
+        _("Preis Bezug (€/kWh)"), max_digits=8, decimal_places=4, null=True, blank=True
+    )
+    price_export = models.DecimalField(
+        _("Vergütung (€/kWh)"), max_digits=8, decimal_places=4, null=True, blank=True
+    )
+    cost = models.DecimalField(_("Kosten (€)"), max_digits=10, decimal_places=2, null=True)
+    credit = models.DecimalField(_("Vergütung (€)"), max_digits=10, decimal_places=2, null=True)
+    # Entity ids used and the comparison months (kWh as strings); never anything else.
+    data = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(_("Erstellt"))
+
+    class Meta:
+        verbose_name = _("Energiebericht")
+        verbose_name_plural = _("Energieberichte")
+        ordering = ["-month"]
+        constraints = [
+            models.UniqueConstraint(fields=["on_behalf_of", "month"], name="energy_report_once")
+        ]
+
+    def __str__(self) -> str:
+        return self.title
+
+    @property
+    def urn(self) -> URN:
+        return URN("jeeves", "energy-report", f"{self.month:%Y-%m}")
+
+    @property
+    def title(self) -> str:
+        from django.utils import formats
+
+        return _("Energiebericht %(month)s") % {"month": formats.date_format(self.month, "F Y")}
+
+    @property
+    def balance(self):
+        """Cost minus feed-in credit, when the cost is known."""
+        if self.cost is None:
+            return None
+        return self.cost - (self.credit or 0)
+
+    def comparison(self, key: str) -> dict:
+        from decimal import Decimal
+
+        other = (self.data or {}).get(key) or {}
+        result = {}
+        for name in ("import", "export"):
+            value = other.get(name)
+            result[name] = Decimal(value) if isinstance(value, str) else None
+        return result
+
+    @property
+    def previous_month(self) -> dict:
+        return self.comparison("previous_month")
+
+    @property
+    def last_year(self) -> dict:
+        return self.comparison("last_year")

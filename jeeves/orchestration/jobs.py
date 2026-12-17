@@ -260,6 +260,12 @@ def poll_notices() -> None:
     notices.poll_notices()
 
 
+def build_energy_report() -> None:
+    from . import house
+
+    house.run_energy()
+
+
 def check_health() -> None:
     health.run()
 

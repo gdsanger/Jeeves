@@ -83,6 +83,25 @@ def error_type_of(exc: BaseException) -> str:
 
 
 _HEADER_NAME = re.compile(r"^[A-Za-z0-9-]{1,64}$")
+_PATH_SECRET = re.compile(r"^[A-Za-z0-9_-]{8,200}$")
+SECRET_PLACEHOLDER = "{secret}"
+
+
+def resolve_url(connection: Connection, token: str) -> tuple[str, bool]:
+    """The URL to call, and whether the secret travels in it instead of a header.
+
+    Some servers take their credential only as a path segment, e.g. the Home Assistant app
+    ``ha-mcp`` (``…/private_<secret>/…``, ADR 0100). Such a URL is written with the placeholder
+    ``{secret}`` in ``config.url``; the secret itself stays encrypted and out of the visible
+    configuration, and only a plain path segment is accepted."""
+    url = (connection.config or {}).get("url") or ""
+    if SECRET_PLACEHOLDER not in url:
+        return url, False
+    if (connection.config or {}).get("auth") == "oauth":
+        raise McpError("'{secret}' in the URL does not go with OAuth.", error_type="not_configured")
+    if not token or not _PATH_SECRET.match(token):
+        raise McpError("Secret for '{secret}' missing or invalid.", error_type="not_configured")
+    return url.replace(SECRET_PLACEHOLDER, token), True
 
 
 def auth_headers(connection: Connection, token: str) -> dict | None:
@@ -106,8 +125,10 @@ def auth_headers(connection: Connection, token: str) -> dict | None:
 
 
 class McpClient:
-    def __init__(self, streams_factory: StreamsFactory):
+    def __init__(self, streams_factory: StreamsFactory, *, redact: str = ""):
         self._streams_factory = streams_factory
+        # A secret that is part of the URL is cut out of error messages (they may quote it).
+        self._redact = redact
 
     @classmethod
     def for_connection(cls, connection: Connection) -> McpClient:
@@ -124,7 +145,8 @@ class McpClient:
         else:
             token = connection.get_secret()
 
-        headers = auth_headers(connection, token)
+        url, in_path = resolve_url(connection, token)
+        headers = None if in_path else auth_headers(connection, token)
 
         def factory():
             from mcp.client.streamable_http import (
@@ -135,7 +157,7 @@ class McpClient:
             http = create_mcp_http_client(headers=headers)
             return streamable_http_client(url, http_client=http)
 
-        return cls(factory)
+        return cls(factory, redact=token if in_path else "")
 
     async def _with_session(self, fn):
         timeout = settings.JEEVES_CONNECTION_HTTP_TIMEOUT
@@ -151,7 +173,10 @@ class McpClient:
         except McpError:
             raise
         except Exception as exc:  # transport and protocol errors of the SDK
-            raise McpError(str(exc), error_type=error_type_of(exc)) from exc
+            message = str(exc)
+            if self._redact:
+                message = message.replace(self._redact, "***")
+            raise McpError(message, error_type=error_type_of(exc)) from exc
 
     def list_tools(self) -> list[ToolSpec]:
         async def fetch(session: ClientSession):

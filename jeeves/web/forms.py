@@ -523,6 +523,7 @@ class PushSettingsForm(forms.Form):
     needs = forms.BooleanField(label=_("Neu unter „Braucht dich“"), required=False)
     health = forms.BooleanField(label=_("Störungen von Jeeves selbst"), required=False)
     due = forms.BooleanField(label=_("Fällige Wiedervorlagen und Nachfassen"), required=False)
+    house = forms.BooleanField(label=_("Störungen im Haus (Home Assistant)"), required=False)
     show_titles = forms.BooleanField(
         label=_("Titel fälliger Aufgaben in der Nachricht zeigen"), required=False
     )

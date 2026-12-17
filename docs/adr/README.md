@@ -80,6 +80,7 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0089](0089-office-documents-in-the-brand-of-a-context.md) | Office documents in the brand of a context | Proposed |
 | [0090](0090-letters-and-uploads-as-word.md) | Letters and uploads as Word in the sender's brand | Proposed |
 | [0098](0098-files-attached-to-a-mail-before-approval.md) | Files are attached to a mail before approval, by a person | Proposed |
+| [0100](0100-home-assistant-read-only.md) | Home Assistant is read only: house problems and a monthly energy report | Proposed |
 | [0097](0097-support-case-follows-its-agira-issue.md) | A support case follows its Agira issue | Accepted |
 | [0096](0096-html-signatures.md) | A mailbox signature may be HTML | Accepted |
 | [0095](0095-global-search.md) | One global search over every area, questions searched by what they are about | Accepted |

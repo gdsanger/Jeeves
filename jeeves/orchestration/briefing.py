@@ -44,7 +44,7 @@ from jeeves.connections.models import Mailbox
 from jeeves.connections.tools import ToolRefused, call_tool
 from jeeves.core.principal import principal
 
-from . import dashboard, health, info, notices
+from . import dashboard, health, house, info, notices
 from .models import Autonomy, Briefing
 
 logger = logging.getLogger(__name__)
@@ -109,7 +109,8 @@ def _todos(day: dict) -> list[dict]:
 
 def _needs(user) -> dict:
     proposals = Proposal.objects.filter(on_behalf_of=user, status__in=Proposal.OPEN)
-    open_notices = notices.open_notices(user)
+    # House problems have their own section (ADR 0100).
+    open_notices = notices.open_notices(user).exclude(source=house.PROBLEM_SOURCE)
     items = [
         {"title": p.title, "path": reverse("web:proposal", args=[p.pk])}
         for p in proposals.order_by("created_at")[:SHOWN]
@@ -140,6 +141,10 @@ def _money(value: Decimal) -> str:
     return formats.number_format(value, decimal_pos=2, use_l10n=True, force_grouping=True)
 
 
+def _kwh(value: Decimal) -> str:
+    return formats.number_format(value, decimal_pos=0, use_l10n=True, force_grouping=True)
+
+
 def _kigis(user) -> dict | None:
     board = dashboard.kigis(user)
     if not board["configured"]:
@@ -163,6 +168,33 @@ def _agira(user) -> dict | None:
         "queued": board["queued_count"],
         "attention": board["attention"],
         "active": board["active_count"],
+    }
+
+
+def _house(user) -> dict | None:
+    """What Home Assistant reports (ADR 0100): problems, available updates and a new energy
+    report (built in the last week). ``None`` when the house is not connected."""
+    board = house.overview(user)
+    if not board["configured"]:
+        return None
+    report = house.latest_report(user, within_days=7)
+    energy = None
+    if report is not None:
+        energy = {
+            "title": str(report.title),
+            "import_kwh": _kwh(report.import_kwh),
+            "export_kwh": _kwh(report.export_kwh) if report.export_kwh is not None else None,
+            "balance": _money(report.balance) if report.balance is not None else None,
+            "path": reverse("web:house") + "#energie",
+        }
+    return {
+        "problems": [
+            {"title": n.title, "reason": n.reason, "path": reverse("web:house")}
+            for n in board["problems"][:SHOWN]
+        ],
+        "problem_count": len(board["problems"]),
+        "updates": len(board["updates"]),
+        "energy": energy,
     }
 
 
@@ -201,6 +233,7 @@ def _headline(content: dict) -> str:
         n = len(content["todos"])
         parts.append(ngettext("%(n)d Aufgabe", "%(n)d Aufgaben", n) % {"n": n})
     needs = content["needs"]["proposals"] + content["needs"]["notices"]
+    needs += (content.get("house") or {}).get("problem_count", 0)
     if needs:
         parts.append(
             ngettext("%(n)d Sache braucht dich", "%(n)d Sachen brauchen dich", needs) % {"n": needs}
@@ -228,6 +261,7 @@ def compose(user, *, today: date | None = None) -> dict:
         "info": {"count": board["count"], "hints": board["hints"]},
         "kigis": _kigis(user),
         "agira": _agira(user),
+        "house": _house(user),
         "health": health_lines(),
         "paused": Autonomy.current().paused,
     }
@@ -376,6 +410,27 @@ def text(content: dict) -> str:
             % {"r": agira["running"], "q": agira["queued"], "a": agira["attention"]}
         )
     section(_("Außerdem"), extra)
+    home = content.get("house")
+    if home:
+        rows = [f"{p['title']}: {p['reason']}" for p in home["problems"]]
+        more = home["problem_count"] - len(home["problems"])
+        if home["updates"]:
+            rows.append(
+                ngettext("%(n)d Update verfügbar", "%(n)d Updates verfügbar", home["updates"])
+                % {"n": home["updates"]}
+            )
+        energy = home.get("energy")
+        if energy:
+            line = _("%(title)s: Bezug %(kwh)s kWh") % {
+                "title": energy["title"],
+                "kwh": energy["import_kwh"],
+            }
+            if energy["export_kwh"] is not None:
+                line += ", " + _("Einspeisung %(kwh)s kWh") % {"kwh": energy["export_kwh"]}
+            if energy["balance"] is not None:
+                line += ", " + _("Saldo %(sum)s €") % {"sum": energy["balance"]}
+            rows.append(f"{line}  {_link(energy['path'])}")
+        section(_("Haus"), rows, more)
     section(_("Jeeves selbst"), content["health"])
     lines.append(_("Im Dashboard: %(url)s") % {"url": _link(reverse("web:briefing"))})
     return "\n".join(lines).strip() + "\n"

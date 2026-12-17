@@ -251,6 +251,15 @@ Contract tests that guard these rules are named after the rule
     picked; letterhead, date and typed name come by code. Uploaded TXT, Markdown and HTML become
     Word by code; a structure from `structure-document` (writes nothing) is stored as its run's
     result and rendered by code on each click (ADR 0090).
+  - Home Assistant is read only, only through `jeeves.orchestration.house` and the connection
+    `homeassistant` (`ha_search`, `ha_get_state`, `ha_get_history`, all classified *read*; no
+    write tool is ever classified; a `{secret}` in the URL is a path secret, ADR 0100). Problem
+    sensors (device class decided by code, entities skipped only by configuration) and a failed
+    or stale backup are the watch `house` ("Braucht dich", push kind `house` with a fixed phrase,
+    never the device name); updates are the board watch `house-updates`. The monthly
+    `EnergyReport` is built by code from the recorder's monthly statistics and the price
+    helpers, once per month (`jeeves:energy`), and kept in the context as `privat`. A page view
+    never calls Home Assistant (ADR 0100).
   - Reconcilers (`jeeves.orchestration.reconcile`) keep a business application in step without
     a model: a *read* tool finds the cases, each becomes one proposal with a declared action
     (idempotent per case via an event), rules decide, category A runs by rule unless paused.

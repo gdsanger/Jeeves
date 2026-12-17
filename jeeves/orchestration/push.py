@@ -7,7 +7,9 @@ pushes only what is new and matters, decided by code, no model:
   health notices and follow-up reminders, which have their own kinds;
 - ``health``: a health notice (ADR 0081), i.e. an error of Jeeves itself;
 - ``due``: a todo due or up for follow-up today (ADR 0055) and a sent mail whose follow-up day
-  has come (ADR 0079).
+  has come (ADR 0079);
+- ``house``: a problem Home Assistant reports in the house (ADR 0100). The text never names
+  the device: one fixed phrase, the device is shown in the app.
 
 Each case is pushed at most once (``PushItem``, one row per key). The first run records what
 already waits without a push. While the emergency stop is on, for a kind the person switched
@@ -47,9 +49,10 @@ from .notices import open_notices, source_label
 
 logger = logging.getLogger(__name__)
 
-NEEDS, HEALTH, DUE = "needs", "health", "due"
-KINDS = (NEEDS, HEALTH, DUE)
+NEEDS, HEALTH, DUE, HOUSE = "needs", "health", "due", "house"
+KINDS = (NEEDS, HEALTH, DUE, HOUSE)
 HEALTH_SOURCE = "health"
+HOUSE_SOURCE = "house"
 TITLE_MAX = 60
 
 
@@ -81,7 +84,7 @@ def settings_for(user) -> PushSettings:
 
 def update_settings(user, *, by_user, **values) -> PushSettings:
     obj = settings_for(user)
-    allowed = {"needs", "health", "due", "show_titles", "quiet_from", "quiet_until"}
+    allowed = {"needs", "health", "due", "house", "show_titles", "quiet_from", "quiet_until"}
     changed = []
     for name, value in values.items():
         if name not in allowed:
@@ -216,6 +219,9 @@ def collect(user, *, show_titles: bool = False) -> list[Case]:
             # The check's label (e.g. "Mail-Abruf") is Jeeves' own wording, not content.
             body = n.reason or _("Jeeves meldet eine Störung.")
             cases.append(Case(HEALTH, [key], body, reverse("web:control_room") + "#gesundheit"))
+        elif n.source == HOUSE_SOURCE:
+            body = _("Im Haus meldet sich eine Störung.")
+            cases.append(Case(HOUSE, [key], body, reverse("web:house")))
         else:
             cases.append(
                 Case(NEEDS, [key], _("Neuer Hinweis: %(s)s") % {"s": source_label(n.source)}, home)
@@ -269,6 +275,7 @@ KIND_TITLES = {
     NEEDS: lambda: _("Braucht dich"),
     HEALTH: lambda: _("Jeeves: Störung"),
     DUE: lambda: _("Fällig"),
+    HOUSE: lambda: _("Haus"),
 }
 
 
@@ -277,6 +284,8 @@ def _bundle_url(kind: str) -> str:
         return reverse("web:control_room") + "#gesundheit"
     if kind == DUE:
         return reverse("web:home")
+    if kind == HOUSE:
+        return reverse("web:house")
     return reverse("web:home") + "#needs"
 
 
@@ -299,6 +308,9 @@ def message(kind: str, cases: list[Case]) -> dict:
         ),
         HEALTH: ngettext("%(n)d Störung von Jeeves.", "%(n)d Störungen von Jeeves.", n),
         DUE: ngettext("%(n)d Sache ist heute fällig.", "%(n)d Sachen sind heute fällig.", n),
+        HOUSE: ngettext(
+            "Im Haus meldet sich %(n)d Störung.", "Im Haus melden sich %(n)d Störungen.", n
+        ),
     }
     return {
         "title": KIND_TITLES[kind](),
