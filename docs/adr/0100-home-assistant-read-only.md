@@ -54,11 +54,12 @@ be switched by Jeeves.
 
 ## Consequences
 
-- Jeeves needs to reach `ha-mcp`. Inside the home network that is
-  `http://<HA-IP>:9583/{secret}/readonly/catalog/full`; from outside, the Webhook Proxy app
-  (`https://<ha-domain>/api/webhook/{secret}`) or a Cloudflare tunnel with the same path. Where
-  the read-only path cannot be used, the tool gate still keeps every write tool blocked: it is
-  never classified.
+- Jeeves needs to reach `ha-mcp` over the internet (Jeeves runs at Hetzner, Home Assistant at
+  home): through the Webhook Proxy app,
+  `https://<id>.ui.nabu.casa/api/webhook/{secret}/readonly/catalog/full` with the webhook id as
+  secret, the way Claude reaches it too. An instance inside the home network could use
+  `http://<HA-IP>:9583/{secret}/readonly/catalog/full`. Where the read-only path cannot be used,
+  the tool gate still keeps every write tool blocked: it is never classified.
 - New problems appear within one notice poll (five minutes) plus the minimum duration; the
   push follows within two minutes.
 - The Shelly Pro 3EM sums the phases; a balancing household meter may differ slightly. The
