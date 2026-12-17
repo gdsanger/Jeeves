@@ -43,6 +43,7 @@
     <p><label><input type="checkbox" name="needs"{% if form.needs.value %} checked{% endif %}> {{ form.needs.label }}</label></p>
     <p><label><input type="checkbox" name="health"{% if form.health.value %} checked{% endif %}> {{ form.health.label }}</label></p>
     <p><label><input type="checkbox" name="due"{% if form.due.value %} checked{% endif %}> {{ form.due.label }}</label></p>
+    <p><label><input type="checkbox" name="house"{% if form.house.value %} checked{% endif %}> {{ form.house.label }}</label></p>
     <p><label><input type="checkbox" name="show_titles"{% if form.show_titles.value %} checked{% endif %}> {{ form.show_titles.label }}</label><br><span class="muted small">{% translate "Sonst steht dort nur „Eine Aufgabe ist fällig.“ – der Titel wäre auf dem Sperrbildschirm zu lesen." %}</span></p>
     <p>{{ form.quiet_from.label }} <input type="time" name="quiet_from" value="{{ form.quiet_from.value|time:'H:i'|default:form.quiet_from.value|default:'' }}"> {{ form.quiet_until.label }} <input type="time" name="quiet_until" value="{{ form.quiet_until.value|time:'H:i'|default:form.quiet_until.value|default:'' }}"><br><span class="muted small">{% translate "In der Ruhezeit kommt nichts. Was danach noch offen ist, kommt gesammelt. Beide Felder leer: keine Ruhezeit." %}</span></p>
     {{ form.quiet_from.errors }}{{ form.quiet_until.errors }}

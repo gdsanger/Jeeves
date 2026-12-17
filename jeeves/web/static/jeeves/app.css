@@ -93,6 +93,7 @@ textarea{min-height:90px}
 input[type=file]{color:var(--muted)}
 label{display:block;color:var(--muted);font-size:12.5px;margin:10px 0 4px}
 table{width:100%;border-collapse:collapse}
+th.num,td.num{text-align:right;white-space:nowrap}.table-scroll{overflow-x:auto}
 th,td{text-align:left;padding:7px 8px;border-top:1px solid var(--line);vertical-align:top}
 th{color:var(--muted);font-weight:500;font-size:12px;text-transform:uppercase;letter-spacing:.08em;border-top:0}
 .status-pending,.status-unclear{color:var(--coral)}.status-executed,.status-ok{color:var(--green)}.status-failed,.status-error{color:var(--red)}

@@ -25,6 +25,12 @@ issue's short id and project in ``Notice.data``; from there the person can ask t
 ``sentry-to-agira`` to analyse the error and propose an Agira issue
 (``jeeves.orchestration.sentry``). The watch itself never starts a model call.
 
+The ``house`` and ``house-updates`` watches (ADR 0100) read Home Assistant through its MCP
+server (``ha-mcp``): problem sensors that are on and a failed or stale backup count towards
+"Braucht dich"; available updates are a board watch shown in the briefing and on the house
+page. They need two read calls each, so they collect by code (``Watch.collect`` in
+``jeeves.orchestration.house``) instead of parsing one answer.
+
 A watch is skipped silently while its connection is missing or disabled or its tool is not
 classified as read, so an unconfigured watch costs nothing and leaves no audit noise. A failed
 call keeps the existing notices: only a successful answer may resolve one.
@@ -72,6 +78,17 @@ def _no_arguments(_connection: Connection) -> dict:
     return {}
 
 
+def _no_entry(_entry: dict, _connection: Connection) -> None:
+    """Parser of a watch that collects by itself (``Watch.collect``)."""
+    return None
+
+
+def _house():
+    from . import house  # house builds on this module's NoticeData
+
+    return house
+
+
 @dataclass(frozen=True)
 class Watch:
     source: str
@@ -89,6 +106,16 @@ class Watch:
     cursor_key: str = ""
     # False: a board watch. Its notices feed a dashboard tile, never "Braucht dich".
     needs_you: bool = True
+    # For a source that needs more than one read call (Home Assistant, ADR 0100): code that
+    # returns ``(notices, complete)``, or ``None`` when a call failed (nothing is resolved
+    # then). Replaces ``parse``/``list_key``/``cursor_key``.
+    collect: Callable[[Connection, object], tuple[list[NoticeData], bool] | None] | None = None
+    # Further read tools ``collect`` calls; each must be classified as read like ``tool``.
+    also_tools: tuple[str, ...] = ()
+
+    @property
+    def tools(self) -> tuple[str, ...]:
+        return (self.tool, *self.also_tools)
 
 
 def _link(value) -> str:
@@ -609,6 +636,26 @@ WATCHES: tuple[Watch, ...] = (
         cursor_key="naechster_cursor",
         needs_you=False,
     ),
+    # Home Assistant (ADR 0100): only what is wrong in the house, read by code.
+    Watch(
+        source="house",
+        label="Haus",
+        connection="homeassistant",
+        tool="ha_search",
+        parse=_no_entry,
+        collect=lambda connection, user: _house().collect_problems(connection, user),
+        also_tools=("ha_get_state",),
+    ),
+    Watch(
+        source="house-updates",
+        label="Haus-Updates",
+        connection="homeassistant",
+        tool="ha_search",
+        parse=_no_entry,
+        collect=lambda connection, user: _house().collect_updates(connection, user),
+        also_tools=("ha_get_state",),
+        needs_you=False,
+    ),
 )
 
 # Sources whose notices feed a dashboard tile instead of "Braucht dich".
@@ -679,9 +726,10 @@ def _callable_read_tool(watch: Watch) -> Connection | None:
     connection = Connection.objects.filter(slug=watch.connection, enabled=True).first()
     if connection is None:
         return None
-    tool = Tool.objects.filter(connection=connection, name=watch.tool).first()
-    if tool is None or not tool.is_callable or tool.classification != Tool.Classification.READ:
-        return None
+    for name in watch.tools:
+        tool = Tool.objects.filter(connection=connection, name=name).first()
+        if tool is None or not tool.is_callable or tool.classification != Tool.Classification.READ:
+            return None
     return connection
 
 
@@ -734,6 +782,12 @@ def poll_watch(watch: Watch, *, on_behalf_of) -> tuple[int, int] | None:
     connection = _callable_read_tool(watch)
     if connection is None:
         return None
+    if watch.collect is not None:
+        collected = watch.collect(connection, on_behalf_of)
+        if collected is None:
+            return None
+        found, complete = collected
+        return _store(watch, connection, found, complete, on_behalf_of)
     try:
         result = call_tool(
             connection, watch.tool, watch.arguments(connection), on_behalf_of=on_behalf_of
@@ -752,6 +806,10 @@ def poll_watch(watch: Watch, *, on_behalf_of) -> tuple[int, int] | None:
         logger.warning("Notice watch %s: no readable entry in %d", watch.source, len(raw))
         return None
     complete = not has_more(result, watch.cursor_key)
+    return _store(watch, connection, found, complete, on_behalf_of)
+
+
+def _store(watch: Watch, connection: Connection, found, complete: bool, on_behalf_of):
     opened, resolved = apply(watch, found, on_behalf_of=on_behalf_of, complete=complete)
     if opened or resolved:
         audit.record(

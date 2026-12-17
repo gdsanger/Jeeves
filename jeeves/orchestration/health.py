@@ -273,14 +273,22 @@ def check_watches() -> list[Finding]:
             continue
         if not connection.enabled:
             continue  # switched off on purpose
-        tool = Tool.objects.filter(connection=connection, name=watch.tool).first()
-        if tool is None or not tool.is_callable or tool.classification != Tool.Classification.READ:
+        unread = [
+            name
+            for name in watch.tools
+            if not (
+                (tool := Tool.objects.filter(connection=connection, name=name).first())
+                and tool.is_callable
+                and tool.classification == Tool.Classification.READ
+            )
+        ]
+        if unread:
             found.append(
                 Finding(
                     key,
                     label,
                     WARN,
-                    f"Werkzeug {watch.tool} ist nicht als lesend eingestuft",
+                    f"Werkzeug {unread[0]} ist nicht als lesend eingestuft",
                     f"Ohne lesende Einstufung fragt Jeeves {connection.name} nicht ab. "
                     "Unter Verbindungen abgleichen und einstufen.",
                     URL_CONNECTIONS,

@@ -15,6 +15,11 @@
 {% if c.kigis.invoices %}<div class="a"><span class="time">KiGis</span><span>{% blocktranslate with n=c.kigis.invoices s=c.kigis.invoice_sum %}{{ n }} offene Rechnungen, {{ s }} €{% endblocktranslate %}{% if c.kigis.invoices_overdue %} <span class="tag cat-C">{% blocktranslate with n=c.kigis.invoices_overdue s=c.kigis.invoice_overdue_sum %}{{ n }} überfällig, {{ s }} €{% endblocktranslate %}</span>{% endif %}</span></div>{% endif %}
 {% if c.agira.running or c.agira.queued or c.agira.attention %}<div class="a"><span class="time">Agira</span><span>{% blocktranslate with r=c.agira.running q=c.agira.queued a=c.agira.attention %}{{ r }} Jobs laufen, {{ q }} warten, {{ a }} brauchen dich{% endblocktranslate %}</span></div>{% endif %}
 {% endif %}
+{% if c.house.problems or c.house.updates or c.house.energy %}<h3 class="sub">{% translate "Haus" %}{% if c.house.problem_count %} <span class="count">{{ c.house.problem_count }}</span>{% endif %}</h3>
+{% for p in c.house.problems %}<div class="a"><span class="time"><span class="dot warn"></span></span><span><a href="{{ p.path }}">{{ p.title }}</a> <span class="tag notice-reason">{{ p.reason }}</span></span></div>{% endfor %}
+{% if c.house.updates %}<div class="a"><span class="time">{% translate "Updates" %}</span><span><a href="{% url 'web:house' %}">{% blocktranslate count n=c.house.updates %}{{ n }} Update verfügbar{% plural %}{{ n }} Updates verfügbar{% endblocktranslate %}</a></span></div>{% endif %}
+{% with e=c.house.energy %}{% if e %}<div class="a"><span class="time">{% translate "Strom" %}</span><span><a href="{{ e.path }}">{{ e.title }}</a> <span class="muted small">{% blocktranslate with kwh=e.import_kwh %}Bezug {{ kwh }} kWh{% endblocktranslate %}{% if e.export_kwh %} · {% blocktranslate with kwh=e.export_kwh %}Einspeisung {{ kwh }} kWh{% endblocktranslate %}{% endif %}{% if e.balance %} · {% blocktranslate with s=e.balance %}Saldo {{ s }} €{% endblocktranslate %}{% endif %}</span></span></div>{% endif %}{% endwith %}
+{% endif %}
 {% if c.health %}<h3 class="sub">{% translate "Jeeves selbst" %}</h3>
 {% for line in c.health %}<div class="a"><span class="time"><span class="dot warn"></span></span><span>{{ line }}</span></div>{% endfor %}{% endif %}
 {% endwith %}

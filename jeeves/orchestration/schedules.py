@@ -116,6 +116,15 @@ SYSTEM = {
         "cron": None,
         "args": None,
     },
+    # Last month's energy report from Home Assistant (ADR 0100): a database check each hour,
+    # one or two read calls once a month; nothing while the house is not set up.
+    "jeeves:energy": {
+        "func": "jeeves.orchestration.jobs.build_energy_report",
+        "schedule_type": Schedule.HOURLY,
+        "minutes": None,
+        "cron": None,
+        "args": None,
+    },
     "jeeves:expire-proposals": {
         "func": "jeeves.orchestration.jobs.expire_proposals",
         "schedule_type": Schedule.HOURLY,
