@@ -3,6 +3,9 @@
 Follows the MCP authorization spec: discovery of the protected resource (RFC 9728) and its
 authorization server (RFC 8414), dynamic client registration (RFC 7591) as a public client,
 authorization code with PKCE S256, and the resource indicator (RFC 8707) on every request.
+A server without dynamic registration that hands out a fixed client (e.g. the Home Assistant
+integration ha-mcp in its ``legacy`` mode, ADR 0100) is used with ``config.client_id`` and the
+connection's encrypted secret as the client secret; nothing is registered then.
 
 - A person starts the login in the app (``start``); the callback (``finish``) checks the state
   and exchanges the code. Jeeves never sees the password.
@@ -17,6 +20,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import re
 import secrets
 from dataclasses import dataclass
 from datetime import timedelta
@@ -112,6 +116,32 @@ def _well_known(base: str, name: str, path: str = "") -> list[str]:
     return [*urls, f"{root}/.well-known/{name}"]
 
 
+_RESOURCE_METADATA = re.compile(r'resource_metadata="([^"]+)"')
+
+
+def _challenged_metadata(resource_url: str, http: httpx.Client) -> dict | None:
+    """The protected resource metadata named in the resource's 401 challenge (RFC 9728 §5.1),
+    for a resource whose URL does not map to a well-known path (e.g. a suffix like
+    ``/readonly``). Only an https URL on the resource's own host is followed."""
+    try:
+        response = http.post(
+            resource_url,
+            json={"jsonrpc": "2.0", "id": 0, "method": "ping"},
+            headers={"Accept": "application/json, text/event-stream"},
+        )
+    except httpx.HTTPError:
+        return None
+    if response.status_code != 401:
+        return None
+    match = _RESOURCE_METADATA.search(response.headers.get("www-authenticate", ""))
+    if not match:
+        return None
+    url = match.group(1)
+    if not url.startswith("https://") or _origin(url) != _origin(resource_url):
+        return None
+    return _get_json(http, url)
+
+
 def discover(resource_url: str, http: httpx.Client) -> dict:
     """Find the authorization server of an MCP resource and read its metadata."""
     _https(resource_url, "MCP URL")
@@ -120,6 +150,8 @@ def discover(resource_url: str, http: httpx.Client) -> dict:
         resource_meta = _get_json(http, url)
         if resource_meta:
             break
+    if not resource_meta:
+        resource_meta = _challenged_metadata(resource_url, http)
     issuers = (resource_meta or {}).get("authorization_servers") or []
     issuer = _https(issuers[0] if issuers else _origin(resource_url), "Authorization server")
     server_meta = None
@@ -195,7 +227,13 @@ def start(connection: Connection, *, redirect_uri: str, by_user, http=None):
     meta = discover(str((connection.config or {}).get("url", "")), http)
     grant, _ = OAuthGrant.objects.get_or_create(connection=connection)
     stored = grant.get_secrets()
-    if (
+    fixed_client = (connection.config or {}).get("client_id")
+    if fixed_client:
+        # A client the server issued (no registration): its secret is the connection secret.
+        if not isinstance(fixed_client, str) or len(fixed_client) > 200:
+            raise OAuthError("Invalid 'client_id' in config.", reason="not_configured")
+        client_id, client_secret = fixed_client, connection.get_secret()
+    elif (
         grant.client_id
         and grant.issuer == meta["issuer"]
         and stored.get("redirect_uri") == redirect_uri

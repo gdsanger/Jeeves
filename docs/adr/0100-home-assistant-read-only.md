@@ -55,11 +55,22 @@ be switched by Jeeves.
 ## Consequences
 
 - Jeeves needs to reach `ha-mcp` over the internet (Jeeves runs at Hetzner, Home Assistant at
-  home): through the Webhook Proxy app,
-  `https://<id>.ui.nabu.casa/api/webhook/{secret}/readonly/catalog/full` with the webhook id as
-  secret, the way Claude reaches it too. An instance inside the home network could use
-  `http://<HA-IP>:9583/{secret}/readonly/catalog/full`. Where the read-only path cannot be used,
-  the tool gate still keeps every write tool blocked: it is never classified.
+  home). Christian runs ha-mcp as the Home Assistant integration (in-process server, HACS), not
+  as the app: its connect URL is `https://<remote>/api/webhook/mcp_…`, with the aliases
+  `/readonly` and `/catalog/<mode>`. How Jeeves signs in follows the integration's
+  *Authentication mode*:
+  - `legacy`: OAuth with the fixed Client ID and Client Secret the integration shows. Jeeves'
+    connection gets `auth: oauth` and `client_id`; the Client Secret is the connection's
+    encrypted secret; nothing is registered (added to `jeeves.connections.oauth` for this, a
+    refinement of ADR 0032). Jeeves' callback must be on the integration's list of allowed
+    OAuth callback URLs. A person logs in once in the app; refresh follows ADR 0032.
+  - `ha_auth`: OAuth with dynamic registration and a Home Assistant administrator's login,
+    no `client_id`.
+  - `none`: the webhook id is the credential, used through the `{secret}` placeholder.
+  Discovery also follows the resource's 401 challenge (`resource_metadata`, same host and https
+  only), because a URL with the `/readonly/catalog/full` suffix has no well-known path. Where the
+  read-only alias cannot be used, the tool gate still keeps every write tool blocked: it is never
+  classified.
 - New problems appear within one notice poll (five minutes) plus the minimum duration; the
   push follows within two minutes.
 - The Shelly Pro 3EM sums the phases; a balancing household meter may differ slightly. The
