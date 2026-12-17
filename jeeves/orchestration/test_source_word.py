@@ -8,6 +8,7 @@ from unittest import mock
 
 from django.core.files.base import ContentFile
 from django.urls import reverse
+from django.utils import timezone
 from docx import Document
 
 from jeeves.context import service as context
@@ -79,7 +80,7 @@ class WordTests(Base):
         text = text_of(content)
         self.assertIn("DHL Paket GmbH", text)
         self.assertIn("Max Muster · Musterweg 1 · 12345 Musterstadt", text)
-        self.assertIn(office.long_date(run.started_at.date()), text)
+        self.assertIn(office.long_date(timezone.localdate(run.started_at)), text)
         self.assertIn("anbei **nicht fett**.", text)
         self.assertEqual(Document(io.BytesIO(content)).paragraphs[-1].text, "Max Muster")
 
