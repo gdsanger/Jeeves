@@ -248,3 +248,102 @@ class OAuthFlowTests(TestCase):
     def test_mcp_client_uses_the_oauth_token(self):
         self.connected()
         McpClient.for_connection(self.conn)  # builds the factory with a token, no error
+
+
+HA = "https://home.example/api/webhook/mcp_abc/readonly/catalog/full"
+
+
+class FixedClientServer(FakeServer):
+    """ha-mcp in its legacy mode: no registration, a fixed client, metadata only through the
+    401 challenge of the webhook (its suffix has no well-known path)."""
+
+    def handler(self, request: httpx.Request):
+        self.requests.append(request)
+        path = request.url.path
+        if path == "/api/webhook/mcp_abc/readonly/catalog/full":
+            meta = "https://home.example/.well-known/oauth-protected-resource/api/webhook/mcp_abc"
+            return httpx.Response(
+                401, headers={"WWW-Authenticate": f'Bearer resource_metadata="{meta}"'}
+            )
+        if path == "/.well-known/oauth-protected-resource/api/webhook/mcp_abc":
+            return httpx.Response(
+                200,
+                json={
+                    "resource": "https://home.example/api/webhook/mcp_abc",
+                    "authorization_servers": ["https://home.example"],
+                },
+            )
+        if path == "/.well-known/oauth-authorization-server":
+            return httpx.Response(
+                200,
+                json={
+                    "issuer": "https://home.example",
+                    "authorization_endpoint": "https://home.example/authorize",
+                    "token_endpoint": "https://home.example/token",
+                },
+            )
+        if path == "/token":
+            form = parse_qs(request.content.decode())
+            return httpx.Response(
+                200,
+                json={
+                    "access_token": "at-ha",
+                    "refresh_token": "rt-ha",
+                    "expires_in": 3600,
+                    "echo": {k: v[0] for k, v in form.items()},
+                },
+            )
+        return httpx.Response(404)
+
+
+@override_settings(JEEVES_ENCRYPTION_KEYS=[KEY])
+class FixedClientTests(TestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user("christian")
+        self.conn = Connection.objects.create(
+            name="Home Assistant",
+            slug="homeassistant",
+            kind="mcp",
+            config={"url": HA, "auth": "oauth", "client_id": "ha-mcp-client"},
+        )
+        self.conn.set_secret("s3cret")
+        self.conn.save()
+        self.server = FixedClientServer()
+
+    def test_a_fixed_client_logs_in_without_registration(self):
+        url, pending = oauth.start(
+            self.conn, redirect_uri=REDIRECT, by_user=self.user, http=self.server.client()
+        )
+        params = {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
+        self.assertTrue(url.startswith("https://home.example/authorize?"))
+        self.assertEqual(params["client_id"], "ha-mcp-client")
+        self.assertEqual(params["resource"], "https://home.example/api/webhook/mcp_abc")
+        self.assertFalse([r for r in self.server.requests if "register" in r.url.path])
+        oauth.finish(
+            pending.as_dict(),
+            state=pending.state,
+            code="c0de",
+            by_user=self.user,
+            http=self.server.client(),
+        )
+        token = [r for r in self.server.requests if r.url.path == "/token"][-1]
+        form = {k: v[0] for k, v in parse_qs(token.content.decode()).items()}
+        self.assertEqual((form["client_id"], form["client_secret"]), ("ha-mcp-client", "s3cret"))
+        self.assertEqual(oauth.access_token(self.conn), "at-ha")
+
+    def test_challenge_metadata_on_another_host_is_ignored(self):
+        def handler(request):
+            if request.url.host == "home.example" and request.method == "POST":
+                return httpx.Response(
+                    401,
+                    headers={
+                        "WWW-Authenticate": 'Bearer resource_metadata="https://evil.example/m"'
+                    },
+                )
+            if request.url.host == "evil.example":
+                raise AssertionError("must not be called")
+            return httpx.Response(404)
+
+        with self.assertRaises(oauth.OAuthError) as ctx:
+            oauth.discover(HA, httpx.Client(transport=httpx.MockTransport(handler)))
+        self.assertEqual(ctx.exception.reason, "no_metadata")
