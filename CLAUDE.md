@@ -369,8 +369,13 @@ Contract tests that guard these rules are named after the rule
   by `jeeves.orchestration.casework`: a click on an open unclear proposal about a mail or file,
   or by itself after a task left such a proposal (`JEEVES_CASE_AUTOSTART`, autonomous, held
   while paused); never on its own proposals, never twice per proposal, never for Sentry
-  analyses. Besides its skills it may only read (`search_context`, `read_source` through
-  `jeeves.context`). Hypotheses, findings and outcome are merged and capped by code; attempts
+  analyses. Besides its skills it may only read: `search_context`, `read_source` through
+  `jeeves.context`, and `call_tool` with a tool classified *read* of an enabled MCP connection
+  not in `JEEVES_CASE_TOOL_EXCLUDE` (never M365 or web), through `call_tool` with the run's
+  principal, arguments checked against the tool's schema, results as data; and one code
+  research per case without approval (`JEEVES_CASE_CODE_RESEARCH_MAX`), repository only from a
+  support rule for the product, never run again when interrupted (ADR 0102).
+  Hypotheses, findings and outcome are merged and capped by code; attempts
   are limited by code (`JEEVES_CASE_MAX_ATTEMPTS`, 5–10), two steps without finding or a
   repeated step stop it, and every end without a solution is a C proposal. A solved case
   without step proposals still goes to the person; the unclear proposal it started from is

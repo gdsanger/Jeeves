@@ -398,6 +398,10 @@ JEEVES_CASE_MAX_ATTEMPTS = env.int("JEEVES_CASE_MAX_ATTEMPTS", default=8)
 JEEVES_CASE_AUTOSTART = env.bool("JEEVES_CASE_AUTOSTART", default=True)
 # Characters of a source the case worker reads in one step.
 JEEVES_CASE_READ_MAX_CHARS = 8000
+# Connections whose reading tools the case worker may not call itself (ADR 0102).
+JEEVES_CASE_TOOL_EXCLUDE = env.list("JEEVES_CASE_TOOL_EXCLUDE", default=[])
+# Code researches a case worker may start itself, per case (ADR 0102). 0 switches it off.
+JEEVES_CASE_CODE_RESEARCH_MAX = env.int("JEEVES_CASE_CODE_RESEARCH_MAX", default=1)
 
 # Microsoft Graph / MCP HTTP timeout in seconds.
 JEEVES_CONNECTION_HTTP_TIMEOUT = 60

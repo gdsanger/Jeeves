@@ -250,7 +250,10 @@ def decide(run: AgentRun) -> AgentRun:
             "attempts_left": max(0, limit - len(run.steps)),
             "steps": [casework.observation(s) for s in run.steps],
         }
-        system = f"{agent.instructions}\n\n{AGENT_RULES}\n\n{casework.CASE_RULES}"
+        system = (
+            f"{agent.instructions}\n\n{AGENT_RULES}\n\n{casework.CASE_RULES}\n\n"
+            + casework.tool_catalogue()
+        )
         schema = casework.DECISION_SCHEMA
     else:
         payload = {"task": run.inputs, "steps": [_observation(s) for s in run.steps]}
@@ -311,6 +314,15 @@ def decide(run: AgentRun) -> AgentRun:
         step.update(kind="search", query=decision["query"])
     elif decision["action"] == "read_source":
         step.update(kind="read", source_urn=decision["source_urn"])
+    elif decision["action"] == "call_tool":
+        step.update(kind="tool", tool=decision["tool"], arguments=decision["arguments"])
+    elif decision["action"] == "research_code":
+        step.update(kind="research", product=decision["product"], question=decision["question"])
+        if not casework.research_allowed(run.steps):
+            step.update(state="done", status="error", error_type="research_limit", useful=False)
+            run.steps = [*run.steps, step]
+            run.save(update_fields=["steps", "updated_at"])
+            return run
     else:
         step.update(skill=decision["skill"], inputs=decision["inputs"])
         if case:
@@ -386,6 +398,7 @@ def _complete_step(run: AgentRun, step: dict, skill_run: SkillRun) -> AgentRun:
         "status": skill_run.status,
         "result": skill_run.result,
         "reasoning": skill_run.reasoning or skill_run.error_type,
+        "error_type": skill_run.error_type,
         "proposal": proposal_status,
     }
     steps = list(run.steps)
@@ -401,7 +414,7 @@ def _complete_step(run: AgentRun, step: dict, skill_run: SkillRun) -> AgentRun:
 def _complete_read_step(run: AgentRun, step: dict) -> AgentRun:
     """A case reads the context itself (ADR 0101): no model call besides an embedding, no
     write, so it needs no approval and may run again after a crash."""
-    status, result = casework.read(step, run_urn=run.urn)
+    status, result = casework.read(step, run=run)
     step = {**step, "state": "done", "status": status, "result": result}
     steps = list(run.steps)
     steps[-1] = step
@@ -418,6 +431,14 @@ def reset_interrupted_step(run: AgentRun) -> bool:
     Returns ``False`` if the step wrote; such a run is never restarted automatically.
     """
     if not run.steps or run.steps[-1].get("state") != "running":
+        return True
+    if run.steps[-1].get("kind") == "research":
+        # A code research costs; an interrupted one is never run again (ADR 0057, ADR 0102).
+        steps = list(run.steps)
+        steps[-1] = {**steps[-1], "state": "done", "status": "error", "error_type": "interrupted"}
+        run.steps = steps
+        run.phase = AgentRun.Phase.DECIDE
+        run.save(update_fields=["steps", "phase", "updated_at"])
         return True
     if step_wrote(run, run.steps[-1]["index"]):
         run.has_written = True
