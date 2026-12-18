@@ -453,6 +453,7 @@ ERRORS = {
     "cost_limit": _("Kostengrenze erreicht"),
     "timeout": _("Zeitüberschreitung"),
     "cancelled": _("Abgebrochen"),
+    "step_failed": _("Programmfehler"),
 }
 
 

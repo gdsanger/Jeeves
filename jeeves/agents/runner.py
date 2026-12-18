@@ -116,6 +116,10 @@ def error_text(error_type: str) -> str:
             "schon passiert ist; automatisch wiederholt wird nichts."
         ),
         "timeout": _("Abgebrochen: Ein Schritt hat zu lange gedauert."),
+        "step_failed": _(
+            "Abgebrochen: Ein Programmfehler in Jeeves hat den Schritt beendet. "
+            "Das ist ein Fall für ein Update, nicht für einen neuen Versuch."
+        ),
         "cost_limit": _("Abgebrochen: Kostengrenze erreicht."),
         "step_limit": _("Abgebrochen: Schritte aufgebraucht."),
         "decision_unreadable": _("Abgebrochen: Die Antwort des Modells war nicht lesbar."),
