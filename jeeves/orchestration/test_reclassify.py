@@ -14,6 +14,7 @@ from jeeves.agents.models import AgentRun
 from jeeves.approvals.models import Proposal
 from jeeves.audit.models import AuditEntry
 from jeeves.connections.models import Connection, Mailbox, MailMessage
+from jeeves.context import service as context
 from jeeves.memory import service as memory
 from jeeves.memory.models import Fact
 from jeeves.orchestration import reclassify
@@ -169,6 +170,12 @@ class ReclassifyTests(TestCase):
     def test_without_a_sentence_nothing_is_remembered(self):
         reclassify.reclassify(self.mark, "mail:mail-to-agira-issue", by_user=self.user)
         self.assertFalse(Fact.objects.exists())
+
+    def test_the_labels_a_person_set_on_the_mail_win(self):
+        context.index_text(self.mail_urn, kind="mail", title="m", text="x", embed=False)
+        context.set_contexts(self.mail_urn, ["privat"])
+        outcome = reclassify.reclassify(self.mark, "mail:mail-to-agira-issue", by_user=self.user)
+        self.assertEqual(outcome.task.contexts, ["privat"])
 
     def test_no_relabel_for_a_mail_that_was_never_marked(self):
         task_proposal = self.proposal("mail-to-kigis-task", {"mail_urn": self.mail_urn})

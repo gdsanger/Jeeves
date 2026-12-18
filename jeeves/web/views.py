@@ -105,6 +105,7 @@ from .forms import (
     PushSettingsForm,
     ReminderForm,
     SkillChatForm,
+    SourceContextsForm,
     SourceMailForm,
     SourceSearchForm,
     StructureForm,
@@ -1238,6 +1239,7 @@ SOURCE_PROBLEMS = {
     "no_event": gettext_lazy("Zu dieser Mail gibt es noch keinen Analyse-Auftrag."),
     "not_removed": gettext_lazy("Die Quelle ist nicht entfernt."),
     "not_excluded": gettext_lazy("Die Quelle ist nicht ausgeblendet."),
+    "removed": gettext_lazy("Die Quelle ist aus dem Kontext entfernt."),
     "mail_missing": gettext_lazy("Die Mail ist Jeeves nicht mehr bekannt."),
     "mailbox_off": gettext_lazy("Das Postfach oder seine Verbindung ist ausgeschaltet."),
     "graph": gettext_lazy("Outlook hat nicht geantwortet. Versuch es gleich noch einmal."),
@@ -1309,6 +1311,15 @@ def _source_page(request, source, *, forms_in=None, status=200):
             "mailboxes": mailboxes,
             "known_addresses": todos.known_addresses(),
             "matter_panel": matter_panel(request, source.urn),
+            "labels_form": forms_in.get("labels")
+            or SourceContextsForm(
+                prefix="labels",
+                initial={
+                    "contexts": ", ".join(source.contexts or []),
+                    "remember": sources.label_fact(source),
+                },
+            ),
+            "known_labels": sources.known_labels(source),
         },
         status=status,
     )
@@ -1362,6 +1373,9 @@ SOURCE_DONE = {
         "Aus dem Kontext entfernt. Jeeves findet sie nicht mehr; das Original ist unverändert."
     ),
     "wiederherstellen": gettext_lazy("Ich nehme die Quelle wieder in den Kontext auf."),
+    "etiketten": gettext_lazy(
+        "Sehr wohl, die Etiketten sind geändert. Sie bleiben, auch wenn ich die Quelle neu einlese."
+    ),
     "behalten": gettext_lazy("Die Mail bleibt im Kontext. Ich blende sie nicht noch einmal aus."),
 }
 
@@ -1431,6 +1445,18 @@ def source_action(request, urn: str, action: str):
             return redirect("web:todo", pk=todo.pk)
         elif action == "skills":
             sources.offer_skills(source, instruction=post.get("instruction", ""), by_user=user)
+        elif action == "etiketten":
+            form = SourceContextsForm(post, prefix="labels")
+            if not form.is_valid():
+                return _source_page(request, source, forms_in={"labels": form}, status=400)
+            done = sources.set_contexts(
+                source,
+                form.cleaned_data["contexts"],
+                remember=form.cleaned_data["remember"],
+                by_user=user,
+            )
+            if done.fact is not None:
+                messages.success(request, _("Gemerkt: ich lege das als Fakt ab."))
         elif action == "neu-analysieren":
             sources.reanalyse(source, by_user=user)
         elif action == "entfernen":

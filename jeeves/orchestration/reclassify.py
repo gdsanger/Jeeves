@@ -30,6 +30,7 @@ from jeeves.approvals import service as approvals
 from jeeves.approvals.models import Proposal
 from jeeves.audit import service as audit
 from jeeves.connections.models import MailMessage
+from jeeves.context import service as context
 from jeeves.core.urn import URN, InvalidURN
 from jeeves.memory import service as memory
 from jeeves.skills.definition import SkillInvalid
@@ -188,7 +189,10 @@ def reclassify(proposal: Proposal, key: str, *, by_user, remember: str = "") -> 
     if option is None or mail is None:
         raise OfferError("Das lässt sich hier nicht wählen.", reason="not_offered")
     mail_urn = str(mail.urn)
-    contexts = list(proposal.contexts or mail.mailbox.contexts or [])
+    # A person's labels on the mail win (ADR 0099).
+    contexts = context.person_contexts(mail_urn)
+    if contexts is None:
+        contexts = list(proposal.contexts or mail.mailbox.contexts or [])
     with transaction.atomic():
         if Task.objects.filter(
             kind=Task.Kind.SKILL, name=option.skill, origin_urn=mail_urn, status__in=Task.OPEN

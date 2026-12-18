@@ -79,6 +79,7 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0087](0087-web-research.md) | Web research with search, page reading and a research agent | Proposed |
 | [0089](0089-office-documents-in-the-brand-of-a-context.md) | Office documents in the brand of a context | Proposed |
 | [0090](0090-letters-and-uploads-as-word.md) | Letters and uploads as Word in the sender's brand | Proposed |
+| [0099](0099-context-labels-set-by-a-person.md) | A person sets a source's context labels, and they stay | Accepted |
 | [0098](0098-files-attached-to-a-mail-before-approval.md) | Files are attached to a mail before approval, by a person | Proposed |
 | [0102](0102-case-worker-reads-with-tools.md) | The case worker looks things up with reading tools and the code research | Proposed |
 | [0101](0101-case-worker-works-unclear-cases-to-a-solution.md) | A case worker works unclear cases to a solution (stage S0) | Proposed |

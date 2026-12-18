@@ -488,3 +488,20 @@ class ChunksOnlyThroughContextContract(SimpleTestCase):
             and re.search(r"\bChunk\b", path.read_text(encoding="utf-8"))
         ]
         self.assertEqual(offenders, [])
+
+
+class PersonLabelsStayContract(TestCase):
+    """Labels a person set on a source survive every later index_text (ADR 0099)."""
+
+    def test_a_reindex_keeps_the_persons_labels(self):
+        urn = "outline:document:labels"
+        service.index_text(urn, kind="outline", title="t", text="a", contexts=["perculasoft"])
+        service.set_contexts(urn, ["privat"])
+        source = service.index_text(
+            urn, kind="outline", title="t", text="b", contexts=["perculasoft"], embed=False
+        )
+        self.assertEqual(source.contexts, ["privat"])
+        source = service.index_text(
+            urn, kind="outline", title="t2", text="b", contexts=["gds"], embed=False
+        )
+        self.assertEqual(source.contexts, ["privat"])

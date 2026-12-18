@@ -81,6 +81,10 @@ Contract tests that guard these rules are named after the rule
     global search (`jeeves.orchestration.search`, header field, `/suche/`, MCP
     `search_everything`) reads every area grouped, only the person's own rows, and calls no
     model (ADR 0095).
+    A source's context labels come from code (a mail's from its mailbox); a person can set them
+    on the source page, and then no sync or re-index replaces them and a new run on the source
+    uses them; a fact about it is kept only on the person's tick, and never sets labels
+    (ADR 0099).
     A person can remove a source from the index (`jeeves.orchestration.sources`): its chunks go,
     the row stays as a tombstone that no sync or upload refills until the person restores it; the
     original (mail, Outline document, stored file) is never touched (ADR 0056).

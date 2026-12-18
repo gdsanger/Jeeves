@@ -11,6 +11,17 @@
     {% elif upload %}<span class="muted small">{{ upload.original_name }} · {{ upload.size|filesizeformat }} · {{ upload.created_at|date:"d.m.Y H:i" }}{% if source.metadata.read_by == 'vision' %} · {% translate "per Bilderkennung gelesen" %}{% endif %}</span>
     {% elif source.metadata.updated_at %}<span class="muted small">{% translate "geändert" %} {{ source.metadata.updated_at|slice:":10" }}</span>{% endif %}
   </div>
+  {% if source.status != 'removed' %}
+  <details id="etiketten"{% if labels_form.errors %} open{% endif %} style="margin-top:8px"><summary class="muted small">{% if source.contexts_set_at %}{% blocktranslate with d=source.contexts_set_at|date:"d.m. H:i" %}Etiketten von dir gesetzt am {{ d }}: ändern{% endblocktranslate %}{% else %}{% translate "Kontext-Etikett ändern" %}{% endif %}</summary>
+    <form method="post" action="{% url 'web:source_action' source.urn 'etiketten' %}">{% csrf_token %}
+      <datalist id="source-labels">{% for l in known_labels %}<option value="{{ l }}">{% endfor %}</datalist>
+      {% for field in labels_form %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% for e in field.errors %}<div class="msg error">{{ e }}</div>{% endfor %}{% endfor %}
+      <p class="muted small">{% if mail %}{% translate "Die Etiketten einer Mail kommen vom Postfach. Was du hier setzt, gilt für diese Quelle und bleibt, auch wenn ich sie neu einlese oder neu analysiere; die Mail in Outlook bleibt, wie sie ist." %}{% else %}{% translate "Was du hier setzt, bleibt, auch wenn ich die Quelle neu einlese." %}{% endif %}
+        {% translate "Ein Fakt ändert die Etiketten künftiger Mails nicht; er sagt den Skills, wie so etwas gemeint ist. „[deine Wahl]“ ersetze ich durch die Etiketten, die du speicherst." %}</p>
+      <div class="btns" style="margin-top:8px"><button class="btn primary">{% translate "Etiketten speichern" %}</button></div>
+    </form>
+  </details>
+  {% endif %}
   {% with a=source.metadata.archive %}{% if a %}
   <div class="result" style="margin-top:10px">
     <div class="field"><span class="label">{% translate "Archiviert" %}</span> <span class="value">{{ a.archived_at|slice:":10" }}</span></div>
