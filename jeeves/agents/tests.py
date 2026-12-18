@@ -281,6 +281,14 @@ class AgentRunnerTests(TempDefinitions):
         with override_provider("fake", SequenceProvider([finish()])):
             run = runner.decide(run)
         self.assertEqual(run.error_type, "agent_changed")
+        proposal = Proposal.objects.get(pk=int(run.proposal_urn.rsplit(":", 1)[1]))
+        self.assertIn("während der Bearbeitung aktualisiert", proposal.title)
+        self.assertIn("erneut anstoßen", proposal.summary)
+        self.assertNotIn("agent_changed", proposal.title)
+
+    def test_unknown_error_codes_stay_visible(self):
+        self.assertEqual(runner.error_text("something_new"), "something_new")
+        self.assertIn("unterbrochen", runner.error_text("interrupted"))
 
     def test_interrupted_step_without_write_becomes_pending(self):
         run = self.start()

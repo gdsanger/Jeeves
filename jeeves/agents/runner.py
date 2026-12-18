@@ -16,6 +16,7 @@ from decimal import Decimal
 
 from django.db.models import Sum
 from django.utils import timezone
+from django.utils.translation import gettext as _
 from jsonschema import Draft202012Validator
 
 from jeeves.ai import gateway
@@ -96,6 +97,34 @@ def _cost(run: AgentRun) -> Decimal:
     return Decimal(own) + Decimal(skills)
 
 
+# What the person reads when a run ends with an error. Stored on the proposal as text, so a
+# code like ``agent_changed`` never reaches the inbox raw. Unknown codes stay visible as codes.
+def error_text(error_type: str) -> str:
+    texts = {
+        "agent_changed": _(
+            "Abgebrochen: Jeeves wurde während der Bearbeitung aktualisiert. "
+            "Bitte erneut anstoßen, dann läuft es mit dem neuen Stand."
+        ),
+        "agent_invalid": _("Abgebrochen: Die Agenten-Definition ist ungültig."),
+        "input_invalid": _("Abgebrochen: Die Angaben zum Auftrag passten nicht."),
+        "interrupted": _(
+            "Abgebrochen: Die Bearbeitung wurde unterbrochen (z. B. durch einen Neustart bei "
+            "einem Update) und auch beim zweiten Anlauf nicht fertig. Bitte erneut anstoßen."
+        ),
+        "interrupted_after_write": _(
+            "Abgebrochen: Unterbrochen, nachdem schon etwas ausgeführt war. Bitte prüfen, was "
+            "schon passiert ist; automatisch wiederholt wird nichts."
+        ),
+        "timeout": _("Abgebrochen: Ein Schritt hat zu lange gedauert."),
+        "cost_limit": _("Abgebrochen: Kostengrenze erreicht."),
+        "step_limit": _("Abgebrochen: Schritte aufgebraucht."),
+        "decision_unreadable": _("Abgebrochen: Die Antwort des Modells war nicht lesbar."),
+        "cancelled": _("Abgebrochen."),
+        "budget_exceeded": _("Abgebrochen: Das monatliche KI-Budget ist aufgebraucht."),
+    }
+    return str(texts.get(error_type, error_type))
+
+
 def _finish(
     run: AgentRun, status: str, *, error_type: str = "", summary: str = "", outcome: str = ""
 ) -> AgentRun:
@@ -117,10 +146,10 @@ def _finish(
             skill=f"agent:{run.agent}",
             run_urn=run.urn,
             category="C",
-            title=f"{run.agent}: " + (run.summary or error_type or str(status)),
+            title=f"{run.agent}: " + (run.summary or error_text(error_type) or str(status)),
             actions=[],
             on_behalf_of=run.on_behalf_of,
-            summary=run.summary or error_type,
+            summary=run.summary or error_text(error_type),
             contexts=run.contexts,
             unclear=True,
         )
