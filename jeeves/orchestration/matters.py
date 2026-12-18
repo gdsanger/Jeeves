@@ -639,6 +639,16 @@ def mails(matter: Matter) -> list[dict]:
     return [r for r in rows(matter) if r["info"].kind == "mail" and r["info"].known]
 
 
+def files(matter: Matter) -> list[dict]:
+    """The matter's files still in the context, newest first (for a skill on one file, such
+    as the conversation analysis, ADR 0103)."""
+    return [
+        r
+        for r in rows(matter)
+        if r["info"].kind == "upload" and r["info"].known and not r["info"].removed
+    ]
+
+
 def overview(user, *, done: bool = False) -> list[dict]:
     """Matters with their counts, open ones (or done ones) most recently changed first."""
     qs = Matter.objects.filter(on_behalf_of=user)
@@ -697,9 +707,16 @@ def needs_mail(skill) -> bool:
     return "mail_urn" in ((skill.input_schema or {}).get("required") or [])
 
 
-def skill_inputs(matter: Matter, skill, *, mail_urn: str = "", hint: str = "") -> dict:
+def needs_file(skill) -> bool:
+    return "upload_urn" in ((skill.input_schema or {}).get("required") or [])
+
+
+def skill_inputs(
+    matter: Matter, skill, *, mail_urn: str = "", upload_urn: str = "", hint: str = ""
+) -> dict:
     """Inputs for a matter skill, built by code: the matter, its title, a mail of the matter
-    (the person's pick or the newest), the options for a recommendation and a hint."""
+    (the person's pick or the newest), a file of the matter (the person's pick or the newest,
+    with its stored name), the options for a recommendation and a hint."""
     properties = _properties(skill)
     inputs = {"matter_urn": str(matter.urn)}
     if "title" in properties:
@@ -714,6 +731,21 @@ def skill_inputs(matter: Matter, skill, *, mail_urn: str = "", hint: str = "") -
             if not mail_urns:
                 raise MatterError("The matter has no mail.", reason="no_mail")
             inputs["mail_urn"] = mail_urns[0]
+    if "upload_urn" in properties:
+        file_rows = files(matter)
+        chosen = None
+        if upload_urn:
+            chosen = next((r for r in file_rows if r["item"].urn == upload_urn), None)
+            if chosen is None:
+                raise MatterError("The file is not part of the matter.", reason="file")
+        elif needs_file(skill):
+            if not file_rows:
+                raise MatterError("The matter has no file.", reason="no_file")
+            chosen = file_rows[0]
+        if chosen is not None:
+            inputs["upload_urn"] = chosen["item"].urn
+            if "filename" in properties:
+                inputs["filename"] = str(chosen["info"].title)[:255]
     if "options" in properties:
         inputs["options"] = [
             {"key": k, "label": OPTIONS[k][0], "description": OPTIONS[k][1]}
@@ -725,7 +757,9 @@ def skill_inputs(matter: Matter, skill, *, mail_urn: str = "", hint: str = "") -
     return inputs
 
 
-def start_skill(matter: Matter, name: str, *, by_user, mail_urn: str = "", hint: str = "") -> Task:
+def start_skill(
+    matter: Matter, name: str, *, by_user, mail_urn: str = "", upload_urn: str = "", hint: str = ""
+) -> Task:
     """Start a skill offered on matters. Only declared skills; one run per skill at a time."""
     try:
         skill = load(name)
@@ -733,7 +767,7 @@ def start_skill(matter: Matter, name: str, *, by_user, mail_urn: str = "", hint:
         raise MatterError("Unknown skill.", reason="skill") from exc
     if "matter" not in skill.suggest_for:
         raise MatterError("Not offered for matters.", reason="skill")
-    inputs = skill_inputs(matter, skill, mail_urn=mail_urn, hint=hint)
+    inputs = skill_inputs(matter, skill, mail_urn=mail_urn, upload_urn=upload_urn, hint=hint)
     with transaction.atomic():
         if Task.objects.filter(
             kind=Task.Kind.SKILL, name=name, origin_urn=str(matter.urn), status__in=Task.OPEN

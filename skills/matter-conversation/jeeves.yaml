@@ -1,0 +1,44 @@
+category: C
+model: {provider: anthropic, model: claude-sonnet-5-5, effort: medium}
+max_tokens: 6000
+cost_limit_eur: 0.60
+label: Gespräch auswerten
+suggest_for: [matter]
+input_schema:
+  type: object
+  properties:
+    matter_urn: {type: string, pattern: "^jeeves:matter:[0-9]+$"}
+    upload_urn: {type: string, pattern: "^jeeves:upload:[0-9]+$"}
+    filename: {type: string, maxLength: 255}
+    title: {type: string, maxLength: 300}
+    hint: {type: string, maxLength: 1000}
+  required: [matter_urn, upload_urn]
+  additionalProperties: false
+result_schema:
+  type: object
+  properties:
+    summary: {type: string}
+    agreements: {type: array, items: {type: string}}
+    todos:
+      type: array
+      items:
+        type: object
+        properties:
+          title: {type: string}
+          detail: {type: string}
+          owner: {type: string}
+          due: {type: string}
+        required: [title, detail, owner, due]
+        additionalProperties: false
+    problems:
+      type: array
+      items:
+        type: object
+        properties:
+          title: {type: string}
+          detail: {type: string}
+        required: [title, detail]
+        additionalProperties: false
+    open_points: {type: array, items: {type: string}}
+  required: [summary, agreements, todos, problems, open_points]
+  additionalProperties: false

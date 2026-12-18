@@ -53,9 +53,10 @@
     {% for s in skills %}
     <details id="skill-{{ s.skill.name }}"><summary><b>{{ s.skill.label }}</b></summary>
       <form method="post" action="{% url 'web:matter_action' matter.pk 'skill' %}">{% csrf_token %}<input type="hidden" name="skill" value="{{ s.skill.name }}">
+        {% if s.needs_file %}{% if files %}<label for="file-{{ s.skill.name }}">{{ skill_form.file.label }}</label><select name="file" id="file-{{ s.skill.name }}">{% for value, label in skill_form.fields.file.choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select>{% else %}<p class="muted small">{% translate "Am Vorgang hängt noch keine Datei. Lade z. B. das Transkript (.vtt, .docx oder .txt) rechts hoch." %}</p>{% endif %}{% endif %}
         {% if s.needs_mail %}{% if mails %}<label for="mail-{{ s.skill.name }}">{{ skill_form.mail.label }}</label><select name="mail" id="mail-{{ s.skill.name }}">{% for value, label in skill_form.fields.mail.choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select>{% else %}<p class="muted small">{% translate "Am Vorgang hängt noch keine Mail." %}</p>{% endif %}{% endif %}
         {% if "hint" in s.skill.input_schema.properties %}<label for="hint-{{ s.skill.name }}">{{ skill_form.hint.label }}</label><textarea name="hint" id="hint-{{ s.skill.name }}" rows="2" maxlength="1000"></textarea>{% endif %}
-        <div class="btns" style="margin-top:8px"><button class="btn primary"{% if s.needs_mail and not mails %} disabled{% endif %}>{{ s.skill.label }}</button></div>
+        <div class="btns" style="margin-top:8px"><button class="btn primary"{% if s.needs_mail and not mails or s.needs_file and not files %} disabled{% endif %}>{{ s.skill.label }}</button></div>
       </form>
     </details>
     {% empty %}<p class="muted small">{% translate "Kein Skill bietet sich für Vorgänge an (suggest_for: [matter])." %}</p>{% endfor %}
@@ -85,6 +86,18 @@
           <div class="t">✦ {{ e.label }} <span class="tag{% if e.run.status != 'ok' %} status-pending{% endif %}">{% if e.run.status == 'ok' %}{% translate "Jeeves" %}{% else %}{{ e.run.get_status_display }}{% endif %}</span></div>
           {% if e.summary %}<details><summary class="small">{% translate "Ergebnis" %}</summary><div class="md">{{ e.summary|markdown }}</div>
             {% if e.open_points %}<ul class="small">{% for p in e.open_points %}<li>{{ p }}</li>{% endfor %}</ul>{% endif %}</details>{% endif %}
+          {% if e.agreements %}<div class="small"><b>{% translate "Vereinbart" %}</b><ul>{% for a in e.agreements %}<li>{{ a }}</li>{% endfor %}</ul></div>{% endif %}
+          {% if e.todos %}<form method="post" action="{% url 'web:matter_action' matter.pk 'punkte' %}" class="points">{% csrf_token %}<input type="hidden" name="lauf" value="{{ e.run.pk }}">
+            <div class="small"><b>{% translate "Aufgaben daraus" %}</b></div>
+            {% for p in e.todos %}<label class="pick">{% if p.target %}<span>✓ {% if p.href %}<a href="{{ p.href }}">{{ p.title }}</a>{% else %}{{ p.title }}{% endif %} <span class="muted small">{% translate "übernommen" %}</span></span>{% else %}<input type="checkbox" name="punkt" value="{{ p.position }}"> <span><b>{{ p.title }}</b>{% if p.owner or p.due %} <span class="muted small">{% if p.owner %}{{ p.owner }}{% endif %}{% if p.owner and p.due %} · {% endif %}{% if p.due %}{{ p.due }}{% endif %}</span>{% endif %}{% if p.detail %}<span class="s small muted">{{ p.detail|truncatechars:300 }}</span>{% endif %}</span>{% endif %}</label>{% endfor %}
+            {% if e.todos_open %}<div class="btns" style="margin-top:6px"><button class="btn primary">{% translate "Auswahl als Aufgaben" %}</button><button class="btn" name="alle" value="1">{% blocktranslate count n=e.todos_open %}Die {{ n }} offene übernehmen{% plural %}Alle {{ n }} offenen übernehmen{% endblocktranslate %}</button></div>{% endif %}
+          </form>{% endif %}
+          {% if e.problems %}<div class="small points"><b>{% translate "Probleme, die einen Support-Fall wert sein können" %}</b>
+            {% for p in e.problems %}<div class="item"><div class="t">{{ p.title }}</div>{% if p.detail %}<div class="s small muted">{{ p.detail|truncatechars:400 }}</div>{% endif %}
+              {% if p.target %}<div class="s small">✓ {% if p.href %}<a href="{{ p.href }}">{% translate "Support-Fall" %}</a>{% else %}{% translate "Support-Fall" %}{% endif %} {% translate "angelegt" %}</div>
+              {% else %}<form method="post" action="{% url 'web:matter_action' matter.pk 'problem' %}" class="inline">{% csrf_token %}<input type="hidden" name="lauf" value="{{ e.run.pk }}"><input type="hidden" name="punkt" value="{{ p.position }}"><button class="btn">{% translate "Als Support-Fall ausarbeiten" %}</button></form>{% endif %}
+            </div>{% endfor %}
+          </div>{% endif %}
           {% if e.options %}<div class="small">{% for o in e.options %}<div>→ {% if o.key == "summary" %}<a href="#skill-matter-summary">{{ o.label }}</a>{% elif o.key == "reply" %}<a href="#skill-matter-reply-draft">{{ o.label }}</a>{% elif o.key == "todo" %}<a href="#aufgabe">{{ o.label }}</a>{% elif o.key == "waiting" or o.key == "close" %}<a href="#status">{{ o.label }}</a>{% else %}{{ o.label }}{% endif %} <span class="muted">{{ o.reason }}</span></div>{% endfor %}</div>{% endif %}
           {% if e.text %}<blockquote class="raw">{{ e.text|linebreaksbr }}</blockquote>{% endif %}
           {% if e.proposal %}<div class="s small"><a href="{% url 'web:proposal' e.proposal.pk %}">{{ e.proposal.title }}</a> <span class="tag status-{{ e.proposal.status }}">{{ e.proposal.get_status_display }}</span></div>{% endif %}
@@ -99,7 +112,7 @@
 <div class="matter-side">
   <section class="card" id="dateien">
     <h2>{% translate "Dateien hochladen" %}</h2>
-    <p class="muted small">{% translate "Landen im Kontext und gleich an diesem Vorgang. Mehrere auf einmal gehen." %}</p>
+    <p class="muted small">{% translate "Landen im Kontext und gleich an diesem Vorgang. Mehrere auf einmal gehen. Ein Gesprächstranskript (Teams: .vtt oder .docx) wertest du danach unter „Was tun?“ aus." %}</p>
     <form method="post" action="{% url 'web:matter_action' matter.pk 'dateien' %}" enctype="multipart/form-data">{% csrf_token %}
       {{ files_form.files }}{% for err in files_form.files.errors %}<div class="msg error">{{ err }}</div>{% endfor %}
       <div class="btns" style="margin-top:8px"><button class="btn primary">{% translate "Hochladen" %}</button></div>

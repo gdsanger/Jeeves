@@ -16,7 +16,7 @@ from django.templatetags.static import static
 from django.urls import NoReverseMatch, reverse
 from django.utils import timezone
 from django.utils.translation import gettext as _
-from django.utils.translation import gettext_lazy
+from django.utils.translation import gettext_lazy, ngettext
 from django.views.decorators.http import require_POST
 
 from jeeves.agents.definition import all_agent_folders
@@ -40,6 +40,7 @@ from jeeves.orchestration import (
     follow_ups,
     health,
     kigis_drafts,
+    matter_points,
     notices,
     office,
     outgoing_mail,
@@ -2897,6 +2898,11 @@ MATTER_PROBLEMS = {
     "skill": gettext_lazy("Dieser Skill wird für Vorgänge nicht angeboten."),
     "mail": gettext_lazy("Diese Mail gehört nicht zum Vorgang."),
     "no_mail": gettext_lazy("Am Vorgang hängt noch keine Mail, auf die ich antworten könnte."),
+    "file": gettext_lazy("Diese Datei gehört nicht zum Vorgang."),
+    "no_file": gettext_lazy("Am Vorgang hängt noch keine Datei. Lade das Transkript rechts hoch."),
+    "run": gettext_lazy("Dieses Ergebnis gehört nicht zum Vorgang."),
+    "point": gettext_lazy("Diesen Punkt gibt es im Ergebnis nicht."),
+    "taken": gettext_lazy("Dieser Punkt ist schon übernommen."),
     "running": gettext_lazy("Das läuft schon für diesen Vorgang. Einen Moment bitte."),
     "agira_project": gettext_lazy("Dieses Agira-Projekt kenne ich nicht."),
     "agira_unavailable": gettext_lazy(
@@ -2922,6 +2928,8 @@ MATTER_DONE = {
     "aufgabe": gettext_lazy("Aufgabe angelegt und dem Vorgang zugeordnet; ich qualifiziere sie."),
     "dateien": gettext_lazy("Dateien abgelegt."),
     "agira": gettext_lazy("Agira-Projekt gespeichert."),
+    "punkte": gettext_lazy("Übernommen."),
+    "problem": gettext_lazy("Support-Fall angelegt; ich arbeite ihn aus."),
 }
 MATTER_ITEMS_FOUND = 15
 
@@ -2972,8 +2980,12 @@ def _matter_page(request, matter, *, forms_in=None, status=200):
     suggested = matter_service.rows(matter, MatterItem.State.SUGGESTED)
     for row in items + suggested:
         row["href"] = _item_href(row)
-    results = matter_service.results(matter)
+    results = matter_points.annotate(matter, matter_service.results(matter))
+    for row in results:
+        for point in row["todos"] + row["problems"]:
+            point["href"] = _point_href(point["target"])
     mails = matter_service.mails(matter)
+    files = matter_service.files(matter)
     query = (request.GET.get("q") or "").strip()[:500]
     find = (request.GET.get("finden") or "").strip()[:500]
     found = []
@@ -2986,10 +2998,17 @@ def _matter_page(request, matter, *, forms_in=None, status=200):
         ][:MATTER_ITEMS_FOUND]
     skills = sorted(
         (
-            {"skill": s, "needs_mail": "mail_urn" in (s.input_schema.get("properties") or {})}
+            {
+                "skill": s,
+                "needs_mail": "mail_urn" in (s.input_schema.get("properties") or {}),
+                "needs_file": "upload_urn" in (s.input_schema.get("properties") or {}),
+            }
             for s in matter_service.candidates()
         ),
-        key=lambda entry: (entry["needs_mail"], entry["skill"].label.lower()),
+        key=lambda entry: (
+            entry["needs_mail"] or entry["needs_file"],
+            entry["skill"].label.lower(),
+        ),
     )
     return render(
         request,
@@ -3006,7 +3025,8 @@ def _matter_page(request, matter, *, forms_in=None, status=200):
             "running": [r for r in results if r["task"].status in Task.OPEN],
             "skills": skills,
             "mails": mails,
-            "skill_form": MatterSkillForm(mails=mails),
+            "files": files,
+            "skill_form": MatterSkillForm(mails=mails, files=files),
             "query": query,
             "hits": context_matters.search(matter, query) if query else [],
             "find": find,
@@ -3026,6 +3046,18 @@ def _matter_page(request, matter, *, forms_in=None, status=200):
         },
         status=status,
     )
+
+
+def _point_href(urn: str) -> str:
+    """Where a taken point opens: its todo or its support case (ADR 0103)."""
+    parsed = context_matters.parse(urn) if urn else None
+    if parsed is None or not parsed.id.isdigit():
+        return ""
+    if parsed.type == "todo":
+        return reverse("web:todo", args=[int(parsed.id)])
+    if parsed.type == "support":
+        return reverse("web:support_case", args=[int(parsed.id)])
+    return ""
 
 
 def _item_href(row) -> str:
@@ -3049,6 +3081,11 @@ def matter_detail(request, pk: int):
 def _item_id(post) -> int:
     value = post.get("item", "")
     return int(value) if value.isdigit() else 0
+
+
+def _int(value) -> int:
+    value = str(value or "")
+    return int(value) if value.isdigit() and len(value) < 10 else -1
 
 
 @login_required
@@ -3093,12 +3130,15 @@ def matter_action(request, pk: int, action: str):
                 messages.success(request, MATTER_DONE[action])
                 return redirect("web:home")
         elif action == "skill":
-            form = MatterSkillForm(post, mails=matter_service.mails(matter))
+            form = MatterSkillForm(
+                post, mails=matter_service.mails(matter), files=matter_service.files(matter)
+            )
             data = form.cleaned_data if form.is_valid() else {}
             matter_service.start_skill(
                 matter,
                 post.get("skill", ""),
                 mail_urn=data.get("mail") or "",
+                upload_urn=data.get("file") or "",
                 hint=data.get("hint") or "",
                 by_user=user,
             )
@@ -3120,8 +3160,35 @@ def matter_action(request, pk: int, action: str):
             todo = matter_service.to_todo(matter, by_user=user)
             messages.success(request, MATTER_DONE[action])
             return redirect("web:todo", pk=todo.pk)
+        elif action == "punkte":
+            # Todos from an analysis's points (ADR 0103): the chosen ones or all.
+            chosen = None if post.get("alle") else [_int(v) for v in post.getlist("punkt")]
+            made = matter_points.take_todos(matter, _int(post.get("lauf")), chosen, by_user=user)
+            if made:
+                messages.success(
+                    request,
+                    ngettext(
+                        "%(n)s Aufgabe angelegt und dem Vorgang zugeordnet; ich qualifiziere sie.",
+                        "%(n)s Aufgaben angelegt und dem Vorgang zugeordnet; ich qualifiziere sie.",
+                        len(made),
+                    )
+                    % {"n": len(made)},
+                )
+            else:
+                messages.info(request, _("Diese Punkte sind schon als Aufgaben übernommen."))
+            return redirect(f"{reverse('web:matter', args=[matter.pk])}#zeitleiste")
+        elif action == "problem":
+            case = matter_points.take_problem(
+                matter, _int(post.get("lauf")), _int(post.get("punkt")), by_user=user
+            )
+            messages.success(request, MATTER_DONE[action])
+            return redirect("web:support_case", pk=case.pk)
     except matter_service.MatterError as exc:
         messages.error(request, MATTER_PROBLEMS.get(exc.reason, str(exc)))
+    except matter_points.PointError as exc:
+        messages.error(request, MATTER_PROBLEMS.get(exc.reason, str(exc)))
+    except orchestration.OfferError as exc:
+        messages.error(request, str(exc))
     except todos.TodoError as exc:
         messages.error(request, TODO_PROBLEMS.get(exc.reason, str(exc)))
     else:

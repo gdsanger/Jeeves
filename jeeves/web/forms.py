@@ -462,9 +462,11 @@ class MatterFilesForm(forms.Form):
 
 
 class MatterSkillForm(forms.Form):
-    """Run a skill on a matter: which mail (for a reply) and a hint, both optional."""
+    """Run a skill on a matter: which mail (for a reply), which file (for the conversation
+    analysis, ADR 0103) and a hint, all optional."""
 
     mail = forms.ChoiceField(label=_("Auf welche Mail?"), required=False)
+    file = forms.ChoiceField(label=_("Welche Datei?"), required=False)
     hint = forms.CharField(
         label=_("Was soll drinstehen? (optional)"),
         max_length=1000,
@@ -472,11 +474,19 @@ class MatterSkillForm(forms.Form):
         widget=forms.Textarea(attrs={"rows": 2}),
     )
 
-    def __init__(self, *args, mails=(), **kwargs):
+    def __init__(self, *args, mails=(), files=(), **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["mail"].choices = [("", _("— neueste Mail —"))] + [
             (r["item"].urn, _mail_label(r)) for r in mails
         ]
+        self.fields["file"].choices = [("", _("— neueste Datei —"))] + [
+            (r["item"].urn, _file_label(r)) for r in files
+        ]
+
+
+def _file_label(row) -> str:
+    when = f"{timezone.localtime(row['at']):%d.%m.} " if row["at"] else ""
+    return f"{when}{row['info'].title}"[:120]
 
 
 def _mail_label(row) -> str:
