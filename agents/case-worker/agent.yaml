@@ -1,0 +1,55 @@
+runtime: jeeves
+model: {provider: anthropic, model: claude-sonnet-5-5, effort: medium}
+max_tokens: 4096
+# Works a case to its end (ADR 0101): hypotheses, its own context reads, a case file.
+case_file: true
+skills:
+  [
+    triage-mail,
+    mail-to-agira-issue,
+    mail-to-kigis-invoice,
+    draft-mail-reply,
+    mark-mail,
+    trash-mail,
+    incoming-invoice-to-kigis,
+    outgoing-invoice-to-kigis,
+    receipt-to-moneyplan-expense,
+    archive-private,
+  ]
+limits:
+  # Attempts come from JEEVES_CASE_MAX_ATTEMPTS (5..10); this is the fallback.
+  max_steps: 8
+  # Hidden emergency anchor only; the limit Christian thinks in is attempts.
+  cost_limit_eur: 5.00
+input_schema:
+  type: object
+  properties:
+    subject_urn: {type: string, pattern: "^jeeves:(mail|upload):[0-9]+$"}
+    mail_urn: {type: string, pattern: "^jeeves:mail:[0-9]+$"}
+    upload_urn: {type: string, pattern: "^jeeves:upload:[0-9]+$"}
+    filename: {type: string, maxLength: 255}
+    content_type: {type: string, maxLength: 200}
+    sender: {type: string, maxLength: 320}
+    subject: {type: string, maxLength: 1000}
+    mailbox: {type: string, maxLength: 320}
+    attachments:
+      type: array
+      maxItems: 50
+      items:
+        type: object
+        properties:
+          urn: {type: string, pattern: "^jeeves:upload:[0-9]+$"}
+          name: {type: string, maxLength: 255}
+        required: [urn]
+    contexts: {type: array, maxItems: 20, items: {type: string, maxLength: 100}}
+    proposal_urn: {type: string, pattern: "^jeeves:proposal:[0-9]+$"}
+    trigger:
+      type: object
+      properties:
+        name: {type: string, maxLength: 100}
+        title: {type: string, maxLength: 500}
+        summary: {type: string, maxLength: 2000}
+        reasoning: {type: string, maxLength: 2000}
+    hint: {type: string, maxLength: 1000}
+  required: [subject_urn, proposal_urn]
+  additionalProperties: false

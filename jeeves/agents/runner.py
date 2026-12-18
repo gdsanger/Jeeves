@@ -30,6 +30,7 @@ from jeeves.skills.definition import load as load_skill
 from jeeves.skills.models import SkillRun
 from jeeves.skills.runner import run_skill
 
+from . import casework
 from .definition import Agent, AgentInvalid, load
 from .models import AgentRun
 
@@ -95,15 +96,22 @@ def _cost(run: AgentRun) -> Decimal:
     return Decimal(own) + Decimal(skills)
 
 
-def _finish(run: AgentRun, status: str, *, error_type: str = "", summary: str = "") -> AgentRun:
+def _finish(
+    run: AgentRun, status: str, *, error_type: str = "", summary: str = "", outcome: str = ""
+) -> AgentRun:
     run.status = status
     run.phase = AgentRun.Phase.DONE
     run.error_type = error_type
     if summary:
         run.summary = summary
+    if outcome:
+        run.outcome = outcome
     run.finished_at = timezone.now()
     run.cost_eur = _cost(run)
-    if status != AgentRun.Status.OK and run.agent_version:
+    # A case that ends without a proposal of its own steps still goes to the person, so that a
+    # person closes it (ADR 0101): "solved, nothing to do" is their call, not Jeeves'.
+    unproposed_case = bool(outcome) and not run.step_proposals().exists()
+    if (status != AgentRun.Status.OK or unproposed_case) and run.agent_version:
         # Not ok always goes to a human (rules: a run that is not ok is always C).
         proposal = approvals.create(
             skill=f"agent:{run.agent}",
@@ -131,13 +139,41 @@ def _finish(run: AgentRun, status: str, *, error_type: str = "", summary: str = 
         skill=f"agent:{run.agent}",
         contexts=run.contexts,
         cost_eur=run.cost_eur,
-        details={"status": status, "error_type": error_type, "steps": len(run.steps)},
+        details={
+            "status": status,
+            "error_type": error_type,
+            "steps": len(run.steps),
+            **({"outcome": run.outcome, "hypotheses": len(run.hypotheses)} if run.outcome else {}),
+        },
     )
     return run
 
 
 def fail(run: AgentRun, error_type: str) -> AgentRun:
-    return _finish(run, AgentRun.Status.ERROR, error_type=error_type)
+    return _finish(
+        run,
+        AgentRun.Status.ERROR,
+        error_type=error_type,
+        outcome=AgentRun.Outcome.GAVE_UP if _is_case(run) else "",
+    )
+
+
+def _is_case(run: AgentRun) -> bool:
+    try:
+        return load(run.agent).case_file
+    except AgentInvalid:
+        return bool(run.hypotheses)
+
+
+def _give_up(run: AgentRun, error_type: str, summary: str = "") -> AgentRun:
+    """End a case that ran out of attempts or stalled: the person takes over (ADR 0101)."""
+    return _finish(
+        run,
+        AgentRun.Status.UNCLEAR,
+        error_type=error_type,
+        summary=summary,
+        outcome=AgentRun.Outcome.GAVE_UP,
+    )
 
 
 def start(name: str, inputs: dict, *, on_behalf_of, task_urn: str, contexts=()) -> AgentRun:
@@ -171,10 +207,14 @@ def start(name: str, inputs: dict, *, on_behalf_of, task_urn: str, contexts=()) 
     return run
 
 
-def _parse_decision(data, agent: Agent) -> dict | None:
+def _parse_decision(data, agent: Agent, schema: dict = DECISION_SCHEMA) -> dict | None:
     """Never raises; ``None`` means unreadable."""
-    if not isinstance(data, dict) or list(Draft202012Validator(DECISION_SCHEMA).iter_errors(data)):
+    if not isinstance(data, dict) or list(Draft202012Validator(schema).iter_errors(data)):
         return None
+    if agent.case_file:
+        data = casework.parse(data)
+        if data is None:
+            return None
     if data["action"] == "run_skill":
         try:
             inputs = json.loads(data["inputs_json"] or "{}")
@@ -196,16 +236,30 @@ def decide(run: AgentRun) -> AgentRun:
         return fail(run, "agent_invalid")
     if agent.version != run.agent_version:
         return fail(run, "agent_changed")
-    if len(run.steps) >= agent.max_steps:
+    case = agent.case_file
+    limit = casework.attempt_limit(agent.max_steps) if case else agent.max_steps
+    if not case and len(run.steps) >= agent.max_steps:
         return fail(run, "step_limit")
     if agent.cost_limit_eur is not None and _cost(run) >= Decimal(str(agent.cost_limit_eur)):
         return fail(run, "cost_limit")
 
-    payload = {"task": run.inputs, "steps": [_observation(s) for s in run.steps]}
+    if case:
+        payload = {
+            "task": run.inputs,
+            "hypotheses": casework.hypotheses_for_model(run.hypotheses),
+            "attempts_left": max(0, limit - len(run.steps)),
+            "steps": [casework.observation(s) for s in run.steps],
+        }
+        system = f"{agent.instructions}\n\n{AGENT_RULES}\n\n{casework.CASE_RULES}"
+        schema = casework.DECISION_SCHEMA
+    else:
+        payload = {"task": run.inputs, "steps": [_observation(s) for s in run.steps]}
+        system = f"{agent.instructions}\n\n{AGENT_RULES}"
+        schema = DECISION_SCHEMA
     try:
         answer = gateway.complete_structured(
             gateway.ModelChoice(agent.provider, agent.model, agent.effort),
-            system=f"{agent.instructions}\n\n{AGENT_RULES}\n\n{_skill_catalogue(agent)}",
+            system=f"{system}\n\n{_skill_catalogue(agent)}",
             messages=[
                 gateway.Message(
                     "user",
@@ -214,7 +268,7 @@ def decide(run: AgentRun) -> AgentRun:
                     + "\n</task_state>",
                 )
             ],
-            schema=DECISION_SCHEMA,
+            schema=schema,
             max_tokens=agent.max_tokens,
             skill=f"agent:{agent.name}",
             run_urn=run.urn,
@@ -222,23 +276,53 @@ def decide(run: AgentRun) -> AgentRun:
     except gateway.GatewayError as exc:
         return fail(run, exc.error_type)
 
-    decision = _parse_decision(answer.data, agent)
+    decision = _parse_decision(answer.data, agent, schema)
     if decision is None:
+        if case:
+            return _give_up(run, "decision_unreadable")
         return _finish(run, AgentRun.Status.UNCLEAR, error_type="decision_unreadable")
+    if case:
+        run.steps = casework.assess_last_step(run.steps, decision)
+        run.hypotheses = casework.merge_hypotheses(
+            run.hypotheses,
+            decision["hypotheses"],
+            step=len(run.steps),
+        )
+        run.save(update_fields=["steps", "hypotheses", "updated_at"])
     if decision["action"] == "finish":
+        if case:
+            solved = decision["outcome"] == AgentRun.Outcome.SOLVED
+            return _finish(
+                run,
+                AgentRun.Status.OK if solved else AgentRun.Status.UNCLEAR,
+                summary=decision["summary"],
+                outcome=decision["outcome"],
+            )
         status = AgentRun.Status.OK if decision["status"] == "ok" else AgentRun.Status.UNCLEAR
         return _finish(run, status, summary=decision["summary"])
+    if case and len(run.steps) >= limit:
+        return _give_up(run, "attempt_limit", decision["summary"])
+    if case and casework.stalled(run.steps):
+        return _give_up(run, "stalled", decision["summary"])
 
     index = len(run.steps)
-    step = {
-        "index": index,
-        "skill": decision["skill"],
-        "inputs": decision["inputs"],
-        "reasoning": decision["reasoning"],
-        "state": "pending",
-    }
-    if decision["skill"] not in agent.skills or is_disabled(decision["skill"]):
-        step.update(state="done", status="error", reasoning="skill_not_allowed")
+    step = {"index": index, "reasoning": decision["reasoning"], "state": "pending"}
+    if decision["action"] == "search_context":
+        step.update(kind="search", query=decision["query"])
+    elif decision["action"] == "read_source":
+        step.update(kind="read", source_urn=decision["source_urn"])
+    else:
+        step.update(skill=decision["skill"], inputs=decision["inputs"])
+        if case:
+            step["kind"] = "skill"
+        if decision["skill"] not in agent.skills or is_disabled(decision["skill"]):
+            step.update(state="done", status="error", reasoning="skill_not_allowed")
+            run.steps = [*run.steps, step]
+            run.save(update_fields=["steps", "updated_at"])
+            return run
+    if case and casework.is_repeat(run.steps, step):
+        # The same attempt again: not run, and it counts as a step without a finding.
+        step.update(state="done", status="skipped", reasoning="repeated", useful=False)
         run.steps = [*run.steps, step]
         run.save(update_fields=["steps", "updated_at"])
         return run
@@ -275,6 +359,8 @@ def run_step(run: AgentRun, *, auto_approve: bool = True) -> AgentRun:
     run.steps = steps
     run.save(update_fields=["steps", "updated_at"])
 
+    if step.get("kind") in casework.READ_KINDS:
+        return _complete_read_step(run, step)
     skill_run = run_skill(
         step["skill"],
         step["inputs"],
@@ -309,6 +395,20 @@ def _complete_step(run: AgentRun, step: dict, skill_run: SkillRun) -> AgentRun:
     run.phase = AgentRun.Phase.DECIDE
     run.cost_eur = _cost(run)
     run.save(update_fields=["steps", "has_written", "phase", "cost_eur", "updated_at"])
+    return run
+
+
+def _complete_read_step(run: AgentRun, step: dict) -> AgentRun:
+    """A case reads the context itself (ADR 0101): no model call besides an embedding, no
+    write, so it needs no approval and may run again after a crash."""
+    status, result = casework.read(step, run_urn=run.urn)
+    step = {**step, "state": "done", "status": status, "result": result}
+    steps = list(run.steps)
+    steps[-1] = step
+    run.steps = steps
+    run.phase = AgentRun.Phase.DECIDE
+    run.cost_eur = _cost(run)
+    run.save(update_fields=["steps", "phase", "cost_eur", "updated_at"])
     return run
 
 

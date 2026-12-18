@@ -37,6 +37,7 @@ YAML_KEYS = {
     "input_schema",
     "label",
     "quick_action",
+    "case_file",
 }
 REQUIRED_YAML_KEYS = {"model", "skills"}
 LIMIT_KEYS = {"max_steps", "cost_limit_eur"}
@@ -70,6 +71,9 @@ class Agent:
     input_schema: dict = field(default_factory=lambda: {"type": "object"})
     label: str = ""
     quick_action: bool = False
+    # Works a case to its end with hypotheses and a case file, and may read the context
+    # itself (ADR 0101).
+    case_file: bool = False
     version: str = ""
 
 
@@ -140,6 +144,9 @@ def _lint_meta(meta: dict, problems: list[str]) -> None:
         cost = limits.get("cost_limit_eur")
         if cost is not None and (not isinstance(cost, int | float) or cost <= 0):
             problems.append("limits.cost_limit_eur must be a positive number.")
+
+    if not isinstance(meta.get("case_file", False), bool):
+        problems.append("case_file must be true or false.")
 
     if "input_schema" in meta:
         schema = meta["input_schema"]
@@ -225,6 +232,7 @@ def load(name: str) -> Agent:
         input_schema=meta.get("input_schema", {"type": "object"}),
         label=meta.get("label", ""),
         quick_action=meta.get("quick_action", False),
+        case_file=meta.get("case_file", False),
         version=_version(folder),
     )
 

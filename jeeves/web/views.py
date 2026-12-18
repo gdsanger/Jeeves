@@ -35,6 +35,7 @@ from jeeves.memory import service as memory
 from jeeves.memory.models import Experience, Fact
 from jeeves.orchestration import (
     archive,
+    casework,
     dashboard,
     follow_ups,
     health,
@@ -416,6 +417,7 @@ def proposal_detail(request, pk: int):
             if proposal.run_urn.startswith("jeeves:support:")
             and proposal.run_urn.removeprefix("jeeves:support:").isdigit()
             else None,
+            "case_file": casework.case_file(casework.case_file_run(proposal)),
             **_missing_rule(proposal),
             **_unclear_context(request, proposal),
         },
@@ -438,6 +440,7 @@ def _unclear_context(request, proposal) -> dict:
         "unclear_todo_text": unclear_proposals.todo_text(proposal),
         "unclear_retry": unclear_proposals.retry_plan(proposal),
         "unclear_matter_panel": matter_panel(request, subject.urn) if usable else None,
+        "case_offered": casework.offered(proposal),
     }
 
 
@@ -484,6 +487,29 @@ def proposal_unclear_retry(request, pk: int):
         _("Sehr wohl, ich versuche es noch einmal. Der neue Vorschlag kommt in den Eingang."),
     )
     return redirect("web:inbox")
+
+
+@login_required
+@require_POST
+def proposal_case_work(request, pk: int):
+    """Hand an unclear proposal to the case worker, who works it to a solution (ADR 0101)."""
+    proposal = get_object_or_404(_own_proposals(request), pk=pk)
+    try:
+        casework.start(proposal, hint=request.POST.get("hint", ""), by_user=request.user)
+    except orchestration.OfferError as exc:
+        if exc.reason == "already_running":
+            messages.error(request, _("Der Fallbearbeiter arbeitet schon daran."))
+        else:
+            _offer_problem(request, exc)
+        return redirect("web:proposal", pk=pk)
+    messages.success(
+        request,
+        _(
+            "Sehr wohl, der Fallbearbeiter übernimmt. Was er herausfindet, steht hier in der "
+            "Fallakte; alles mit Außenwirkung kommt zur Freigabe."
+        ),
+    )
+    return redirect("web:proposal", pk=pk)
 
 
 def _report(request, exc: approvals.ProposalError) -> None:
