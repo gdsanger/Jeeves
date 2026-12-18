@@ -204,6 +204,12 @@ Contract tests that guard these rules are named after the rule
     context, never a target (ADR 0084). Skills on a matter come from
     `suggest_for: [matter]`, inputs built by code, the matter in its own `<matter>` section
     (ADR 0065).
+  - A conversation on a matter (`matter-conversation`, writes nothing) reads one file of the
+    matter, picked by the person or the newest, in its own `<file>` section; transcripts (.vtt)
+    and Word files (.docx) are read by code (`jeeves.context.transcripts`). Its todos and
+    problems become a todo (`todos.capture`, attached to the matter) or a support case only by
+    a click, only through `jeeves.orchestration.matter_points`, each point at most once; code
+    builds the text, no model picks a point (ADR 0103).
   - Support cases live only in `jeeves.orchestration.support`: a click on a source, a request
     typed in the support area or `create_support_case` over MCP starts the skill
     `support-case`, which writes nothing; references (files, matter, Agira item) are the

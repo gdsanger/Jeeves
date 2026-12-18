@@ -1,5 +1,6 @@
 """Plain text from uploaded files: PDF text layer, spreadsheets (ADR 0066), mail files (.eml,
-.msg, ADR 0071) and text formats. Images and scans are read by vision (ADR 0047), not here."""
+.msg, ADR 0071), meeting transcripts (.vtt) and Word files (.docx, ADR 0103) and text formats.
+Images and scans are read by vision (ADR 0047), not here."""
 
 from __future__ import annotations
 
@@ -8,7 +9,7 @@ import io
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
-from . import mailfiles, spreadsheets
+from . import mailfiles, spreadsheets, transcripts
 
 TEXT_TYPES = {
     "application/json",
@@ -27,8 +28,13 @@ class ExtractionError(Exception):
 
 def readable_by_code(content_type: str, filename: str) -> bool:
     """Whether code reads this format although Jeeves stored it without text before: the
-    formats ``reextract_uploads`` reads again (spreadsheets ADR 0066, mail files ADR 0071)."""
-    return bool(spreadsheets.kind(content_type, filename) or mailfiles.kind(content_type, filename))
+    formats ``reextract_uploads`` reads again (spreadsheets ADR 0066, mail files ADR 0071,
+    transcripts and Word files ADR 0103)."""
+    return bool(
+        spreadsheets.kind(content_type, filename)
+        or mailfiles.kind(content_type, filename)
+        or transcripts.kind(content_type, filename)
+    )
 
 
 def extract(data: bytes, content_type: str, filename: str = "", depth: int = 0) -> str:
@@ -52,6 +58,12 @@ def extract(data: bytes, content_type: str, filename: str = "", depth: int = 0) 
             return spreadsheets.extract(data, sheet_kind)
         except spreadsheets.SpreadsheetError as exc:
             raise ExtractionError(str(exc), reason="spreadsheet_unreadable") from exc
+    transcript_kind = transcripts.kind(content_type, name)
+    if transcript_kind:
+        try:
+            return transcripts.extract(data, transcript_kind)
+        except transcripts.TranscriptError as exc:
+            raise ExtractionError(str(exc), reason=f"{transcript_kind}_unreadable") from exc
     if (
         content_type.startswith("text/")
         or content_type in TEXT_TYPES

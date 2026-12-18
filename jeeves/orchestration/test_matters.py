@@ -278,7 +278,10 @@ class SkillTests(Base):
 
     def test_offered_skills_come_from_declarations(self, _async):
         names = {s.name for s in matters.candidates()}
-        self.assertEqual(names, {"matter-summary", "matter-advice", "matter-reply-draft"})
+        self.assertEqual(
+            names,
+            {"matter-summary", "matter-advice", "matter-reply-draft", "matter-conversation"},
+        )
         for name in names:
             self.assertEqual(load(name).category, "C")
 

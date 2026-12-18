@@ -1056,3 +1056,35 @@ class EnergyReport(models.Model):
     @property
     def last_year(self) -> dict:
         return self.comparison("last_year")
+
+
+class ResultTake(models.Model):
+    """One point of a skill's result on a matter that a person took over by a click (ADR 0103):
+    a todo from the analysis's ``todos`` or a support case from its ``problems``. At most once
+    per run, list and position, so a second click (or "alle") never makes a duplicate."""
+
+    class Kind(models.TextChoices):
+        TODO = "todo", _("Aufgabe")
+        SUPPORT = "support", _("Support-Fall")
+
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    matter_urn = models.CharField(max_length=100, db_index=True)
+    run_urn = models.CharField(max_length=100)
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    position = models.PositiveSmallIntegerField()
+    # What the click made: the todo's or support case's URN.
+    target_urn = models.CharField(max_length=100)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("Übernommener Punkt")
+        verbose_name_plural = _("Übernommene Punkte")
+        ordering = ["run_urn", "kind", "position"]
+        constraints = [
+            models.UniqueConstraint(fields=["run_urn", "kind", "position"], name="result_take_once")
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.run_urn} {self.kind} #{self.position}"

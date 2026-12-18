@@ -55,7 +55,7 @@ WEB_SOURCES = ("web", "web_findings")
 SUGGEST_FOR = ("upload", "todo", "mail", "matter")
 # Inputs code can build for a skill offered on a matter (ADR 0065): the matter itself, a mail of
 # the matter the person picks, and the options a recommendation may choose from.
-MATTER_INPUTS = ("matter_urn", "mail_urn", "options")
+MATTER_INPUTS = ("matter_urn", "mail_urn", "upload_urn", "options")
 LABEL_MAX = 80
 REQUIRED_YAML_KEYS = {"category", "model", "input_schema", "result_schema"}
 
