@@ -15,6 +15,7 @@ from jeeves.ai.models import ModelPrice
 from jeeves.ai.providers import override_provider
 from jeeves.approvals.models import Proposal
 from jeeves.connections.catalogue import ToolSpec, classify_tool, sync_tools
+from jeeves.connections.mcp_client import McpError, ToolResult
 from jeeves.connections.models import Connection, Tool
 from jeeves.skills.models import SkillRun
 from jeeves.skills.tests import envelope
@@ -42,6 +43,10 @@ def decision(action="search_context", **fields):
         "inputs_json": "",
         "query": "",
         "source_urn": "",
+        "tool": "",
+        "arguments_json": "",
+        "product": "",
+        "question": "",
         "hypotheses": [PHISHING],
         "finding": "",
         "last_step_useful": "n/a",
@@ -132,7 +137,7 @@ class CaseHelpersTests(TestCase):
 @override_settings(
     JEEVES_ENCRYPTION_KEYS=[Fernet.generate_key().decode()], JEEVES_CASE_MAX_ATTEMPTS=5
 )
-class CaseRunnerTests(TempDefinitions):
+class CaseBase(TempDefinitions):
     def setUp(self):
         super().setUp()
         self.user = get_user_model().objects.create_user("christian")
@@ -155,10 +160,10 @@ class CaseRunnerTests(TempDefinitions):
         self.search.start()
         self.addCleanup(self.search.stop)
 
-    def drive(self, texts, max_jobs=30):
+    def drive(self, texts, max_jobs=30, inputs=None):
         run = runner.start(
             "case-worker",
-            {"project_id": "agira-7"},
+            {"project_id": "agira-7"} if inputs is None else inputs,
             on_behalf_of=self.user,
             task_urn="jeeves:task:1",
         )
@@ -169,6 +174,11 @@ class CaseRunnerTests(TempDefinitions):
                 run = runner.decide(run) if run.phase == "decide" else runner.run_step(run)
         return run, fake
 
+
+@override_settings(
+    JEEVES_ENCRYPTION_KEYS=[Fernet.generate_key().decode()], JEEVES_CASE_MAX_ATTEMPTS=5
+)
+class CaseRunnerTests(CaseBase):
     def test_search_step_reads_the_context_and_comes_back(self):
         run, fake = self.drive([search(), done(useful="yes")])
         self.assertEqual((run.status, run.outcome), ("ok", "solved"))
@@ -244,3 +254,182 @@ class CaseRunnerTests(TempDefinitions):
     def test_unreadable_decision_gives_up(self):
         run, _ = self.drive(["kein json"])
         self.assertEqual((run.error_type, run.outcome), ("decision_unreadable", "gave_up"))
+
+
+def lookup(tool="agira/list_open_items", arguments=None, **fields):
+    return decision(
+        "call_tool", tool=tool, arguments_json=json.dumps(arguments or {"project": 7}), **fields
+    )
+
+
+@override_settings(
+    JEEVES_ENCRYPTION_KEYS=[Fernet.generate_key().decode()], JEEVES_CASE_MAX_ATTEMPTS=5
+)
+class CaseToolTests(CaseBase):
+    """The case worker looks things up with reading tools itself (ADR 0102)."""
+
+    def setUp(self):
+        super().setUp()
+        conn = Connection.objects.get(slug="agira")
+        schema = {
+            "type": "object",
+            "properties": {"project": {"type": "integer"}},
+            "required": ["project"],
+        }
+        sync_tools(
+            conn,
+            [
+                ToolSpec("create_item", "", Tool.objects.get(name="create_item").input_schema),
+                ToolSpec("list_open_items", "Offene Issues eines Projekts.", schema),
+            ],
+            on_behalf_of=self.user,
+        )
+        classify_tool(Tool.objects.get(name="list_open_items"), "read", by_user=self.user)
+        self.call = mock.patch(
+            "jeeves.agents.casework.call_tool",
+            return_value=ToolResult(is_error=False, texts=["#812 Filter in Phönix"]),
+        )
+        self.called = self.call.start()
+        self.addCleanup(self.call.stop)
+
+    def test_read_tool_is_called_and_its_text_kept(self):
+        run, fake = self.drive([lookup(), done()])
+        self.assertEqual(run.steps[0]["kind"], "tool")
+        self.assertEqual(run.steps[0]["status"], "ok")
+        self.assertEqual(run.steps[0]["result"]["text"], "#812 Filter in Phönix")
+        args, kwargs = self.called.call_args
+        self.assertEqual((args[1], args[2]), ("list_open_items", {"project": 7}))
+        self.assertEqual(kwargs["on_behalf_of"], self.user)
+        self.assertIn("#812", fake.requests[1].messages[0].content)
+
+    def test_only_read_tools_are_in_the_catalogue(self):
+        _, fake = self.drive([done()])
+        system = fake.requests[0].system
+        self.assertIn("agira/list_open_items", system)
+        self.assertNotIn("agira/create_item", system)
+
+    def test_write_tool_is_refused_without_a_call(self):
+        run, _ = self.drive([lookup("agira/create_item"), done()])
+        self.assertEqual(run.steps[0]["status"], "error")
+        self.assertEqual(run.steps[0]["result"]["error_type"], "tool_not_allowed")
+        self.called.assert_not_called()
+
+    def test_arguments_are_checked_against_the_schema(self):
+        run, _ = self.drive([lookup(arguments={"project": "sieben"}), done()])
+        self.assertEqual(run.steps[0]["result"]["error_type"], "arguments_invalid")
+        self.called.assert_not_called()
+
+    @override_settings(JEEVES_CASE_TOOL_EXCLUDE=["agira"])
+    def test_excluded_connection_is_not_offered(self):
+        run, _ = self.drive([lookup(), done()])
+        self.assertEqual(run.steps[0]["result"]["error_type"], "tool_not_allowed")
+
+    def test_tool_failure_is_an_error_step(self):
+        self.called.side_effect = McpError("down", error_type="connect_error")
+        run, _ = self.drive([lookup(), done()])
+        self.assertEqual(run.steps[0]["result"]["error_type"], "connect_error")
+        self.assertFalse(run.steps[0]["useful"])
+
+    def test_repeated_lookup_is_not_run(self):
+        run, _ = self.drive([lookup(), lookup(last_step_useful="yes", finding="x"), done()])
+        self.assertEqual(run.steps[1]["status"], "skipped")
+        self.assertEqual(self.called.call_count, 1)
+
+    def test_unreadable_arguments_give_up(self):
+        run, _ = self.drive(
+            [decision("call_tool", tool="agira/list_open_items", arguments_json="[")]
+        )
+        self.assertEqual(run.error_type, "decision_unreadable")
+
+    def test_skill_error_type_reaches_the_model(self):
+        skill = decision("run_skill", skill="triage", inputs_json=json.dumps({"text": "x"}))
+        run, fake = self.drive([skill, envelope(), done()], inputs={})
+        self.assertEqual(run.steps[0]["status"], "error")
+        self.assertEqual(run.steps[0]["error_type"], "target_from_model_output")
+        self.assertIn("target_from_model_output", fake.requests[2].messages[0].content)
+
+
+def research(product="Phönix", question="Wo filtert die Studiengruppe?", **fields):
+    return decision("research_code", product=product, question=question, **fields)
+
+
+@override_settings(
+    JEEVES_ENCRYPTION_KEYS=[Fernet.generate_key().decode()],
+    JEEVES_CASE_MAX_ATTEMPTS=5,
+    JEEVES_SUPPORT_SKILL="support-case",
+)
+class CaseResearchTests(CaseBase):
+    """The case worker starts one code research itself (ADR 0102)."""
+
+    def setUp(self):
+        super().setUp()
+        from jeeves.rules.models import Rule
+
+        Rule.objects.create(
+            name="Phönix",
+            skill="support-case",
+            conditions=[{"field": "result.product", "op": "eq", "value": "Phönix"}],
+            effect={"targets": {"github_repo": "gdsanger/phoenix"}},
+        )
+        self.configured = mock.patch(
+            "jeeves.agents.casework.code_research.is_configured", return_value=True
+        )
+        self.configured.start()
+        self.addCleanup(self.configured.stop)
+        from jeeves.agents.code_research import Outcome
+
+        self.research = mock.patch(
+            "jeeves.agents.casework.code_research.research",
+            return_value=Outcome("ok", result={"answer": "Filter in courses/filters.py"}),
+        )
+        self.researched = self.research.start()
+        self.addCleanup(self.research.stop)
+
+    def test_research_runs_in_the_rules_repository(self):
+        run, fake = self.drive([research(), done()])
+        self.assertEqual(run.steps[0]["kind"], "research")
+        self.assertEqual(run.steps[0]["status"], "ok")
+        kwargs = self.researched.call_args.kwargs
+        self.assertEqual(kwargs["repo"], "gdsanger/phoenix")
+        self.assertEqual(kwargs["question"], "Wo filtert die Studiengruppe?")
+        self.assertEqual(kwargs["run_urn"], run.urn)
+        self.assertIn("courses/filters.py", fake.requests[1].messages[0].content)
+
+    def test_product_without_rule_is_an_error_without_research(self):
+        run, _ = self.drive([research(product="Unbekannt"), done()])
+        self.assertEqual(run.steps[0]["result"]["error_type"], "missing_research_rule")
+        self.researched.assert_not_called()
+
+    def test_only_one_research_per_case(self):
+        run, _ = self.drive(
+            [
+                research(),
+                research(question="Und das Doktorat?", last_step_useful="yes", finding="x"),
+                done(),
+            ]
+        )
+        self.assertEqual(run.steps[1]["error_type"], "research_limit")
+        self.assertEqual(self.researched.call_count, 1)
+
+    @override_settings(JEEVES_CASE_CODE_RESEARCH_MAX=0)
+    def test_research_can_be_switched_off(self):
+        run, _ = self.drive([research(), done()])
+        self.assertEqual(run.steps[0]["error_type"], "research_limit")
+        self.researched.assert_not_called()
+
+    def test_interrupted_research_is_not_run_again(self):
+        run = runner.start(
+            "case-worker",
+            {"project_id": "agira-7"},
+            on_behalf_of=self.user,
+            task_urn="jeeves:task:1",
+        )
+        run.steps = [{"index": 0, "kind": "research", "state": "running", "product": "Phönix"}]
+        run.phase = AgentRun.Phase.SKILL
+        run.save()
+        self.assertTrue(runner.reset_interrupted_step(run))
+        run.refresh_from_db()
+        self.assertEqual(
+            (run.steps[0]["state"], run.steps[0]["error_type"]), ("done", "interrupted")
+        )
+        self.assertEqual(run.phase, AgentRun.Phase.DECIDE)

@@ -172,12 +172,15 @@ class RunBackupTests(TestCase):
         self.assertEqual(entry.object_urn, str(run.urn))
 
     def test_retention_prunes_old_backups_but_not_other_files(self):
+        # The weekly copy must be younger than six days whenever the test runs.
+        yesterday = (timezone.now() - timedelta(days=1)).strftime("%Y%m%dT%H%M%SZ")
+        weekly = f"jeeves/backups/weekly/jeeves-{yesterday}.dump.age"
         s3 = FakeS3(
             [
                 "jeeves/backups/daily/jeeves-20261201T023000Z.dump.age",
                 "jeeves/backups/daily/jeeves-20261202T023000Z.dump.age",
                 "jeeves/backups/daily/notes.txt",
-                "jeeves/backups/weekly/jeeves-20261212T023000Z.dump.age",
+                weekly,
             ]
         )
         run = self.run_with(s3)
@@ -185,7 +188,7 @@ class RunBackupTests(TestCase):
         self.assertEqual(len(run.keys), 1)  # weekly is one day old
         self.assertEqual(run.pruned, ["jeeves-20261201T023000Z.dump.age"])
         self.assertIn("jeeves/backups/daily/notes.txt", s3.objects)
-        self.assertIn("jeeves/backups/weekly/jeeves-20261212T023000Z.dump.age", s3.objects)
+        self.assertIn(weekly, s3.objects)
 
     @override_settings(JEEVES_BACKUP_PRUNE=False)
     def test_no_pruning_when_switched_off(self):
