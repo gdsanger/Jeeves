@@ -117,6 +117,7 @@ from .forms import (
     SupportNewForm,
     SupportRuleForm,
     TodoCaptureForm,
+    TodoCaseForm,
     TodoForm,
     ToolClassifyForm,
     UploadForm,
@@ -2081,8 +2082,14 @@ def todo_detail(request, pk: int):
     return _todo_page(request, todo, form=form)
 
 
-def _todo_page(request, todo, *, form=None, reminder_form=None, status=200):
+def _todo_page(request, todo, *, form=None, reminder_form=None, case_form=None, status=200):
     mailboxes = todos.reminder_mailboxes()
+    case_offered = casework.todo_offered(todo)
+    if case_form is None and case_offered:
+        case_form = TodoCaseForm(
+            prefix="case", mailboxes=mailboxes, candidates=casework.recipient_candidates(todo)
+        )
+    case_run = casework.todo_case_run(todo)
     if reminder_form is None:
         reminder_form = ReminderForm(
             mailboxes=mailboxes,
@@ -2101,9 +2108,54 @@ def _todo_page(request, todo, *, form=None, reminder_form=None, status=200):
             "known_addresses": todos.known_addresses() if mailboxes else [],
             "follow_up_days": FOLLOW_UP_DAYS,
             "matter_panel": matter_panel(request, str(todo.urn)),
+            "case_offered": case_offered,
+            "case_running": not case_offered and todo.is_open,
+            "case_form": case_form,
+            "case_file": casework.case_file(case_run),
+            "case_proposals": casework.case_proposals(case_run),
         },
         status=status,
     )
+
+
+@login_required
+@require_POST
+def todo_case_work(request, pk: int):
+    """Hand a todo to the case worker, who works it to its end (ADR 0104)."""
+    todo = get_object_or_404(Todo, pk=pk, on_behalf_of=request.user)
+    mailboxes = todos.reminder_mailboxes()
+    form = TodoCaseForm(
+        request.POST,
+        prefix="case",
+        mailboxes=mailboxes,
+        candidates=casework.recipient_candidates(todo),
+    )
+    if not form.is_valid():
+        return _todo_page(request, todo, case_form=form, status=400)
+    data = form.cleaned_data
+    try:
+        casework.start_todo(
+            todo,
+            by_user=request.user,
+            hint=data["hint"],
+            mailbox=data["mailbox"] if data["to"] else None,
+            to=data["to"],
+            to_name=data["to_name"],
+        )
+    except orchestration.OfferError as exc:
+        if exc.reason == "already_running":
+            messages.error(request, _("Der Fallbearbeiter arbeitet schon daran."))
+        else:
+            _offer_problem(request, exc)
+        return redirect("web:todo", pk=todo.pk)
+    messages.success(
+        request,
+        _(
+            "Sehr wohl, der Fallbearbeiter übernimmt die Aufgabe. Was er herausfindet, steht "
+            "hier in der Fallakte; alles mit Außenwirkung kommt zur Freigabe in den Eingang."
+        ),
+    )
+    return redirect("web:todo", pk=todo.pk)
 
 
 @login_required

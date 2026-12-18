@@ -1,0 +1,33 @@
+category: C
+model: {provider: anthropic, model: claude-sonnet-5-5, effort: low}
+max_tokens: 2048
+cost_limit_eur: 0.10
+label: Mail zur Aufgabe entwerfen
+context_sources: [search]
+input_schema:
+  type: object
+  properties:
+    todo_urn: {type: string, pattern: "^jeeves:todo:[0-9]+$"}
+    matter_urn: {type: string, pattern: "^jeeves:matter:[0-9]+$"}
+    mailbox_urn: {type: string, pattern: "^jeeves:mailbox:[0-9]+$"}
+    to: {type: string, format: email}
+    to_name: {type: string, maxLength: 200}
+    hint: {type: string, maxLength: 2000}
+  required: [todo_urn, mailbox_urn, to]
+  additionalProperties: false
+result_schema:
+  type: object
+  properties:
+    subject: {type: string, minLength: 1, maxLength: 255}
+    text: {type: string, minLength: 1}
+  required: [subject, text]
+  additionalProperties: false
+actions:
+  - name: save_draft
+    connection: {from: mailbox, path: mailbox_urn}
+    tool: draft_mail
+    arguments:
+      mailbox_urn: {from: input, path: mailbox_urn}
+      to: {from: input, path: to}
+      subject: {from: result, path: subject}
+      text: {from: result, path: text}

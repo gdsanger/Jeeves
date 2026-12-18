@@ -244,6 +244,54 @@ class ReminderForm(forms.Form):
         return self.mailboxes[self.cleaned_data["mailbox"]]
 
 
+class TodoCaseForm(forms.Form):
+    """Hand a todo to the case worker (ADR 0104). Mailbox and recipient are the person's pick:
+    a recipient offered by code, another address typed here, or none (then no mail)."""
+
+    hint = forms.CharField(
+        label=_("Dein Hinweis (optional)"),
+        max_length=1000,
+        required=False,
+        widget=forms.Textarea(
+            attrs={
+                "rows": 2,
+                "placeholder": _("z. B. „Doku liegt in Outline, Amadeus kurz Bescheid geben“"),
+            }
+        ),
+    )
+    mailbox = forms.ChoiceField(label=_("Falls eine Mail nötig wird: absenden aus"), required=False)
+    recipient = forms.ChoiceField(label=_("an"), required=False, widget=forms.RadioSelect)
+    other = forms.EmailField(
+        label=_("oder an diese Adresse"),
+        required=False,
+        widget=forms.EmailInput(attrs={"list": "case-addresses", "autocomplete": "email"}),
+    )
+
+    def __init__(self, *args, mailboxes=(), candidates=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        self.mailboxes = {str(m.pk): m for m in mailboxes}
+        self.candidates = {c["address"]: c for c in candidates}
+        self.fields["mailbox"].choices = [
+            (str(m.pk), f"{m.address} ({m.connection.name})") for m in mailboxes
+        ]
+        self.fields["recipient"].choices = [("", _("keine Mail"))] + [
+            (c["address"], f"{c['name']} <{c['address']}>" if c["name"] else c["address"])
+            for c in candidates
+        ]
+        self.fields["recipient"].initial = ""
+
+    def clean(self):
+        data = super().clean()
+        other = (data.get("other") or "").strip().lower()
+        picked = data.get("recipient") or ""
+        data["to"] = other or picked
+        data["to_name"] = "" if other else self.candidates.get(picked, {}).get("name", "")
+        data["mailbox"] = self.mailboxes.get(data.get("mailbox") or "")
+        if data["to"] and data["mailbox"] is None:
+            raise forms.ValidationError(_("Für eine Mail bitte das Postfach wählen."))
+        return data
+
+
 class ToolClassifyForm(forms.Form):
     """Bulk classification. Each ticked tool arrives as ``tool=<id>:<fingerprint>``."""
 
