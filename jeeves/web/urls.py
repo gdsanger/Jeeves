@@ -31,6 +31,7 @@ urlpatterns = [
     path("aufgaben/neu/", views.todo_capture, name="todo_capture"),
     path("aufgaben/<int:pk>/", views.todo_detail, name="todo"),
     path("aufgaben/<int:pk>/erinnerung/", views.todo_reminder, name="todo_reminder"),
+    path("aufgaben/<int:pk>/fall/", views.todo_case_work, name="todo_case_work"),
     path("aufgaben/<int:pk>/<str:action>/", views.todo_action, name="todo_action"),
     path("manifest.webmanifest", views.manifest, name="manifest"),
     path("sw.js", views.service_worker, name="service_worker"),

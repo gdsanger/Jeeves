@@ -404,7 +404,7 @@ def _case_text(run) -> str:
     inputs = run.inputs or {}
     trigger = inputs.get("trigger") or {}
     parts = [
-        f"Betreff: {inputs.get('subject') or inputs.get('filename') or '–'}",
+        f"Betreff: {inputs.get('subject') or inputs.get('filename') or inputs.get('title') or '–'}",
         f"Von: {inputs.get('sender') or '–'}",
     ]
     if trigger.get("summary"):

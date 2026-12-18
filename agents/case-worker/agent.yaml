@@ -2,6 +2,7 @@ runtime: jeeves
 model: {provider: anthropic, model: claude-sonnet-5-5, effort: medium}
 max_tokens: 4096
 # Works a case to its end (ADR 0101): hypotheses, its own context reads, a case file.
+# A todo can be the case too (ADR 0104).
 case_file: true
 skills:
   [
@@ -15,6 +16,8 @@ skills:
     outgoing-invoice-to-kigis,
     receipt-to-moneyplan-expense,
     archive-private,
+    todo-mail,
+    todo-to-agira-issue,
   ]
 limits:
   # Attempts come from JEEVES_CASE_MAX_ATTEMPTS (5..10); this is the fallback.
@@ -24,9 +27,17 @@ limits:
 input_schema:
   type: object
   properties:
-    subject_urn: {type: string, pattern: "^jeeves:(mail|upload):[0-9]+$"}
+    subject_urn: {type: string, pattern: "^jeeves:(mail|upload|todo):[0-9]+$"}
     mail_urn: {type: string, pattern: "^jeeves:mail:[0-9]+$"}
     upload_urn: {type: string, pattern: "^jeeves:upload:[0-9]+$"}
+    todo_urn: {type: string, pattern: "^jeeves:todo:[0-9]+$"}
+    title: {type: string, maxLength: 200}
+    text: {type: string, maxLength: 4000}
+    product: {type: string, maxLength: 100}
+    matter_urn: {type: string, pattern: "^jeeves:matter:[0-9]+$"}
+    mailbox_urn: {type: string, pattern: "^jeeves:mailbox:[0-9]+$"}
+    to: {type: string, format: email, maxLength: 320}
+    to_name: {type: string, maxLength: 200}
     filename: {type: string, maxLength: 255}
     content_type: {type: string, maxLength: 200}
     sender: {type: string, maxLength: 320}
@@ -51,5 +62,5 @@ input_schema:
         summary: {type: string, maxLength: 2000}
         reasoning: {type: string, maxLength: 2000}
     hint: {type: string, maxLength: 1000}
-  required: [subject_urn, proposal_urn]
+  required: [subject_urn]
   additionalProperties: false

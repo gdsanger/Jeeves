@@ -27,6 +27,28 @@
     {% endif %}
   </div>
 </section>
+{% if case_offered %}<section class="card" id="fall">
+  <h2>{% translate "Bis zur Lösung bearbeiten" %}</h2>
+  <p class="muted small">{% translate "Der Fallbearbeiter prüft, was von der Aufgabe schon erledigt ist (Kontext, Outline, Mails, Fachanwendungen), und schlägt den nächsten Schritt vor, z. B. die Mail an die Person, die Bescheid bekommen soll. Alles mit Außenwirkung kommt zur Freigabe; eine Mail landet nach der Freigabe als Entwurf in Outlook." %}</p>
+  <form method="post" action="{% url 'web:todo_case_work' todo.pk %}">{% csrf_token %}
+    {{ case_form.non_field_errors }}
+    <label for="{{ case_form.hint.id_for_label }}">{{ case_form.hint.label }}</label>{{ case_form.hint }}
+    {% if case_form.mailbox.field.choices %}
+    <label for="{{ case_form.mailbox.id_for_label }}">{{ case_form.mailbox.label }}</label>{{ case_form.mailbox }}
+    <span class="label">{{ case_form.recipient.label }}</span>
+    {% if case_form.recipient.field.choices|length > 1 %}<p class="muted small">{% translate "Diese Adressen passen zu Namen in der Aufgabe. Wähle, an wen eine Mail gehen darf; Jeeves wählt nie selbst." %}</p>{% endif %}
+    {{ case_form.recipient }}
+    <label for="{{ case_form.other.id_for_label }}">{{ case_form.other.label }}</label>{{ case_form.other }}{% for e in case_form.other.errors %}<div class="msg error">{{ e }}</div>{% endfor %}
+    <datalist id="case-addresses">{% for a in known_addresses %}<option value="{{ a }}">{% endfor %}</datalist>
+    {% endif %}
+    <div class="btns" style="margin-top:12px"><button class="btn ok">{% translate "Fallbearbeiter ansetzen" %}</button></div>
+  </form>
+</section>{% elif case_running %}<section class="card"><p class="small">{% translate "Der Fallbearbeiter arbeitet an dieser Aufgabe; seine Fallakte steht unten." %}</p></section>{% endif %}
+{% if case_file %}{% include "web/_case_file.html" with case_file=case_file only %}{% endif %}
+{% if case_proposals %}<section class="card">
+  <h2>{% translate "Vorschläge des Fallbearbeiters" %}</h2>
+  {% for p in case_proposals %}<div class="item"><a href="{% url 'web:proposal' p.pk %}" class="t">{{ p.title }}</a> <span class="tag">{{ p.get_status_display }}</span></div>{% endfor %}
+</section>{% endif %}
 {% include "web/_matter_panel.html" with panel=matter_panel next=request.get_full_path csrf_token=csrf_token only %}
 {% if todo.is_open %}<section class="card" id="nachfassen">
   <h2>{% translate "Im Blick behalten" %}</h2>

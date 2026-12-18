@@ -373,7 +373,10 @@ Contract tests that guard these rules are named after the rule
   by `jeeves.orchestration.casework`: a click on an open unclear proposal about a mail or file,
   or by itself after a task left such a proposal (`JEEVES_CASE_AUTOSTART`, autonomous, held
   while paused); never on its own proposals, never twice per proposal, never for Sentry
-  analyses. Besides its skills it may only read: `search_context`, `read_source` through
+  analyses. A person's click can also hand it an open todo (`start_todo`, never by itself,
+  one run per todo at a time); a mail of such a case goes only to the recipient and mailbox the
+  person picked on the click (candidates offered by code from the todo's names), as a draft
+  (`todo-mail`, ADR 0104). Besides its skills it may only read: `search_context`, `read_source` through
   `jeeves.context`, and `call_tool` with a tool classified *read* of an enabled MCP connection
   not in `JEEVES_CASE_TOOL_EXCLUDE` (never M365 or web), through `call_tool` with the run's
   principal, arguments checked against the tool's schema, results as data; and one code

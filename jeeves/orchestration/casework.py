@@ -11,7 +11,11 @@ Only this module starts it:
   Never for the case worker's own runs, for helper runs (ranking, reading a scan, the Studio …)
   or for a Sentry analysis (it has its own way, ADR 0040), and at most once per proposal;
 - **by a click** on "Bis zur Lösung bearbeiten" under "Wie weiter?" (ADR 0075), with the
-  person's optional hint.
+  person's optional hint;
+- **by a click** on "Bis zur Lösung bearbeiten" on an open todo (ADR 0104): the todo is the
+  case. The person may pick a mailbox and the one recipient a mail may go to; the recipients
+  offered to pick from are found by code (names in the todo matched against known
+  correspondents), the click is the person's choice. Never started by itself.
 
 Its inputs are built by code from the unclear proposal: the mail or file, the mail's
 attachments, what the first run made of it. The mail and the files it names are the case
@@ -26,8 +30,12 @@ its latest step proposal. Nothing is closed as "Erledigt" by code.
 from __future__ import annotations
 
 import json
+import re
+import unicodedata
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
 from django.db import transaction
 from django.utils.translation import gettext_lazy as _
 
@@ -35,17 +43,21 @@ from jeeves.agents import casework as agent_casework
 from jeeves.agents.models import AgentRun
 from jeeves.approvals import service as approvals
 from jeeves.approvals.models import Proposal
-from jeeves.connections.models import MailMessage
+from jeeves.connections.models import Mailbox, MailMessage, SentMail
+from jeeves.context import matters as context_matters
 from jeeves.core.urn import URN, InvalidURN
 from jeeves.skills.models import SkillRun
 from jeeves.storage.models import Upload
 
-from . import sentry, unclear
-from .models import Task
+from . import sentry, todos, unclear
+from .models import Task, Todo
 from .service import OfferError, agent_run_of, submit
 
 CASE_AGENT = "case-worker"
 SUBJECT_TYPES = ("mail", "upload")
+TODO_TEXT_MAX = 4000
+RECIPIENTS_MAX = 6
+NAME_MIN = 3
 HINT_MAX = 1000
 TEXT_MAX = 2000
 
@@ -235,6 +247,173 @@ def finished(task: Task, run: AgentRun) -> int:
     if pk is None or into is None:
         return 0
     return approvals.fold(Proposal.objects.filter(pk=pk), into=into)
+
+
+# ---------------------------------------------------------------------------
+# A todo as the case (ADR 0104)
+
+
+def _fold(text: str) -> str:
+    text = text.lower().replace("ß", "ss")
+    for umlaut, plain in (("ä", "ae"), ("ö", "oe"), ("ü", "ue")):
+        text = text.replace(umlaut, plain)
+    return "".join(c for c in unicodedata.normalize("NFKD", text) if c.isascii())
+
+
+def _names(text: str) -> set[str]:
+    """Capitalised words of the todo (names are capitalised; so are German nouns, which only
+    widens the offer, never decides anything)."""
+    return {
+        _fold(word)
+        for word in re.findall(r"\b[A-ZÄÖÜ][a-zäöüß]+\b", text or "")
+        if len(word) >= NAME_MIN
+    }
+
+
+def _parts(address: str, name: str = "") -> set[str]:
+    local = address.split("@", 1)[0]
+    return {_fold(p) for p in re.split(r"[._+\-\s]+", f"{local} {name}") if len(p) >= NAME_MIN}
+
+
+def recipient_candidates(todo: Todo) -> list[dict]:
+    """Addresses a mail about this todo might go to, for the person to pick from.
+
+    Found by code, never by a model: a capitalised word of the todo (title, text, description)
+    that is part of a known correspondent's address or name, from received and sent mail. Own
+    mailboxes are left out. Only an offer: the recipient is what the person picks.
+    """
+    names = _names(f"{todo.title}\n{todo.text}\n{todo.description}")
+    if not names:
+        return []
+    own = {a.lower() for a in Mailbox.objects.values_list("address", flat=True)}
+    found: dict[str, dict] = {}
+    for address, name in (
+        SentMail.objects.exclude(recipient="")
+        .values_list("recipient", "recipient_name")
+        .order_by("-pk")[:2000]
+    ):
+        key = address.strip().lower()
+        if key in own or not (_parts(key, name) & names):
+            continue
+        entry = found.setdefault(key, {"address": key, "name": "", "count": 0})
+        entry["count"] += 1
+        entry["name"] = entry["name"] or " ".join((name or "").split())[:200]
+    for (sender,) in (
+        MailMessage.objects.exclude(sender="").values_list("sender").order_by("-pk")[:2000]
+    ):
+        key = sender.strip().lower()
+        if key in own or not (_parts(key) & names):
+            continue
+        entry = found.setdefault(key, {"address": key, "name": "", "count": 0})
+        entry["count"] += 1
+    ranked = sorted(found.values(), key=lambda e: (-e["count"], e["address"]))
+    return [{"address": e["address"], "name": e["name"]} for e in ranked[:RECIPIENTS_MAX]]
+
+
+def todo_case_task(todo: Todo) -> Task | None:
+    """The latest case worker task started for this todo."""
+    return (
+        Task.objects.filter(kind=Task.Kind.AGENT, name=CASE_AGENT, origin_urn=str(todo.urn))
+        .order_by("-created_at")
+        .first()
+    )
+
+
+def todo_case_run(todo: Todo) -> AgentRun | None:
+    task = todo_case_task(todo)
+    return agent_run_of(task) if task is not None else None
+
+
+def case_proposals(run: AgentRun | None) -> list[Proposal]:
+    """What a case put in front of the person: its own proposal and its step proposals."""
+    if run is None:
+        return []
+    found = list(run.step_proposals().order_by("created_at", "pk"))
+    pk = _pk(run.proposal_urn) if run.proposal_urn else None
+    own = Proposal.objects.filter(pk=pk).first() if pk is not None else None
+    return ([own] if own is not None else []) + [p for p in found if p != own]
+
+
+def todo_offered(todo: Todo) -> bool:
+    """ "Bis zur Lösung bearbeiten" on a todo: open, and no case running for it."""
+    if not todo.is_open:
+        return False
+    task = todo_case_task(todo)
+    return task is None or task.status not in Task.OPEN
+
+
+def todo_case_inputs(
+    todo: Todo,
+    *,
+    hint: str = "",
+    mailbox: Mailbox | None = None,
+    to: str = "",
+    to_name: str = "",
+) -> dict:
+    """The case worker's inputs for a todo, built by code. Mailbox and recipient are the
+    person's pick and the only targets a mail of the case can have."""
+    inputs: dict = {
+        "subject_urn": str(todo.urn),
+        "todo_urn": str(todo.urn),
+        "title": _short(todo.title, 200),
+        "text": str(todo.text or "")[:TODO_TEXT_MAX],
+    }
+    if todo.product:
+        inputs["product"] = _short(todo.product, 100)
+    matter = context_matters.matters_with(str(todo.urn), open_only=True).first()
+    contexts = []
+    if matter is not None:
+        inputs["matter_urn"] = str(matter.urn)
+        contexts = [str(c)[:100] for c in (matter.contexts or [])][:20]
+    if contexts:
+        inputs["contexts"] = contexts
+    to = (to or "").strip().lower()
+    if to:
+        try:
+            validate_email(to)
+        except ValidationError as exc:
+            raise OfferError("Die Empfängeradresse ist ungültig.", reason="recipient") from exc
+        if mailbox is None:
+            raise OfferError("Für eine Mail fehlt das Postfach.", reason="mailbox")
+        inputs["to"] = to[:320]
+        if (to_name or "").strip():
+            inputs["to_name"] = _short(to_name, 200)
+    if mailbox is not None:
+        if mailbox not in todos.reminder_mailboxes():
+            raise OfferError("Das Postfach ist nicht verfügbar.", reason="mailbox")
+        inputs["mailbox_urn"] = str(mailbox.urn)
+    hint = (hint or "").strip()[:HINT_MAX]
+    if hint:
+        inputs["hint"] = hint
+    return inputs
+
+
+def start_todo(
+    todo: Todo,
+    *,
+    by_user,
+    hint: str = "",
+    mailbox: Mailbox | None = None,
+    to: str = "",
+    to_name: str = "",
+) -> Task:
+    """A person's click on a todo: work it to its end (ADR 0104)."""
+    if not todo_offered(todo):
+        task = todo_case_task(todo)
+        if task is not None and task.status in Task.OPEN:
+            raise OfferError("Der Fall wird schon bearbeitet.", reason="already_running")
+        raise OfferError("Das lässt sich hier nicht bearbeiten.", reason="not_offered")
+    inputs = todo_case_inputs(todo, hint=hint, mailbox=mailbox, to=to, to_name=to_name)
+    with transaction.atomic():
+        return submit(
+            Task.Kind.AGENT,
+            CASE_AGENT,
+            inputs,
+            on_behalf_of=by_user,
+            origin=Task.Origin.USER,
+            origin_urn=str(todo.urn),
+            contexts=inputs.get("contexts", []),
+        )
 
 
 # ---------------------------------------------------------------------------

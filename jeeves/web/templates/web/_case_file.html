@@ -1,0 +1,31 @@
+{% load i18n %}<section class="card" id="fallakte">
+  <h2>{% translate "Fallakte" %}</h2>
+  <div class="field"><span class="label">{% translate "Stand" %}</span> <span class="value">{% if case_file.running %}{% translate "Läuft" %}{% else %}{{ case_file.outcome|default:case_file.run.get_status_display }}{% endif %}{% if case_file.stopped_because %} · {{ case_file.stopped_because }}{% endif %}</span></div>
+  <div class="field"><span class="label">{% translate "Versuche" %}</span> <span class="value">{{ case_file.attempts }} / {{ case_file.limit }}</span></div>
+  <div class="field"><span class="label">{% translate "Kosten" %}</span> <span class="value">{{ case_file.run.cost_eur|floatformat:2 }} €</span></div>
+  {% if case_file.run.summary %}<p>{{ case_file.run.summary }}</p>{% endif %}
+  {% if case_file.hypotheses %}
+  <h3>{% translate "Vermutungen" %}</h3>
+  {% for h in case_file.hypotheses %}
+  <div class="item">
+    <div class="t">{{ h.statement }}</div>
+    <span class="tag">{% if h.status == "confirmed" %}{% translate "bestätigt" %}{% elif h.status == "rejected" %}{% translate "verworfen" %}{% else %}{% translate "offen" %}{% endif %}</span>
+    <span class="muted small">{% translate "Sicherheit:" %} {% if h.confidence == "high" %}{% translate "hoch" %}{% elif h.confidence == "medium" %}{% translate "mittel" %}{% else %}{% translate "niedrig" %}{% endif %}</span>
+    {% for e in h.history %}{% if e.evidence %}<div class="s small">{% if e.step %}{% blocktranslate with n=e.step %}Nach Versuch {{ n }}:{% endblocktranslate %}{% else %}{% translate "Zu Beginn:" %}{% endif %} {{ e.evidence }}</div>{% endif %}{% endfor %}
+  </div>
+  {% endfor %}
+  {% endif %}
+  {% if case_file.steps %}
+  <h3>{% translate "Versuche" %}</h3>
+  {% for s in case_file.steps %}
+  <div class="item">
+    <div class="t">{{ s.number }}. {{ s.kind }}: {{ s.what }}</div>
+    {% if s.repeated %}<div class="s muted small">{% translate "Wiederholung, nicht ausgeführt." %}</div>{% elif s.reasoning %}<div class="s small">{{ s.reasoning }}</div>{% endif %}
+    {% if s.error %}<div class="s small">{% translate "Fehler:" %} {{ s.error }}</div>{% endif %}
+    {% if s.finding %}<div class="s small">{% translate "Befund:" %} {{ s.finding }}</div>{% endif %}
+    {% if s.useful is True %}<span class="tag">{% translate "hat geholfen" %}</span>{% elif s.useful is False %}<span class="tag">{% translate "Sackgasse" %}</span>{% endif %}
+    <span class="muted small">{{ s.status }}</span>
+  </div>
+  {% endfor %}
+  {% endif %}
+</section>
