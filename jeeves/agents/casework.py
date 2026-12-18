@@ -324,12 +324,24 @@ def read_tools():
     )
 
 
+def _type_name(spec) -> str:
+    """A property's JSON schema type as text. MCP servers also send a list
+    (``["string", "null"]``) or no type at all (``anyOf``)."""
+    kind = spec.get("type") if isinstance(spec, dict) else None
+    if isinstance(kind, list):
+        names = [str(k) for k in kind if isinstance(k, str)]
+        return "|".join(names) or "any"
+    return kind if isinstance(kind, str) else "any"
+
+
 def _arguments_brief(schema: dict) -> dict:
-    properties = (schema or {}).get("properties") or {}
-    required = set((schema or {}).get("required") or [])
+    schema = schema if isinstance(schema, dict) else {}
+    properties = schema.get("properties")
+    properties = properties if isinstance(properties, dict) else {}
+    required = schema.get("required")
+    required = {r for r in required if isinstance(r, str)} if isinstance(required, list) else set()
     return {
-        name: (spec.get("type", "any") if isinstance(spec, dict) else "any")
-        + (" (required)" if name in required else "")
+        str(name): _type_name(spec) + (" (required)" if name in required else "")
         for name, spec in properties.items()
     }
 

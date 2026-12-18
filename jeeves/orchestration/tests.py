@@ -231,6 +231,28 @@ class OrchestrationTests(TempDefinitions):
         self.assertEqual(task.run_urn, str(run.urn))
         self.assertEqual(SkillRun.objects.get().task_urn, str(task.urn))
 
+    def test_a_bug_in_a_step_ends_the_run_instead_of_leaving_it_running(self):
+        with (
+            Jobs(self) as q,
+            override_provider("fake", SequenceProvider([finish()])),
+            mock.patch("jeeves.agents.runner.decide", side_effect=TypeError("bug")),
+        ):
+            task = q.submit(
+                "agent",
+                "mail-butler",
+                {"project_id": "agira-7"},
+                on_behalf_of=self.user,
+                origin="user",
+            )
+            with self.assertRaises(TypeError):
+                q.drain()
+        task.refresh_from_db()
+        run = AgentRun.objects.get()
+        self.assertEqual((task.status, task.error_type), ("failed", "step_failed"))
+        self.assertEqual((run.status, run.error_type), ("error", "step_failed"))
+        proposal = Proposal.objects.get(skill="agent:mail-butler")
+        self.assertIn("Programmfehler", proposal.title)
+
     def test_cancelled_agent_stops_before_the_next_step(self):
         with Jobs(self) as q, override_provider("fake", SequenceProvider([step(), envelope()])):
             task = q.submit(

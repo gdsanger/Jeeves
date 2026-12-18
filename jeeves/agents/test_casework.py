@@ -308,6 +308,25 @@ class CaseToolTests(CaseBase):
         self.assertIn("agira/list_open_items", system)
         self.assertNotIn("agira/create_item", system)
 
+    def test_catalogue_takes_type_lists_and_missing_types(self):
+        tool = Tool.objects.get(name="list_open_items")
+        tool.input_schema = {
+            "type": "object",
+            "properties": {
+                "project": {"type": "integer"},
+                "status": {"type": ["string", "null"]},
+                "filter": {"anyOf": [{"type": "string"}, {"type": "integer"}]},
+                "odd": "nicht-dict",
+            },
+            "required": ["project", 7],
+        }
+        tool.save()
+        _, fake = self.drive([done()])
+        system = fake.requests[0].system
+        self.assertIn('"status": "string|null"', system)
+        self.assertIn('"filter": "any"', system)
+        self.assertIn('"project": "integer (required)"', system)
+
     def test_write_tool_is_refused_without_a_call(self):
         run, _ = self.drive([lookup("agira/create_item"), done()])
         self.assertEqual(run.steps[0]["status"], "error")

@@ -193,6 +193,17 @@ def agent_step(agent_run_id: int) -> None:
             web_research.apply(task)
         casework.finished(task, run)
         raise
+    except Exception:
+        # A bug in a step must not leave the run "running" until recovery restarts it into
+        # the same bug: end it now, visibly, and let django-q record the traceback.
+        run = AgentRun.objects.get(pk=run.pk)
+        if run.phase != AgentRun.Phase.DONE:
+            run = agents.fail(run, "step_failed")
+        service.finish_task(task, status=Task.Status.FAILED, error_type="step_failed")
+        if task.followup == Task.Followup.WEB_RESEARCH:
+            web_research.apply(task)
+        casework.finished(task, run)
+        raise
     # The triage may have sorted the mail as advertising, spam or a routine notice (ADR 0072).
     noise.sweep(task_urn=run.task_urn)
     task.refresh_from_db()
