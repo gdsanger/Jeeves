@@ -252,3 +252,45 @@ class CaseWorkTests(TestCase):
         self.client.force_login(other)
         response = self.client.post(reverse("web:proposal_case_work", args=[self.proposal.pk]))
         self.assertEqual(response.status_code, 404)
+
+
+class CaseFileViewTests(TestCase):
+    def test_lookup_and_rule_error_are_shown_plainly(self):
+        tool = casework._step_view(
+            {
+                "index": 0,
+                "kind": "tool",
+                "tool": "agira/list_open_items",
+                "arguments": {"project": 7},
+                "status": "ok",
+            }
+        )
+        self.assertEqual(tool["what"], 'agira/list_open_items {"project": 7}')
+        self.assertEqual(str(tool["kind"]), "Nachgeschlagen")
+        self.assertEqual(tool["error"], "")
+        skill = casework._step_view(
+            {
+                "index": 1,
+                "kind": "skill",
+                "skill": "mail-to-agira-issue",
+                "status": "error",
+                "error_type": "missing_rule_target",
+            }
+        )
+        self.assertIn("Keine Regel legt das Ziel fest", skill["error"])
+        refused = casework._step_view(
+            {"index": 2, "kind": "tool", "status": "error", "result": {"error_type": "x"}}
+        )
+        self.assertEqual(refused["error"], "x")
+        research = casework._step_view(
+            {
+                "index": 3,
+                "kind": "research",
+                "product": "Phönix",
+                "question": "Wo?",
+                "status": "error",
+                "error_type": "missing_research_rule",
+            }
+        )
+        self.assertEqual(research["what"], "Phönix: Wo?")
+        self.assertIn("Support-Regel", research["error"])

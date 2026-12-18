@@ -25,6 +25,8 @@ its latest step proposal. Nothing is closed as "Erledigt" by code.
 
 from __future__ import annotations
 
+import json
+
 from django.conf import settings
 from django.db import transaction
 from django.utils.translation import gettext_lazy as _
@@ -243,6 +245,28 @@ STEP_KINDS = {
     "search": _("Kontext durchsucht"),
     "read": _("Quelle gelesen"),
     "skill": _("Skill ausgeführt"),
+    "tool": _("Nachgeschlagen"),
+    "research": _("Code durchsucht"),
+}
+STEP_ERRORS = {
+    "missing_rule_target": _(
+        "Keine Regel legt das Ziel fest (z. B. das Agira-Projekt für dieses Produkt). "
+        "Eine Regel für den Skill anlegen, dann klappt es."
+    ),
+    "tool_not_allowed": _("Dieses Werkzeug darf der Fallbearbeiter nicht nutzen."),
+    "arguments_invalid": _("Die Angaben passten nicht zum Werkzeug."),
+    "unclassified": _("Das Werkzeug ist noch nicht eingestuft."),
+    "connection_disabled": _("Die Verbindung ist abgeschaltet."),
+    "needs_login": _("Die Verbindung braucht eine neue Anmeldung."),
+    "tool_error": _("Das Werkzeug meldete einen Fehler."),
+    "missing_research_rule": _(
+        "Keine Support-Regel nennt das Repository für dieses Produkt "
+        "(unter Support → Regeln anlegen)."
+    ),
+    "research_not_configured": _("Code-Recherche ist nicht eingerichtet."),
+    "research_limit": _("Nur eine Code-Recherche je Fall."),
+    "interrupted": _("Abgebrochen, wird nicht wiederholt."),
+    "timeout": _("Zeitüberschreitung."),
 }
 ERRORS = {
     "attempt_limit": _("Versuche aufgebraucht"),
@@ -281,6 +305,11 @@ def _step_view(step: dict) -> dict:
         what = step.get("query", "")
     elif kind == "read":
         what = step.get("source_urn", "")
+    elif kind == "research":
+        what = f"{step.get('product', '')}: {str(step.get('question', ''))[:300]}"
+    elif kind == "tool":
+        arguments = json.dumps(step.get("arguments") or {}, ensure_ascii=False)
+        what = f"{step.get('tool', '')} {arguments}"
     else:
         what = step.get("skill", "")
     return {
@@ -292,7 +321,20 @@ def _step_view(step: dict) -> dict:
         "reasoning": "" if step.get("reasoning") == "repeated" else step.get("reasoning", ""),
         "finding": step.get("finding", ""),
         "useful": step.get("useful"),
+        "error": _step_error(step),
     }
+
+
+def _step_error(step: dict) -> str:
+    if step.get("status") != "error":
+        return ""
+    result = step.get("result")
+    error_type = step.get("error_type") or (
+        result.get("error_type", "") if isinstance(result, dict) else ""
+    )
+    if not error_type:
+        return ""
+    return str(STEP_ERRORS.get(error_type, error_type))
 
 
 def case_file(run: AgentRun | None) -> dict | None:
