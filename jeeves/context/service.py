@@ -847,7 +847,7 @@ def pending_embeddings() -> int:
 
 
 def sync_sources(*, full: bool = False) -> int:
-    """Sync every enabled source connection (today: Outline). Returns the number synced."""
+    """Sync every enabled Outline connection. Returns the number synced."""
     from jeeves.connections.models import Connection
 
     from . import outline
@@ -855,5 +855,22 @@ def sync_sources(*, full: bool = False) -> int:
     count = 0
     for connection in Connection.objects.filter(enabled=True, kind=Connection.Kind.OUTLINE):
         outline.sync(connection, full=full)
+        count += 1
+    return count
+
+
+def sync_github(*, full: bool = False) -> int:
+    """Sync wiki pages and issues of every enabled GitHub connection that names repositories
+    (ADR 0105). A connection without ``repos`` is only the code research's token and is left
+    alone. Returns the number synced."""
+    from jeeves.connections.models import Connection
+
+    from . import github
+
+    count = 0
+    for connection in Connection.objects.filter(enabled=True, kind=Connection.Kind.GITHUB):
+        if not github.repos(connection):
+            continue
+        github.sync(connection, full=full)
         count += 1
     return count

@@ -263,6 +263,10 @@ def sync_sources() -> None:
     context.sync_sources()
 
 
+def sync_github() -> None:
+    context.sync_github()
+
+
 def condense_experience() -> None:
     memory.condense_experience()
     # Facts without a vector (host was down, older facts) are embedded here, one batch an

@@ -103,6 +103,9 @@ class SyncState(models.Model):
     last_sync_at = models.DateTimeField(_("Letzter Abgleich"), null=True, blank=True)
     last_full_at = models.DateTimeField(_("Letzter Vollabgleich"), null=True, blank=True)
     documents = models.PositiveIntegerField(_("Dokumente"), default=0)
+    # Cursor per part of the source where one is not enough, e.g. per GitHub repository
+    # (ADR 0105): ``{"owner/repo": "<updated_at of the last issue read>"}``.
+    cursors = models.JSONField(_("Stand je Teil"), default=dict, blank=True)
     error_type = models.CharField(_("Fehler"), max_length=100, blank=True)
 
     class Meta:

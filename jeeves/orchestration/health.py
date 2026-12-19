@@ -228,7 +228,7 @@ def check_budget() -> list[Finding]:
 
 
 def check_sources() -> list[Finding]:
-    """Synced sources (Outline): the last sync left no error."""
+    """Synced sources (Outline, GitHub): the last sync left no error."""
     found = []
     for state in SyncState.objects.select_related("connection").filter(connection__enabled=True):
         key, label = f"sync:{state.connection.slug}", f"Abgleich {state.connection.name}"

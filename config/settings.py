@@ -218,6 +218,15 @@ JEEVES_EMBEDDINGS_HTTP_TIMEOUT = 45
 # Most characters of a source's text handed to a skill (ADR 0028).
 JEEVES_CONTEXT_TEXT_MAX_CHARS = 60_000
 JEEVES_OUTLINE_FULL_SYNC_HOURS = 24
+# GitHub wiki pages (docs/wiki) and issues as context sources (ADR 0105), schedule
+# ``jeeves:sync-github``. The sync runs with the short cluster timeout: no new request once the
+# budget is spent; budget plus one request stays below the cluster timeout (contract test).
+JEEVES_GITHUB_SYNC_MINUTES = env.int("JEEVES_GITHUB_SYNC_MINUTES", default=15)
+JEEVES_GITHUB_SYNC_BUDGET_SECONDS = 45
+JEEVES_GITHUB_HTTP_TIMEOUT = 20
+JEEVES_GITHUB_FULL_SYNC_HOURS = 24
+# Comments of one issue that go into its text (the first page holds at most 100).
+JEEVES_GITHUB_COMMENTS_MAX = 50
 # Images and scans without a text layer are read by this skill through the AI gateway
 # (ADR 0047). Empty switches vision off; model and effort are chosen in the skill.
 JEEVES_VISION_SKILL = env("JEEVES_VISION_SKILL", default="read-image")

@@ -138,6 +138,11 @@ Contract tests that guard these rules are named after the rule
     suggested step as the hint; the mail butler hands no request to KiGis as a task (ADR 0069).
   - Outline is read-only: `OutlineClient` sends only allow-listed reading endpoints (its API is
     POST-only, so the verb proves nothing). Sync is incremental with a daily full pass (ADR 0029).
+  - GitHub wiki pages (the repository's `docs/wiki`, the wiki is only its mirror) and issues of
+    the repositories in the `github` connection's `config.repos` are context sources, read only:
+    `GitHubClient` sends only `GET` to allow-listed reading paths, nothing is written to GitHub.
+    Schedule `jeeves:sync-github` with its own time budget, a cursor per repository, a daily full
+    pass; a failed repository keeps its sources (ADR 0105).
   - Memory is written only through `jeeves.memory`; durable facts only after confirmation.
     A skill may only *propose* facts (`remember`); a person confirms them in the app.
     Code skips proposals like a known fact or about newsletters and marketing, and keeps the richer

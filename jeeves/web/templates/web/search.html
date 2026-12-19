@@ -3,7 +3,7 @@
 {% block content %}
 <section class="card">
   <h2>{% translate "Suche" %}</h2>
-  <p class="muted small">{% translate "Sucht überall: Mails, Dateien und Outline im Kontext, dazu Vorgänge, Aufgaben, Support-Fälle, Recherchen und das Gedächtnis. Stichwörter findet Jeeves wörtlich, Fragen nach ihrer Bedeutung." %}</p>
+  <p class="muted small">{% translate "Sucht überall: Mails, Dateien, Outline und GitHub (Wiki, Issues) im Kontext, dazu Vorgänge, Aufgaben, Support-Fälle, Recherchen und das Gedächtnis. Stichwörter findet Jeeves wörtlich, Fragen nach ihrer Bedeutung." %}</p>
   <form method="get" action="{% url 'web:search' %}">
     <div class="btns"><input type="search" name="q" value="{{ query }}" placeholder="{% translate 'z. B. „Allianz“ oder „Was habe ich mit der Allianz zu tun?“' %}" style="flex:1" autofocus><button class="btn primary">{% translate "Suchen" %}</button></div>
   </form>
@@ -16,7 +16,7 @@
 {% if result.sources or result.weak_sources %}
 <section class="card">
   <h2>{% translate "Kontext" %}<span class="count">{{ result.sources|length }}</span></h2>
-  <p class="muted small">{% translate "Mails, Dateien und Outline-Dokumente, nach Relevanz." %}</p>
+  <p class="muted small">{% translate "Mails, Dateien, Outline-Dokumente und GitHub-Wiki/-Issues, nach Relevanz." %}</p>
   {% for hit in result.sources %}{% include "web/_search_hit.html" with hit=hit only %}
   {% empty %}<p class="muted">{% translate "Kein deutlicher Treffer." %}</p>{% endfor %}
   <div class="btns" style="margin-top:8px"><a class="btn" href="{% url 'web:context' %}?q={{ query|urlencode }}">{% if result.weak_sources %}{% blocktranslate count n=result.weak_sources %}Alle Treffer mit Filtern (dazu {{ n }} schwacher){% plural %}Alle Treffer mit Filtern (dazu {{ n }} schwache){% endblocktranslate %}{% else %}{% translate "Alle Treffer mit Filtern" %}{% endif %} →</a></div>

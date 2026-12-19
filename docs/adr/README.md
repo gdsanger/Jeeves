@@ -81,6 +81,7 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0090](0090-letters-and-uploads-as-word.md) | Letters and uploads as Word in the sender's brand | Proposed |
 | [0099](0099-context-labels-set-by-a-person.md) | A person sets a source's context labels, and they stay | Accepted |
 | [0098](0098-files-attached-to-a-mail-before-approval.md) | Files are attached to a mail before approval, by a person | Proposed |
+| [0105](0105-github-wiki-and-issues-as-context.md) | GitHub wiki pages and issues as context sources | Proposed |
 | [0104](0104-case-worker-works-a-todo.md) | The case worker works a todo to its end; a mail goes only to the recipient the person picks | Proposed |
 | [0103](0103-conversations-on-a-matter.md) | A conversation on a matter is analysed; its points are taken over by a click | Proposed |
 | [0102](0102-case-worker-reads-with-tools.md) | The case worker looks things up with reading tools and the code research | Proposed |

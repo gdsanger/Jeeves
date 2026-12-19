@@ -326,6 +326,8 @@ KIND_LABELS = {
     "mail": _("Mail"),
     "upload": _("Datei"),
     "outline": _("Outline"),
+    "github_wiki": _("Wiki"),
+    "github_issue": _("GitHub-Issue"),
     "todo": _("Aufgabe"),
     "reference": _("Verweis"),
     "research": _("Web-Recherche"),
