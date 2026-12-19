@@ -21,7 +21,7 @@ result_schema:
   additionalProperties: false
 actions:
   - name: create_issue
-    connection: github-issues
+    connection: {from: repo_owner, path: github_repo}
     tool: create_issue
     arguments:
       repo: {from: rule, path: github_repo}

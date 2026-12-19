@@ -145,7 +145,8 @@ Contract tests that guard these rules are named after the rule
     Schedule `jeeves:sync-github` with its own time budget, a cursor per repository, a daily full
     pass; a failed repository keeps its sources (ADR 0105).
   - GitHub issues are created only by the built-in tool `create_issue` of a `gh_issues`
-    connection (own token, Issues only) behind the tool gate; the repository is a target
+    connection (own token, Issues only, one per owner, picked by code from the repository's
+    owner, never guessed) behind the tool gate; the repository is a target
     argument from a rule (support rule `issue_target: github` + `github_repo`, or a rule of
     `todo-to-github-issue`), never from a model. The read-only `github` token never writes. A
     case links its GitHub issue from the action's output and reads its state from the synced

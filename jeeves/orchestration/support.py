@@ -60,6 +60,7 @@ from jeeves.ai.models import AiCall
 from jeeves.approvals import service as approvals
 from jeeves.approvals.models import Proposal
 from jeeves.audit import service as audit
+from jeeves.connections import github_issues
 from jeeves.connections.models import Connection, MailMessage, Tool
 from jeeves.context import service as context_service
 from jeeves.context.models import Source
@@ -850,7 +851,13 @@ def _propose_github_issue(case: SupportCase, found: dict) -> Proposal:
     repo = found.get("github_repo")
     if not code_research.valid_repo(repo):
         raise OfferError("Keine Regel nennt das GitHub-Repository.", reason="missing_rule")
-    connection = settings.JEEVES_GITHUB_ISSUES_CONNECTION
+    chosen = github_issues.connection_for(repo)
+    if chosen is None:
+        raise OfferError(
+            "Keine Verbindung zum Anlegen von GitHub-Issues passt zu diesem Repository.",
+            reason="unknown_tool",
+        )
+    connection = chosen.slug
     tool = _tool(connection, GITHUB_TOOL)
     if tool is None:
         raise OfferError("GitHub create_issue ist nicht im Katalog.", reason="unknown_tool")

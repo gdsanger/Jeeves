@@ -17,12 +17,19 @@ to GitHub, decided per product.
   slug from `JEEVES_GITHUB_ISSUES_CONNECTION` (`github-issues`). Its secret is a fine-grained
   token with *Issues: read and write* only. The `github` connection stays read-only for the code
   research and the context sync; no token that can write ever reaches a clone.
+- **One connection per owner.** A fine-grained token belongs to one owner (Christian's user or
+  an organisation such as GDS-Crypto-SERVICES), so there may be several `gh_issues`
+  connections. `config.owners` and `config.repos` say which repositories one serves; the tool
+  refuses any other. `connection_for(repo)` picks by code: the one connection that names the
+  repository's owner or the repository; the default connection only if it names neither. Two
+  that claim it, or none, pick nothing and the proposal is refused. Skills declare this as
+  `connection: {from: repo_owner, path: <rule target>}`: the repository comes from a rule, the
+  connection follows from it.
 - **One built-in tool behind the gate.** `create_issue` (`jeeves.connections.github_issues`)
   takes `repo`, `title`, `body` and nothing else (no labels, assignees, milestones). It is in
   the catalogue like an MCP tool, blocked until a person classifies it as *write*, counts
   against the daily write limit and is never retried. `repo` is preset as target argument, so
-  it comes from a rule, never from a model. `config.repos` on the connection, if set, is an
-  allow-list the tool checks itself. It returns `repo`, `number` and `url`.
+  it comes from a rule, never from a model. It returns `repo`, `number` and `url`.
 - **Support rules choose the target.** A support rule (ADR 0086) gets `issue_target`; `github`
   sends the case's issue to the rule's `github_repo` (the same repository the code research
   reads), Agira's project and type are then not needed. Without it, or with `agira`, nothing
@@ -48,6 +55,7 @@ to GitHub, decided per product.
 
 ## Consequences
 
-- Setup: a `gh_issues` connection with its token, "Werkzeuge abgleichen", classify
+- Setup: per owner a `gh_issues` connection with its token and `config.owners` (the default
+  one may leave it out while it is the only one), "Werkzeuge abgleichen", classify
   `create_issue` as *write*; per product a support rule with "Issues gehen nach: GitHub"; for
   todos a rule of `todo-to-github-issue`.

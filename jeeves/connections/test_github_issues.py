@@ -101,3 +101,44 @@ class GitHubIssueToolTests(TestCase):
             tools = self.tools(lambda r, s=status: httpx.Response(s, json={}))
             result = tools.call_tool("create_issue", {"repo": "a/b", "title": "t"})
             self.assertEqual(result.structured["error"], reason)
+
+
+@override_settings(JEEVES_ENCRYPTION_KEYS=[KEY])
+class ConnectionPerOwnerTests(TestCase):
+    """One fine-grained token per owner: code picks the connection by the repository's owner."""
+
+    def conn(self, slug, **config):
+        c = Connection.objects.create(
+            name=slug, slug=slug, kind=Connection.Kind.GITHUB_ISSUES, config=config
+        )
+        Tool.objects.create(
+            connection=c,
+            name="create_issue",
+            schema_hash="x",
+            classification=Tool.Classification.WRITE,
+            target_args=["repo"],
+        )
+        return c
+
+    def test_owner_or_repository_decides_and_the_default_only_names_nothing(self):
+        from jeeves.connections.github_issues import connection_for
+
+        default = self.conn("github-issues")
+        self.assertEqual(connection_for("gdsanger/Kalle"), default)
+        gds = self.conn("github-gds", owners=["GDS-Crypto-SERVICES"])
+        self.assertEqual(connection_for("gds-crypto-services/Trader"), gds)
+        self.assertEqual(connection_for("gdsanger/Kalle"), default)
+        default.config = {"owners": ["gdsanger"]}
+        default.save()
+        self.assertEqual(connection_for("gdsanger/Kalle"), default)
+        self.assertIsNone(connection_for("fremd/Repo"))  # nobody serves it
+        self.conn("github-zwei", repos=["gdsanger/Kalle"])
+        self.assertIsNone(connection_for("gdsanger/Kalle"))  # two claim it: no guess
+        self.assertIsNone(connection_for("../x"))
+
+    def test_tool_refuses_an_owner_its_connection_does_not_serve(self):
+        gds = self.conn("github-gds", owners=["GDS-Crypto-SERVICES"])
+        gds.set_secret("t")
+        tools = GitHubIssueTools(gds, http=httpx.Client(transport=httpx.MockTransport(None)))
+        result = tools.call_tool("create_issue", {"repo": "gdsanger/Kalle", "title": "t"})
+        self.assertEqual(result.structured["error"], "repo_not_allowed")

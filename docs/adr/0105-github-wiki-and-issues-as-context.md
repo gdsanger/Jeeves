@@ -24,7 +24,9 @@ the context Christian needs now.
   (`/user/repos`, archived ones left out), listed again on every run, so a new project is read
   without a config change; an entry naming one repository wins over the wildcard for it (its
   own labels, wiki folder or issues switch). Which repositories that is stays the token's
-  choice: a fine-grained token sees only those it was given. Without `repos` nothing is synced and the connection stays what it was.
+  choice: a fine-grained token sees only those it was given, and only of its one owner; an
+  organisation's repositories are read through a second connection of kind `github` with its
+  own token (every enabled `github` connection with `repos` is synced). Without `repos` nothing is synced and the connection stays what it was.
   The token needs *Contents: read* (already there) and *Issues: read*.
 - **Read only, by allow-list.** `jeeves.connections.github.GitHubClient` sends only `GET` to
   six reading paths of the REST API (the token's repository list, repository, contents, git
