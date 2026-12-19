@@ -93,6 +93,14 @@ SYSTEM = {
         "cron": None,
         "args": None,
     },
+    # GitHub wiki pages and issues as context (ADR 0105): reads only, own time budget.
+    "jeeves:sync-github": {
+        "func": "jeeves.orchestration.jobs.sync_github",
+        "schedule_type": Schedule.MINUTES,
+        "minutes": settings.JEEVES_GITHUB_SYNC_MINUTES,
+        "cron": None,
+        "args": None,
+    },
     "jeeves:experience": {
         "func": "jeeves.orchestration.jobs.condense_experience",
         "schedule_type": Schedule.HOURLY,

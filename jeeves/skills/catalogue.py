@@ -84,7 +84,9 @@ def _readme() -> str:
 
 
 def _skill_line(skill) -> str:
-    tools = sorted({f"{a.connection or '{mailbox}'}/{a.tool}" for a in skill.actions})
+    tools = sorted(
+        {f"{a.connection or '{' + a.connection_by + '}'}/{a.tool}" for a in skill.actions}
+    )
     parts = [
         f"- {skill.name}",
         f"label={skill.label!r}" if skill.label else "",
@@ -162,11 +164,14 @@ def review(name: str, jeeves_yaml: str, *, catalogue: Catalogue | None = None) -
         if not isinstance(tool_name, str):
             continue
         if isinstance(connection, dict):
-            # ``{from: mailbox, ...}``: one of the Microsoft 365 connections, chosen per mail.
-            slugs = [s for s, kind in catalogue.connections.items() if kind == Connection.Kind.M365]
+            # ``{from: mailbox, ...}``: one of the Microsoft 365 connections, chosen per mail;
+            # ``{from: repo_owner, ...}``: one of the GitHub issue connections, per owner.
+            by_owner = connection.get("from") == "repo_owner"
+            kind = Connection.Kind.GITHUB_ISSUES if by_owner else Connection.Kind.M365
+            slugs = [s for s, k in catalogue.connections.items() if k == kind]
             entries = [catalogue.tools.get((s, tool_name)) for s in slugs]
             entries = [e for e in entries if e is not None]
-            label = f"Postfach-Verbindung/{tool_name}"
+            label = f"{'GitHub-Issue' if by_owner else 'Postfach'}-Verbindung/{tool_name}"
         elif isinstance(connection, str):
             entries = [e for e in [catalogue.tools.get((connection, tool_name))] if e]
             label = f"{connection}/{tool_name}"

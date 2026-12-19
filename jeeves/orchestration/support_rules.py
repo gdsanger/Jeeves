@@ -2,7 +2,8 @@
 
 A support rule is an ordinary ``Rule`` (ADR 0023) of the skill ``support-case`` in one fixed
 shape: one condition ``result.product eq <product>`` and an effect with targets only
-(``agira_project``, ``agira_type``, ``github_repo``, optionally ``github_ref``). The rules engine
+(``agira_project``, ``agira_type``, ``github_repo``, optionally ``github_ref``, and
+``issue_target: github`` when the issue goes to GitHub instead of Agira, ADR 0106). The rules engine
 reads it like every other rule; this module only writes that shape, so nothing about how targets
 are decided changes.
 
@@ -14,6 +15,8 @@ are decided changes.
 - **Repository:** typed as ``owner/repo`` or left empty. Empty takes the repository Agira names
   on the chosen project, decided by code when the rule is saved; the stored rule always holds
   the value it acts on.
+- **Issue target:** Agira (default) needs project and type; GitHub needs the repository, which
+  is then both the code research's and the issue's target. Agira's fields are optional then.
 - **One rule per product** (case-insensitive), so it is clear which rule a case follows.
 - Rules in any other shape (more conditions, a category, ``*``) are shown but left to the
   admin; this page never rewrites a rule it did not write.
@@ -35,7 +38,7 @@ from jeeves.skills.sources import agira_item_type_list, agira_project_list
 from . import support
 
 PRODUCT_FIELD = "result.product"
-TARGET_KEYS = ("agira_project", "agira_type", "github_repo", "github_ref")
+TARGET_KEYS = ("agira_project", "agira_type", "github_repo", "github_ref", "issue_target")
 PRODUCT_MAX = 100
 NAME_PREFIX = "Support: "
 
@@ -55,6 +58,7 @@ class SupportRule:
     agira_type: int | None = None
     github_repo: str = ""
     github_ref: str = ""
+    issue_target: str = support.AGIRA
 
     @property
     def pk(self) -> int:
@@ -84,6 +88,7 @@ def parse(rule: Rule) -> SupportRule:
         and set(effect) <= {"targets"}
         and isinstance(effect.get("targets", {}), dict)
         and set(effect.get("targets", {})) <= set(TARGET_KEYS)
+        and effect.get("targets", {}).get("issue_target", support.AGIRA) in support.ISSUE_TARGETS
     )
     if shape:
         product = conditions[0]["value"]
@@ -97,6 +102,7 @@ def parse(rule: Rule) -> SupportRule:
         agira_type=_positive_int(targets.get("agira_type")),
         github_repo=repo if isinstance(repo, str) else "",
         github_ref=ref if isinstance(ref, str) else "",
+        issue_target=support.issue_target(targets),
     )
 
 
@@ -141,6 +147,7 @@ def _check(
     github_ref: str,
     lists: dict,
     exclude: int | None,
+    issue_target: str = support.AGIRA,
 ) -> dict:
     product = " ".join((product or "").split())
     if not product or len(product) > PRODUCT_MAX:
@@ -149,27 +156,36 @@ def _check(
     if other is not None and other.pk != exclude:
         raise SupportRuleError("A rule for this product exists.", reason="duplicate")
 
-    projects = lists.get("projects")
-    if isinstance(projects, str):
-        raise SupportRuleError(f"Agira projects {projects}.", reason="agira_unavailable")
-    project_id = _positive_int(agira_project)
-    project = next((p for p in projects if p["id"] == project_id), None)
-    if project is None:
-        raise SupportRuleError("Unknown Agira project.", reason="agira_project")
+    if issue_target not in support.ISSUE_TARGETS:
+        raise SupportRuleError("Unknown issue target.", reason="issue_target")
+    github = issue_target == support.GITHUB
+    project_id, type_id, project = _positive_int(agira_project), _positive_int(agira_type), None
+    if not github or project_id is not None or type_id is not None:
+        # Agira is the target, or the person picked Agira values anyway: check them.
+        projects = lists.get("projects")
+        if isinstance(projects, str):
+            raise SupportRuleError(f"Agira projects {projects}.", reason="agira_unavailable")
+        project = next((p for p in projects if p["id"] == project_id), None)
+        if project is None:
+            raise SupportRuleError("Unknown Agira project.", reason="agira_project")
+        types = lists.get("types")
+        if type_id is None or (
+            isinstance(types, list) and not any(t["id"] == type_id for t in types)
+        ):
+            raise SupportRuleError("Unknown Agira item type.", reason="agira_type")
 
-    types = lists.get("types")
-    type_id = _positive_int(agira_type)
-    if type_id is None or (isinstance(types, list) and not any(t["id"] == type_id for t in types)):
-        raise SupportRuleError("Unknown Agira item type.", reason="agira_type")
-
-    repo = (github_repo or "").strip() or project.get("github_repo") or ""
-    if repo and not code_research.valid_repo(repo):
+    repo = (github_repo or "").strip() or (project or {}).get("github_repo") or ""
+    if (repo or github) and not code_research.valid_repo(repo):
         raise SupportRuleError("Invalid repository.", reason="github_repo")
     ref = (github_ref or "").strip()
     if not code_research.valid_ref(ref):
         raise SupportRuleError("Invalid branch.", reason="github_ref")
 
-    targets = {"agira_project": project_id, "agira_type": type_id}
+    targets = {}
+    if project_id is not None:
+        targets.update(agira_project=project_id, agira_type=type_id)
+    if github:
+        targets["issue_target"] = support.GITHUB
     if repo:
         targets["github_repo"] = repo
     if ref:
@@ -185,6 +201,7 @@ def save(
     agira_type,
     github_repo: str = "",
     github_ref: str = "",
+    issue_target: str = support.AGIRA,
     enabled: bool = True,
     rule: SupportRule | None = None,
     lists: dict | None = None,
@@ -201,6 +218,7 @@ def save(
         github_ref=github_ref,
         lists=lists if lists is not None else choices(by_user),
         exclude=rule.pk if rule else None,
+        issue_target=issue_target or support.AGIRA,
     )
     with transaction.atomic():
         stored = rule.rule if rule else Rule(skill=support.skill_name())

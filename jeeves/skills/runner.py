@@ -188,6 +188,23 @@ def _mailbox_connection(path: str, inputs: dict, trusted_inputs: dict | None) ->
     return slug
 
 
+def _repo_owner_connection(path: str, targets: dict) -> str:
+    """Slug of the ``gh_issues`` connection that serves the repository a rule gives at ``path``
+    (ADR 0106). Only a rule names the repository, never a model or an input."""
+    from jeeves.connections.github_issues import connection_for
+
+    if path not in targets:
+        raise ActionResolutionError(
+            f"No rule provides target {path!r}.", reason="missing_rule_target"
+        )
+    connection = connection_for(targets[path])
+    if connection is None:
+        raise ActionResolutionError(
+            "No GitHub issue connection serves this repository.", reason="unknown_connection"
+        )
+    return connection.slug
+
+
 def resolve_action(
     spec: ActionSpec,
     *,
@@ -202,9 +219,12 @@ def resolve_action(
     Target arguments sourced from ``input`` are then read from the trusted inputs (the task's
     own inputs) only, so a model can never choose a target (ADR 0025).
     """
-    connection = spec.connection or _mailbox_connection(
-        spec.connection_from, inputs, trusted_inputs
-    )
+    if spec.connection:
+        connection = spec.connection
+    elif spec.connection_by == "repo_owner":
+        connection = _repo_owner_connection(spec.connection_from, targets)
+    else:
+        connection = _mailbox_connection(spec.connection_from, inputs, trusted_inputs)
     tool = Tool.objects.filter(connection__slug=connection, name=spec.tool).first()
     if tool is None:
         raise ActionResolutionError(

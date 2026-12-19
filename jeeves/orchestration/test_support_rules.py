@@ -108,6 +108,33 @@ class SupportRuleServiceTest(TestCase):
         )
         self.assertEqual(item.agira_type, 12)
 
+    def test_github_target_needs_the_repository_but_no_agira_project(self):
+        with self.assertRaises(support_rules.SupportRuleError) as ctx:
+            self.save(product="Kalle", agira_project=None, agira_type=None, issue_target="github")
+        self.assertEqual(ctx.exception.reason, "github_repo")
+        item = self.save(
+            product="Kalle",
+            agira_project=None,
+            agira_type=None,
+            issue_target="github",
+            github_repo="gdsanger/Kalle",
+        )
+        self.assertTrue(item.managed)
+        self.assertEqual(item.issue_target, "github")
+        self.assertEqual(
+            decide(_facts("Kalle"), default_category="C").targets,
+            {"issue_target": "github", "github_repo": "gdsanger/Kalle"},
+        )
+        # Agira values picked anyway are still checked and kept.
+        item = self.save(product="Jeeves", issue_target="github", github_repo="", agira_type=1)
+        self.assertEqual(
+            (item.issue_target, item.agira_project, item.github_repo),
+            ("github", 25, "gdsanger/Jeeves"),
+        )
+        with self.assertRaises(support_rules.SupportRuleError) as ctx:
+            self.save(product="X", issue_target="jira")
+        self.assertEqual(ctx.exception.reason, "issue_target")
+
     def test_one_rule_per_product_case_insensitive(self):
         first = self.save()
         with self.assertRaises(support_rules.SupportRuleError) as caught:
@@ -263,11 +290,26 @@ class SupportRulePageTest(TestCase):
         page = self.client.get(reverse("web:support_rules"))
         self.assertContains(page, "Issue-Typ (Nr.)")
 
-    def test_no_form_without_project_list(self, choices):
+    def test_without_project_list_only_github_rules_are_saved(self, choices):
         choices.return_value = {"projects": "nicht verfügbar", "types": TYPES}
-        page = self.client.get(reverse("web:support_rules"))
-        self.assertContains(page, "Ohne die Projektliste")
-        self.assertNotContains(page, "Regel anlegen</button>")
+        url = reverse("web:support_rules")
+        page = self.client.get(url)
+        self.assertContains(page, "Ohne die Projektliste lassen sich nur Regeln mit Ziel GitHub")
+        page = self.client.post(url, {"product": "Kalle", "issue_target": "agira"})
+        self.assertContains(page, "Die Agira-Projekte sind gerade nicht abrufbar.")
+        response = self.client.post(
+            url,
+            {
+                "product": "Kalle",
+                "issue_target": "github",
+                "github_repo": "gdsanger/Kalle",
+                "enabled": "on",
+            },
+        )
+        self.assertRedirects(response, url)
+        item = support_rules.for_product("Kalle")
+        self.assertEqual((item.issue_target, item.github_repo), ("github", "gdsanger/Kalle"))
+        self.assertContains(self.client.get(url), "GitHub")
 
     def test_rule_missing_card_links_here(self, _choices):
         case = SupportCase.objects.create(

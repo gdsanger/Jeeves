@@ -99,9 +99,8 @@ TRACKING_FIELDS = [
 ]
 
 
-def created_item(case: SupportCase) -> int | None:
-    """The id of the Agira item the case's issue proposal created, read from the executed
-    ``create_item`` action's output. ``None`` until the proposal ran successfully."""
+def _created_output(case: SupportCase) -> dict | None:
+    """Output of the case's executed issue action, ``None`` until it ran successfully."""
     proposal = support.issue_proposal(case)
     if (
         proposal is None
@@ -115,13 +114,59 @@ def created_item(case: SupportCase) -> int | None:
     ).first()
     if execution is None or not isinstance(execution.output, dict):
         return None
-    return _positive_int(execution.output.get("id"))
+    return execution.output
+
+
+def created_item(case: SupportCase) -> int | None:
+    """The id of the Agira item the case's issue proposal created, read from the executed
+    ``create_item`` action's output. ``None`` until the proposal ran successfully."""
+    output = _created_output(case)
+    return _positive_int(output.get("id")) if output else None
+
+
+def created_github_issue(case: SupportCase) -> tuple[str, str] | None:
+    """``("owner/repo#n", url)`` of the GitHub issue the case's proposal created (ADR 0106),
+    read from the executed ``create_issue`` action's output."""
+    from jeeves.connections.github import valid_repo
+
+    output = _created_output(case)
+    if not output:
+        return None
+    repo, number = output.get("repo"), _positive_int(output.get("number"))
+    if not valid_repo(repo) or number is None:
+        return None
+    url = str(output.get("url") or "")
+    if not url.startswith(f"https://github.com/{repo}/issues/"):
+        url = f"https://github.com/{repo}/issues/{number}"
+    return f"{repo}#{number}", url[:500]
+
+
+def _link_github(case: SupportCase) -> bool:
+    found = created_github_issue(case)
+    if found is None:
+        return False
+    with transaction.atomic():
+        locked = SupportCase.objects.select_for_update().get(pk=case.pk)
+        if locked.agira_issue or locked.github_issue:
+            return False
+        locked.github_issue, locked.github_issue_url = found
+        locked.save(update_fields=["github_issue", "github_issue_url", "updated_at"])
+        audit.record(
+            action="orchestration.support_github_linked",
+            on_behalf_of=locked.on_behalf_of,
+            object_urn=locked.urn,
+            details={"origin": "created"},
+        )
+    case.refresh_from_db()
+    return True
 
 
 def link_created_issue(case: SupportCase) -> bool:
     """Link the issue the case's own proposal created. Never over a link the person set."""
-    if case.agira_issue or not case.issue_proposal_urn:
+    if case.agira_issue or case.github_issue or not case.issue_proposal_urn:
         return False
+    if _link_github(case):
+        return True
     item_id = created_item(case)
     if item_id is None:
         return False
@@ -146,7 +191,9 @@ def link_created_issue(case: SupportCase) -> bool:
 def link_created_issues() -> int:
     """Link every case whose issue proposal has run but which has no issue yet (code only)."""
     linked = 0
-    pending = SupportCase.objects.filter(agira_issue__isnull=True).exclude(issue_proposal_urn="")
+    pending = SupportCase.objects.filter(agira_issue__isnull=True, github_issue="").exclude(
+        issue_proposal_urn=""
+    )
     for case in pending:
         linked += link_created_issue(case)
     return linked

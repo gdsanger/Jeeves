@@ -81,7 +81,9 @@ class ActionSpec:
     of a mail URN or a mailbox URN: the action then goes to the connection of the mailbox that
     mail came from (or of that mailbox), so the same skill serves every Microsoft 365 tenant
     (``connection: {from: mailbox, path: mail_urn}``). The path is read like a target argument:
-    never from model output.
+    never from model output. ``{from: repo_owner, path: <rule target>}`` (ADR 0106) instead
+    takes the GitHub repository a rule gives and goes to the ``gh_issues`` connection that
+    serves its owner.
     """
 
     name: str
@@ -89,6 +91,10 @@ class ActionSpec:
     tool: str
     arguments: dict[str, ArgumentSource]
     connection_from: str = ""
+    connection_by: str = "mailbox"  # "mailbox" or "repo_owner"
+
+
+CONNECTION_SOURCES = ("mailbox", "repo_owner")
 
 
 @dataclass(frozen=True)
@@ -231,12 +237,12 @@ def _lint_actions(actions, problems: list[str]) -> None:
         if isinstance(connection, dict):
             if (
                 set(connection) != {"from", "path"}
-                or connection.get("from") != "mailbox"
+                or connection.get("from") not in CONNECTION_SOURCES
                 or not isinstance(connection.get("path"), str)
                 or not connection.get("path")
             ):
                 problems.append(
-                    f"{where}.connection must be a slug or {{from: mailbox, path: <input path>}}."
+                    f"{where}.connection must be a slug or {{from: mailbox | repo_owner, path: …}}."
                 )
         elif not isinstance(connection, str) or not connection:
             problems.append(f"{where}.connection is required.")
@@ -371,6 +377,9 @@ def load(name: str) -> Skill:
             name=a["name"],
             connection=a["connection"] if isinstance(a["connection"], str) else "",
             connection_from=a["connection"]["path"] if isinstance(a["connection"], dict) else "",
+            connection_by=(
+                a["connection"]["from"] if isinstance(a["connection"], dict) else "mailbox"
+            ),
             tool=a["tool"],
             arguments={
                 arg: ArgumentSource("value", value=spec["value"])

@@ -139,7 +139,7 @@
     {% if 'reanalyse' in offered %}<form method="post" action="{% url 'web:source_action' source.urn 'neu-analysieren' %}" class="inline" id="aktion-reanalyse">{% csrf_token %}<button class="btn">{% translate "Neu analysieren" %}</button></form>{% endif %}
     {% if 'remove' in offered %}<form method="post" action="{% url 'web:source_action' source.urn 'entfernen' %}" class="inline" id="aktion-remove" onsubmit="return confirm('{% translate "Aus dem Kontext von Jeeves entfernen? Das Original bleibt erhalten." %}')">{% csrf_token %}<button class="btn no">{% if mail and attachments %}{% translate "Aus dem Kontext entfernen (mit Anhängen)" %}{% else %}{% translate "Aus dem Kontext entfernen" %}{% endif %}</button></form>{% endif %}
   </div>
-  {% if 'remove' in offered %}<p class="muted small">{% if mail %}{% translate "Entfernen betrifft nur Jeeves: die Mail bleibt in Outlook." %}{% elif upload %}{% translate "Entfernen betrifft nur die Suche: die Datei bleibt gespeichert und abrufbar." %}{% else %}{% translate "Entfernen betrifft nur Jeeves: das Dokument bleibt in Outline." %}{% endif %}</p>{% endif %}
+  {% if 'remove' in offered %}<p class="muted small">{% if mail %}{% translate "Entfernen betrifft nur Jeeves: die Mail bleibt in Outlook." %}{% elif upload %}{% translate "Entfernen betrifft nur die Suche: die Datei bleibt gespeichert und abrufbar." %}{% elif source.kind == 'outline' %}{% translate "Entfernen betrifft nur Jeeves: das Dokument bleibt in Outline." %}{% else %}{% translate "Entfernen betrifft nur Jeeves: die Seite bleibt auf GitHub." %}{% endif %}</p>{% endif %}
 </section>
 {% endif %}
 
@@ -186,7 +186,7 @@
 <section class="card">
   <h2>{% translate "Volltext" %}</h2>
   {% if text %}
-    {% if source.kind == 'outline' %}<div class="prose md">{{ text|markdown }}</div>{% else %}<blockquote class="raw">{{ text|linebreaksbr }}</blockquote>{% endif %}
+    {% if source.kind == 'outline' or source.kind == 'github_wiki' or source.kind == 'github_issue' %}<div class="prose md">{{ text|markdown }}</div>{% else %}<blockquote class="raw">{{ text|linebreaksbr }}</blockquote>{% endif %}
   {% else %}<p class="muted">{% translate "Kein Text im Kontext." %}</p>{% endif %}
 </section>
 {% endblock %}

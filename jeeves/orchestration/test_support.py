@@ -222,6 +222,76 @@ class SupportCaseTests(SupportBase):
         with self.assertRaises(OfferError):
             support.propose_issue(case, by_user=self.user)
 
+    def test_issue_goes_to_github_when_the_rule_says_so(self):
+        from jeeves.approvals.models import ActionExecution
+        from jeeves.orchestration import support_agira
+
+        gh = Connection.objects.create(
+            name="GitHub-Issues", slug="github-issues", kind=Connection.Kind.GITHUB_ISSUES
+        )
+        Tool.objects.create(
+            connection=gh,
+            name="create_issue",
+            schema_hash="x",
+            classification=Tool.Classification.WRITE,
+            target_args=["repo"],
+        )
+        case = self.worked_out()
+        self.rule(issue_target="github")
+        self.assertEqual(support.missing_rule(case), ["github_repo"])
+        with self.assertRaises(OfferError) as ctx:
+            support.propose_issue(case, by_user=self.user)
+        self.assertEqual(ctx.exception.reason, "missing_rule")
+        Rule.objects.all().delete()
+        self.rule(issue_target="github", github_repo="gdsanger/Agira")
+        self.assertEqual(support.missing_rule(case), [])  # no Agira project or type needed
+        proposal = support.propose_issue(case, by_user=self.user)
+        action = proposal.actions[0]
+        self.assertEqual((action["connection"], action["tool"]), ("github-issues", "create_issue"))
+        self.assertEqual(
+            action["arguments"],
+            {
+                "repo": "gdsanger/Agira",
+                "title": "Export liefert leere Datei",
+                "body": GOOD["issue_description"],
+            },
+        )
+        self.assertEqual(action["target_args"], ["repo"])
+        self.assertEqual(proposal.category, "C")
+
+        # Once it ran, code links the created issue from the action's output.
+        Proposal.objects.filter(pk=proposal.pk).update(status=Proposal.Status.EXECUTED)
+        ActionExecution.objects.create(
+            proposal=proposal,
+            index=0,
+            name="create_issue",
+            status=ActionExecution.Status.OK,
+            output={"repo": "gdsanger/Agira", "number": 9, "url": "https://evil.example/x"},
+        )
+        case.refresh_from_db()
+        self.assertTrue(support_agira.link_created_issue(case))
+        case.refresh_from_db()
+        self.assertEqual(case.github_issue, "gdsanger/Agira#9")
+        self.assertEqual(case.github_issue_url, "https://github.com/gdsanger/Agira/issues/9")
+        self.assertIsNone(case.agira_issue)
+        self.assertEqual(support.github_progress(case)["state"], "")
+        Source.objects.create(
+            urn="github:issue:gdsanger:Agira:9",
+            kind="github_issue",
+            title="Agira #9: Export",
+            status="indexed",
+            metadata={"state": "closed"},
+        )
+        self.assertEqual(support.github_progress(case)["state"], "closed")
+        with self.assertRaises(OfferError) as ctx:
+            support.propose_issue(case, by_user=self.user)
+        self.assertEqual(ctx.exception.reason, "already_linked")
+        page = self.client
+        page.force_login(self.user)
+        response = page.get(reverse("web:support_case", args=[case.pk]))
+        self.assertContains(response, "Stand auf GitHub")
+        self.assertContains(response, "gdsanger/Agira#9")
+
     def test_answer_goes_to_the_sender_as_a_draft(self):
         case = self.worked_out()
         proposal = support.propose_answer(case, by_user=self.user)

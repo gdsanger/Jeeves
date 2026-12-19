@@ -62,7 +62,7 @@ MAIL_FILE_SKILL = "source-mail-with-file"
 FORWARD_SKILL = "forward-mail"
 REPLY_SKILL = "mail-reply-draft"
 BUTLER_AGENT = "mail-butler"
-REMOVABLE = ("mail", "upload", "outline")
+REMOVABLE = ("mail", "upload", "outline", "github_wiki", "github_issue")
 ADVICE_OPTIONS_MAX = 3
 HINT_MAX = 1000
 PLAIN_WORD_TYPES = (".txt", ".md", ".markdown", ".html", ".htm")
@@ -95,7 +95,12 @@ KIND_OPTIONS = {
     "mail": ["reply", "forward", "letter", "offers", "todo", "reanalyse", "remove", "nothing"],
     "upload": ["share", "answer_mail", "letter", "offers", "todo", "remove", "nothing"],
     "outline": ["share", "todo", "nothing"],
+    "github_wiki": ["share", "todo", "nothing"],
+    "github_issue": ["share", "todo", "nothing"],
 }
+# Sources whose original is a page on the web (Outline, GitHub): a mail about them carries
+# the link, and their text is Markdown.
+LINKED_KINDS = ("outline", "github_wiki", "github_issue")
 
 
 class SourceError(Exception):
@@ -514,7 +519,7 @@ def mail_about(
         **_hint(hint),
     }
     url = str((source.metadata or {}).get("url") or "")
-    if source.kind == "outline" and url.startswith("https://"):
+    if source.kind in LINKED_KINDS and url.startswith("https://"):
         inputs["link"] = url[:1000]
     skill = MAIL_SKILL
     if attach:

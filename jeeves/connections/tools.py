@@ -130,7 +130,8 @@ def call_tool(
 
 
 def client_for(connection: Connection):
-    """The tool client of a connection: MCP, or Jeeves' built-in Microsoft 365 or web tools."""
+    """The tool client of a connection: MCP, or Jeeves' built-in Microsoft 365, web or GitHub
+    issue tools."""
     if connection.kind == Connection.Kind.M365:
         from .m365_tools import M365Tools
 
@@ -139,23 +140,29 @@ def client_for(connection: Connection):
         from .web import WebTools
 
         return WebTools(connection)
+    if connection.kind == Connection.Kind.GITHUB_ISSUES:
+        from .github_issues import GitHubIssueTools
+
+        return GitHubIssueTools(connection)
     return McpClient.for_connection(connection)
 
 
 def sync_connection_tools(connection: Connection, *, on_behalf_of, client=None):
     """Fetch the tool list of a connection and update the catalogue.
 
-    Built-in Microsoft 365 tools come with their target arguments preset (ADR 0035); they are
-    still blocked until a person classifies them."""
+    Built-in Microsoft 365 and GitHub issue tools come with their target arguments preset
+    (ADR 0035, ADR 0106); they are still blocked until a person classifies them."""
     from .catalogue import sync_tools
 
     client = client or client_for(connection)
     report = sync_tools(connection, client.list_tools(), on_behalf_of=on_behalf_of)
+    preset: dict = {}
     if connection.kind == Connection.Kind.M365:
-        from .m365_tools import TARGET_ARGS
-
-        for tool in Tool.objects.filter(connection=connection, name__in=list(TARGET_ARGS)):
-            if tool.target_args != TARGET_ARGS[tool.name]:
-                tool.target_args = TARGET_ARGS[tool.name]
-                tool.save(update_fields=["target_args"])
+        from .m365_tools import TARGET_ARGS as preset
+    elif connection.kind == Connection.Kind.GITHUB_ISSUES:
+        from .github_issues import TARGET_ARGS as preset
+    for tool in Tool.objects.filter(connection=connection, name__in=list(preset)):
+        if tool.target_args != preset[tool.name]:
+            tool.target_args = preset[tool.name]
+            tool.save(update_fields=["target_args"])
     return report
