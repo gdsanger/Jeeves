@@ -220,7 +220,11 @@ def collect(user, *, show_titles: bool = False) -> list[Case]:
             body = n.reason or _("Jeeves meldet eine Störung.")
             cases.append(Case(HEALTH, [key], body, reverse("web:control_room") + "#gesundheit"))
         elif n.source == HOUSE_SOURCE:
-            body = _("Im Haus meldet sich eine Störung.")
+            body = (
+                _("Im Haus wartet ein Update auf dich.")
+                if (n.data or {}).get("kind") == "update"
+                else _("Im Haus meldet sich eine Störung.")
+            )
             cases.append(Case(HOUSE, [key], body, reverse("web:house")))
         else:
             cases.append(

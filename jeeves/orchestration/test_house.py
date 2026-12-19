@@ -218,6 +218,69 @@ class UpdateTests(Base):
         self.assertIn("house-updates", notices.BOARD_SOURCES)
         self.assertNotIn(notice, notices.open_notices(self.user))
 
+    def update_notice(self, *, days, security=False):
+        notice = Notice.objects.create(
+            source="house-updates",
+            key="update:update.shelly_firmware:2.1.1",
+            title="Shelly Firmware",
+            reason="Update verfügbar",
+            detail="2.0.0 → 2.1.1",
+            data={"entity_id": "update.shelly_firmware", "security": security},
+            on_behalf_of=self.user,
+            last_seen_at=timezone.now(),
+        )
+        Notice.objects.filter(pk=notice.pk).update(
+            first_seen_at=timezone.now() - timedelta(days=days)
+        )
+        return notice
+
+    def test_a_security_update_is_marked_from_the_vendors_words(self):
+        fake = FakeHA(
+            updates=[entity("update.shelly_firmware")],
+            records=[
+                record(
+                    "update.shelly_firmware",
+                    installed_version="2.0.0",
+                    latest_version="2.1.1",
+                    release_summary="Fixes CVE-2026-1234 and other security issues",
+                )
+            ],
+        )
+        self.poll(fake, UPDATES)
+        notice = Notice.objects.get(source="house-updates")
+        self.assertTrue(notice.data["security"])
+        self.assertEqual(notice.reason, "Sicherheitsupdate")
+
+    def test_a_fresh_update_stays_off_braucht_dich(self):
+        self.update_notice(days=3)
+        self.poll(FakeHA(records=[backup_ok()]))
+        self.assertFalse(Notice.objects.filter(source="house").exists())
+
+    def test_an_old_or_security_update_needs_the_person_and_resolves_with_it(self):
+        waiting = self.update_notice(days=15)
+        self.poll(FakeHA(records=[backup_ok()]))
+        notice = Notice.objects.get(source="house")
+        self.assertEqual(notice.reason, "Update wartet seit 15 Tagen")
+        self.assertEqual(notice.data["kind"], "update")
+        self.assertIn(notice, notices.open_notices(self.user))
+        # Installed: the board notice resolves, and with it the one under "Braucht dich".
+        waiting.resolved_at = timezone.now()
+        waiting.save()
+        self.poll(FakeHA(records=[backup_ok()]))
+        notice.refresh_from_db()
+        self.assertIsNotNone(notice.resolved_at)
+        Notice.objects.all().delete()
+        self.update_notice(days=0, security=True)
+        self.poll(FakeHA(records=[backup_ok()]))
+        self.assertEqual(Notice.objects.get(source="house").reason, "Sicherheitsupdate")
+
+    def test_the_waiting_time_is_configurable(self):
+        self.conn.config["update_max_days"] = 30
+        self.conn.save()
+        self.update_notice(days=15)
+        self.poll(FakeHA(records=[backup_ok()]))
+        self.assertFalse(Notice.objects.filter(source="house").exists())
+
 
 class PayloadTests(TestCase):
     def test_structured_and_wrapped_answers_are_read(self):
@@ -340,15 +403,42 @@ class EnergyTests(Base):
         )
         fake = self.fake()
         with mock.patch("jeeves.connections.tools.client_for", return_value=fake):
-            self.assertIsNotNone(house.run_energy())
-            self.assertIsNone(house.run_energy())
+            self.assertEqual(len(house.run_energy()), 1)
+            self.assertEqual(house.run_energy(), [])
         self.assertEqual(EnergyReport.objects.count(), 1)
+        self.assertEqual(len([c for c in fake.calls if c[0] == "ha_get_history"]), 1)
+
+    def stored(self, month):
+        return EnergyReport.objects.create(
+            on_behalf_of=self.user, month=month, import_kwh=1, created_at=timezone.now()
+        )
+
+    def test_the_schedule_fills_a_missing_month_between_reports(self):
+        # Reports exist for the last month and three months back (e.g. built by click); the
+        # two months between are missing. One has statistics, the other has none.
+        gap, empty = house.add_months(self.month, -1), house.add_months(self.month, -2)
+        self.stored(self.month)
+        self.stored(house.add_months(self.month, -3))
+        fake = self.fake()  # statistics for self.month, gap and last year only
+        with mock.patch("jeeves.connections.tools.client_for", return_value=fake):
+            built = house.run_energy()
+        self.assertEqual([r.month for r in built], [gap])
+        self.assertEqual(built[0].import_kwh, Decimal("703.550"))
+        self.assertFalse(EnergyReport.objects.filter(month=empty).exists())
+        # Months before the oldest report are never chased.
+        self.assertEqual(house.missing_months(self.user, self.month), [empty])
+
+    def test_a_failed_read_stops_the_fill_until_the_next_hour(self):
+        self.stored(house.add_months(self.month, -3))
+        fake = FakeHA(records=self.prices, fail={"ha_get_history"})
+        with mock.patch("jeeves.connections.tools.client_for", return_value=fake):
+            self.assertEqual(house.run_energy(), [])
         self.assertEqual(len([c for c in fake.calls if c[0] == "ha_get_history"]), 1)
 
     def test_nothing_runs_without_a_meter_or_before_one_on_the_first(self):
         self.conn.config.pop("energy")
         self.conn.save()
-        self.assertIsNone(house.run_energy())
+        self.assertEqual(house.run_energy(), [])
         first = timezone.make_aware(datetime(2026, 12, 1, 0, 30))
         self.assertIsNone(house.due_month(first))
         self.assertEqual(house.due_month(first + timedelta(hours=1)), date(2026, 11, 1))
@@ -405,8 +495,56 @@ class ShownTests(Base):
             self.assertEqual(push.run(), {"house": 1})
         payload = send.call_args.args[3]
         self.assertEqual(payload["title"], "Haus")
+        self.assertEqual(payload["body"], "Im Haus meldet sich eine Störung.")
         self.assertNotIn("Papierstau", json.dumps(payload, ensure_ascii=False))
         self.assertEqual(PushItem.objects.get().kind, "house")
+
+    def test_a_waiting_update_is_pushed_as_an_update(self):
+        prefs = push.settings_for(self.user)
+        prefs.quiet_from = prefs.quiet_until = None
+        prefs.baseline_at = timezone.now()
+        prefs.save()
+        PushSubscription.objects.create(
+            on_behalf_of=self.user,
+            endpoint="https://fcm.googleapis.com/fcm/send/x",
+            p256dh="p",
+            auth="a",
+            label="iPhone",
+        )
+        Notice.objects.create(
+            source="house",
+            key="update:update.shelly_firmware:2.1.1",
+            title="Shelly Firmware",
+            reason="Sicherheitsupdate",
+            data={"kind": "update"},
+            on_behalf_of=self.user,
+            last_seen_at=timezone.now(),
+        )
+        with (
+            mock.patch("jeeves.orchestration.push.webpush.configured", return_value=True),
+            mock.patch(
+                "jeeves.connections.webpush.send", return_value=webpush.Result(webpush.OK, 201)
+            ) as send,
+        ):
+            push.run()
+        payload = send.call_args.args[3]
+        self.assertEqual(payload["body"], "Im Haus wartet ein Update auf dich.")
+        self.assertNotIn("Shelly", json.dumps(payload, ensure_ascii=False))
+
+    def test_house_page_stacks_the_energy_table_on_a_phone(self):
+        self.conn.config["energy"] = {"import": "sensor.bezug"}
+        self.conn.save()
+        EnergyReport.objects.create(
+            on_behalf_of=self.user,
+            month=date(2026, 10, 1),
+            import_kwh=676,
+            cost=Decimal("230.71"),
+            created_at=timezone.now(),
+        )
+        self.client.force_login(self.user)
+        page = self.client.get(reverse("web:house"))
+        self.assertContains(page, 'class="stack-table"')
+        self.assertContains(page, 'data-label="Kosten" class="num">230,71 €')
 
     def test_house_page_and_hiding_a_problem(self):
         self.client.force_login(self.user)

@@ -13,11 +13,13 @@ Two things are built from it, both by code, no model:
   (``problem``, ``safety``, ``smoke``, ``gas``, ``carbon_monoxide``, ``moisture``, ``heat``)
   that is on for a while, and a Home Assistant backup that failed or is too old, count towards
   "Braucht dich", reach the briefing and are pushed as their own kind. Available updates are a
-  board watch: briefing and house page only, never a push.
+  board watch: briefing and house page only. Only a security update or one offered for more
+  than two weeks joins the problems under "Braucht dich" (ADR 0107).
 - **The monthly energy report** (``run_energy``, schedule ``jeeves:energy``): energy drawn from
   and fed into the grid in the last month from the recorder's monthly statistics, priced with
   the current values of two price helpers, stored as ``EnergyReport`` and kept in the context
-  under the label ``privat``. Built once per month; a failed read is tried again next hour.
+  under the label ``privat``. Built once per month; a failed read is tried again next hour, and
+  a month missing between the oldest report and the last one is filled in (ADR 0107).
 
 Which entities count is configuration of the connection (``config``), never a model's choice.
 """
@@ -62,6 +64,10 @@ PROBLEM_CLASSES = {
 ENTITY_RE = re.compile(r"^[a-z_]+\.[a-z0-9_]{1,200}$")
 DEFAULT_MIN_MINUTES = 10
 DEFAULT_BACKUP_MAX_HOURS = 48
+DEFAULT_UPDATE_MAX_DAYS = 14
+# Words in an update's title or release summary that mark it as a security fix. Home Assistant
+# has no flag for that; code reads the vendor's own words, no model.
+SECURITY_RE = re.compile(r"security|sicherheit|vulnerab|\bcve-\d", re.IGNORECASE)
 SEARCH_LIMIT = 200
 STATE_BATCH = 100
 ENERGY_UNITS = {"wh": Decimal("0.001"), "kwh": Decimal(1), "mwh": Decimal(1000)}
@@ -300,7 +306,33 @@ def collect_problems(conn: Connection, user) -> tuple[list[NoticeData], bool] | 
         notice = _backup(conn, records.get(backup_entity), now)
         if notice:
             found.append(notice)
+    found += waiting_updates(conn, user, now)
     return found, complete
+
+
+def waiting_updates(conn: Connection, user, now: datetime) -> list[NoticeData]:
+    """Updates that need the person after all (ADR 0107): a security fix, or one that has been
+    offered for longer than ``update_max_days`` (default 14). Read from the open notices of the
+    board watch ``house-updates``, no further call; it resolves here once the update is gone
+    from there. Any other update stays on the board and in the briefing."""
+    max_days = _int(_config(conn).get("update_max_days"), DEFAULT_UPDATE_MAX_DAYS)
+    found = []
+    for notice in updates(user).order_by("first_seen_at", "pk"):
+        security = bool((notice.data or {}).get("security"))
+        days = (now - notice.first_seen_at).days
+        if not security and days < max_days:
+            continue
+        found.append(
+            NoticeData(
+                key=notice.key,
+                title=notice.title,
+                reason="Sicherheitsupdate" if security else f"Update wartet seit {days} Tagen",
+                detail=notice.detail,
+                url=notice.url,
+                data={**(notice.data or {}), "kind": "update"},
+            )
+        )
+    return found
 
 
 def collect_updates(conn: Connection, user) -> tuple[list[NoticeData], bool] | None:
@@ -323,14 +355,23 @@ def collect_updates(conn: Connection, user) -> tuple[list[NoticeData], bool] | N
         attributes = record.get("attributes") if isinstance(record.get("attributes"), dict) else {}
         installed = str(attributes.get("installed_version") or "")[:40]
         latest = str(attributes.get("latest_version") or "")[:40]
+        security = any(
+            SECURITY_RE.search(str(attributes.get(name) or ""))
+            for name in ("title", "release_summary")
+        )
         found.append(
             NoticeData(
                 key=f"update:{entity_id}:{latest}"[:200],
                 title=_name(record, str(entity.get("friendly_name") or entity_id)),
-                reason="Update verfügbar",
+                reason="Sicherheitsupdate" if security else "Update verfügbar",
                 detail=f"{installed} → {latest}" if installed and latest else "",
                 url=_link(conn, entity_id),
-                data={"entity_id": entity_id, "installed": installed, "latest": latest},
+                data={
+                    "entity_id": entity_id,
+                    "installed": installed,
+                    "latest": latest,
+                    "security": security,
+                },
             )
         )
     return found, complete
@@ -586,22 +627,46 @@ def due_month(now: datetime | None = None) -> date | None:
     return add_months(month_start(local.date()), -1)
 
 
-def run_energy() -> EnergyReport | None:
-    """Schedule ``jeeves:energy`` (hourly): build last month's report if it is missing."""
+BACKFILL_MONTHS = 12
+
+
+def missing_months(user, due: date) -> list[date]:
+    """Months a report is missing for, newest first: the due month and every gap between it and
+    the oldest stored report (at most ``BACKFILL_MONTHS`` back). Months before the first report
+    are never chased: Home Assistant may have no statistics for them."""
+    stored = set(EnergyReport.objects.filter(on_behalf_of=user).values_list("month", flat=True))
+    oldest = max(min(stored, default=due), add_months(due, -BACKFILL_MONTHS + 1))
+    months, month = [], due
+    while month >= oldest:
+        if month not in stored:
+            months.append(month)
+        month = add_months(month, -1)
+    return months
+
+
+def run_energy() -> list[EnergyReport]:
+    """Schedule ``jeeves:energy`` (hourly): build last month's report if it is missing, and any
+    month missing between it and the oldest report (e.g. a month whose run failed or that was
+    skipped while reports were built by hand). A failed read stops the run; the next hour tries
+    again. A month without statistics is skipped this hour."""
     conn = connection()
     if energy_setup(conn) is None:
-        return None
+        return []
     user = principal()
-    month = due_month()
-    if month is None or EnergyReport.objects.filter(on_behalf_of=user, month=month).exists():
-        return None
-    try:
-        return build(month, user=user, conn=conn)
-    except EnergyError as exc:
-        logger.warning("Energy report %s not built: %s", month, exc.reason)
-    except IntegrityError:  # built by a parallel run
-        pass
-    return None
+    due = due_month()
+    if due is None:
+        return []
+    built = []
+    for month in missing_months(user, due):
+        try:
+            built.append(build(month, user=user, conn=conn))
+        except EnergyError as exc:
+            logger.warning("Energy report %s not built: %s", month, exc.reason)
+            if exc.reason != "no_statistics":
+                break
+        except IntegrityError:  # built by a parallel run
+            pass
+    return built
 
 
 def latest_report(user, *, within_days: int | None = None) -> EnergyReport | None:
