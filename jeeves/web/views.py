@@ -2490,6 +2490,7 @@ SUPPORT_RULE_PROBLEMS = {
     "agira_type": gettext_lazy("Diesen Issue-Typ kennt Agira nicht."),
     "github_repo": gettext_lazy("Das Repository muss die Form owner/repo haben."),
     "github_ref": gettext_lazy("Dieser Branch-Name ist ungültig."),
+    "issue_target": gettext_lazy("Unbekanntes Ziel für Issues."),
     "not_managed": gettext_lazy("Diese Regel wird im Admin gepflegt."),
 }
 
@@ -2577,6 +2578,7 @@ def support_rule(request, pk: int):
                 "agira_type": item.agira_type,
                 "github_repo": item.github_repo,
                 "github_ref": item.github_ref,
+                "issue_target": item.issue_target,
                 "enabled": item.enabled,
             },
         )
@@ -2692,6 +2694,7 @@ def support_case(request, pk: int):
     else:
         form = SupportCaseForm(instance=case)
     missing = support.missing_rule(case) if case.status == SupportCase.Status.READY else []
+    issue_target = support.issue_target(support.targets(case))
     mailboxes = [] if case.is_mail else outgoing_mail.senders()
     return render(
         request,
@@ -2725,6 +2728,8 @@ def support_case(request, pk: int):
             "research_error_text": SUPPORT_ERRORS.get(case.research_error, case.research_error),
             "source_link": _source_link(case.source_urn),
             "agira": support_agira.progress(case),
+            "issue_target": issue_target,
+            "github": support.github_progress(case),
             "agira_link_form": SupportAgiraLinkForm(),
             "agira_error_text": SUPPORT_AGIRA_ERRORS.get(case.agira_error, case.agira_error),
         },

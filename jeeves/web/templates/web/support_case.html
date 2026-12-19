@@ -24,7 +24,7 @@
   <div class="btns">
     {% if case.is_open %}
       {% if case.status == "ready" %}
-        {% if case.issue_title and not case.agira_issue %}<form method="post" action="{% url 'web:support_action' case.pk 'issue' %}" class="inline">{% csrf_token %}<button class="btn primary"{% if 'agira_project' in missing_rule or 'agira_type' in missing_rule %} disabled{% endif %}>{% translate "Issue in Agira vorschlagen" %}</button></form>{% endif %}
+        {% if case.issue_title and not case.agira_issue and not case.github_issue %}<form method="post" action="{% url 'web:support_action' case.pk 'issue' %}" class="inline">{% csrf_token %}{% if issue_target == 'github' %}<button class="btn primary"{% if 'github_repo' in missing_rule %} disabled{% endif %}>{% translate "Issue in GitHub vorschlagen" %}</button>{% else %}<button class="btn primary"{% if 'agira_project' in missing_rule or 'agira_type' in missing_rule %} disabled{% endif %}>{% translate "Issue in Agira vorschlagen" %}</button>{% endif %}</form>{% endif %}
         {% if case.is_mail and case.answer_text %}<form method="post" action="{% url 'web:support_action' case.pk 'antwort' %}" class="inline">{% csrf_token %}<button class="btn">{% translate "Antwort als Entwurf vorschlagen" %}</button></form>{% endif %}
         {% if not case.is_mail and case.answer_text and has_mailboxes %}<a class="btn" href="#antwort-mail">{% translate "Antwort als Mail vorschlagen" %}</a>{% endif %}
       {% endif %}
@@ -57,7 +57,17 @@
   </div>
 </section>{% endif %}
 
-{% if not case.agira_issue and case.status != "analysing" %}<section class="card">
+{% if github %}<section class="card" id="github">
+  <h2>{% translate "Stand auf GitHub" %}</h2>
+  <div class="s">
+    {% if github.url %}<a class="tag" href="{{ github.url }}" target="_blank" rel="noopener noreferrer">{{ github.ref }} ↗</a>{% else %}<span class="tag">{{ github.ref }}</span>{% endif %}
+    {% if github.state == 'open' %}<span class="tag status-pending">{% translate "Offen" %}</span>{% elif github.state == 'closed' %}<span class="tag ok">{% translate "Geschlossen" %}</span>{% endif %}
+    {% if github.title %}<span class="small">{% if github.source_urn %}<a href="{% url 'web:source' github.source_urn %}">{{ github.title }}</a>{% else %}{{ github.title }}{% endif %}</span>{% endif %}
+  </div>
+  {% if not github.state %}<p class="muted small">{% translate "Den Stand liest Jeeves aus dem GitHub-Abgleich. Ist das Repository dort noch nicht eingetragen, steht hier nur der Link." %}</p>{% endif %}
+</section>{% endif %}
+
+{% if not case.agira_issue and not case.github_issue and issue_target != 'github' and case.status != "analysing" %}<section class="card">
   <h2>{% translate "Mit Agira-Issue verknüpfen" %}</h2>
   <p class="muted small">{% translate "Ein Issue, das „Issue in Agira vorschlagen“ anlegt, verknüpft Jeeves von selbst. Gibt es das Issue schon, trag hier seine Nummer ein; der Fall zeigt dann dessen Stand." %}</p>
   <form method="post" action="{% url 'web:support_agira_link' case.pk %}" class="inline">{% csrf_token %}{{ agira_link_form.item }} <button class="btn">{% translate "Verknüpfen" %}</button></form>

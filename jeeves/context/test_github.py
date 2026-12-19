@@ -31,6 +31,7 @@ class FakeGitHub:
         self.comments: dict[tuple[str, int], list[dict]] = {}
         self.requests: list[httpx.Request] = []
         self.fail: set[str] = set()
+        self.visible: list[dict] = []
 
     def client(self, connection) -> GitHubClient:
         return GitHubClient(connection, http=httpx.Client(transport=httpx.MockTransport(self)))
@@ -44,6 +45,10 @@ class FakeGitHub:
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         assert request.method == "GET"
+        if request.url.path == "/user/repos":
+            if getattr(self, "fail_listing", False):
+                return httpx.Response(500)
+            return httpx.Response(200, json=self.visible)
         parts = request.url.path.split("/")
         repo = f"{parts[2]}/{parts[3]}"
         if repo in self.fail:
@@ -137,15 +142,13 @@ class GitHubSyncTests(TestCase):
 
     def test_wiki_pages_are_indexed_with_their_wiki_link(self):
         state = self.sync()
-        home = Source.objects.get(urn="github:wiki:gdsanger/Kalle/docs/wiki/Home.md")
+        home = Source.objects.get(urn="github:wiki:gdsanger:Kalle:Home.md")
         self.assertEqual(home.kind, "github_wiki")
         self.assertEqual(home.title, "Kalle Wiki: Kalle")
         self.assertEqual(home.contexts, ["perculasoft"])
         self.assertEqual(home.metadata["url"], "https://github.com/gdsanger/Kalle/wiki")
         self.assertEqual(home.status, Source.Status.KEYWORDS_ONLY)  # embeddings follow later
-        nested = Source.objects.get(
-            urn="github:wiki:gdsanger/Kalle/docs/wiki/Betrieb/Deployment.md"
-        )
+        nested = Source.objects.get(urn="github:wiki:gdsanger:Kalle:Betrieb:Deployment.md")
         self.assertEqual(nested.title, "Kalle Wiki: Deployment")
         self.assertEqual(
             nested.metadata["url"], "https://github.com/gdsanger/Kalle/wiki/Deployment"
@@ -157,6 +160,21 @@ class GitHubSyncTests(TestCase):
         self.assertIn("Docker", service.text_for(nested.urn))
         self.assertTrue(service.search("Deployment Docker"))
 
+    def test_source_page_opens_for_wiki_pages_and_issues(self):
+        from django.urls import reverse
+
+        self.gh.issues["gdsanger/Kalle"] = [issue(1, "2026-12-02T10:00:00Z", body="**fett**")]
+        self.sync()
+        self.client.force_login(get_user_model().objects.get(username="christian"))
+        for urn in (
+            "github:wiki:gdsanger:Kalle:Betrieb:Deployment.md",
+            "github:issue:gdsanger:Kalle:1",
+        ):
+            page = self.client.get(reverse("web:source", args=[urn]))
+            self.assertEqual(page.status_code, 200, urn)
+        self.assertContains(page, "<strong>fett</strong>", html=False)  # Markdown, escaped first
+        self.assertContains(page, "GitHub-Issue")
+
     def test_unchanged_pages_are_not_fetched_again_and_gone_pages_are_removed(self):
         self.sync()
         fetched = self.gh.blobs()
@@ -167,7 +185,7 @@ class GitHubSyncTests(TestCase):
         self.sync()
         self.assertEqual(self.gh.blobs(), fetched + 1)
         self.assertFalse(Source.objects.filter(urn__contains="Deployment").exists())
-        self.assertIn("Neu.", service.text_for("github:wiki:gdsanger/Kalle/docs/wiki/Home.md"))
+        self.assertIn("Neu.", service.text_for("github:wiki:gdsanger:Kalle:Home.md"))
 
     def test_a_repository_without_wiki_folder_is_fine(self):
         self.gh.files["gdsanger/Kalle"] = {}
@@ -189,7 +207,7 @@ class GitHubSyncTests(TestCase):
             }
         ]
         state = self.sync()
-        one = Source.objects.get(urn="github:issue:gdsanger/Kalle#1")
+        one = Source.objects.get(urn="github:issue:gdsanger:Kalle:1")
         self.assertEqual(one.kind, "github_issue")
         self.assertEqual(one.title, "Kalle #1: Login hängt")
         self.assertEqual(one.metadata["state"], "open")
@@ -198,8 +216,8 @@ class GitHubSyncTests(TestCase):
         self.assertIn("Kommentar von claude", text)
         self.assertIn("Ursache: Cache", text)
         self.assertIn("Offen", text)
-        self.assertFalse(Source.objects.filter(urn="github:issue:gdsanger/Kalle#2").exists())
-        closed = Source.objects.get(urn="github:issue:gdsanger/Kalle#3")
+        self.assertFalse(Source.objects.filter(urn="github:issue:gdsanger:Kalle:2").exists())
+        closed = Source.objects.get(urn="github:issue:gdsanger:Kalle:3")
         self.assertEqual(closed.metadata["state"], "closed")
         self.assertEqual(state.cursors, {"gdsanger/Kalle": "2026-12-04T10:00:00Z"})
         self.assertEqual(state.documents, 4)  # two wiki pages, two issues
@@ -213,7 +231,7 @@ class GitHubSyncTests(TestCase):
         listed = [r for r in self.gh.requests if r.url.path.endswith("/issues")][-1]
         self.assertIn("since=2026-12-02T10", str(listed.url))
         self.assertEqual(self.gh.comment_calls(), calls)  # issue 1 unchanged
-        self.assertTrue(Source.objects.filter(urn="github:issue:gdsanger/Kalle#4").exists())
+        self.assertTrue(Source.objects.filter(urn="github:issue:gdsanger:Kalle:4").exists())
 
     def test_a_run_out_of_time_continues_where_it_stopped(self):
         self.gh.files["gdsanger/Kalle"] = {}
@@ -225,7 +243,7 @@ class GitHubSyncTests(TestCase):
             AuditEntry.objects.filter(action="context.github_synced", details__out_of_time=True)
         )
         state = self.sync()
-        self.assertTrue(Source.objects.filter(urn="github:issue:gdsanger/Kalle#1").exists())
+        self.assertTrue(Source.objects.filter(urn="github:issue:gdsanger:Kalle:1").exists())
         self.assertIsNotNone(state.last_full_at)
 
     def test_full_pass_removes_deleted_issues_and_unconfigured_repositories(self):
@@ -236,9 +254,9 @@ class GitHubSyncTests(TestCase):
         self.sync()
         self.gh.issues["gdsanger/Kalle"].pop(0)
         self.sync()  # incremental: nothing noticed
-        self.assertTrue(Source.objects.filter(urn="github:issue:gdsanger/Kalle#1").exists())
+        self.assertTrue(Source.objects.filter(urn="github:issue:gdsanger:Kalle:1").exists())
         self.sync(full=True)
-        self.assertFalse(Source.objects.filter(urn="github:issue:gdsanger/Kalle#1").exists())
+        self.assertFalse(Source.objects.filter(urn="github:issue:gdsanger:Kalle:1").exists())
         self.conn.config = {"repos": [{"repo": "gdsanger/Other", "issues": False}]}
         self.conn.save()
         state = self.sync(full=True)
@@ -255,9 +273,9 @@ class GitHubSyncTests(TestCase):
         state = self.sync(full=True)
         self.assertEqual(state.error_type, "forbidden")
         self.assertTrue(
-            Source.objects.filter(urn__startswith="github:wiki:gdsanger/Kalle/").exists()
+            Source.objects.filter(urn__startswith="github:wiki:gdsanger:Kalle:").exists()
         )
-        self.assertIn("neu", service.text_for("github:wiki:gdsanger/Zweit/docs/wiki/Home.md"))
+        self.assertIn("neu", service.text_for("github:wiki:gdsanger:Zweit:Home.md"))
         entry = AuditEntry.objects.filter(action="context.github_synced").first()
         self.assertEqual(entry.outcome, AuditEntry.Outcome.FAILED)
         self.assertEqual(
@@ -268,13 +286,13 @@ class GitHubSyncTests(TestCase):
         self.sync()
         from django.utils import timezone
 
-        urn = "github:wiki:gdsanger/Kalle/docs/wiki/Betrieb/Deployment.md"
+        urn = "github:wiki:gdsanger:Kalle:Betrieb:Deployment.md"
         Source.objects.filter(urn=urn).update(contexts=["privat"], contexts_set_at=timezone.now())
         self.gh.files["gdsanger/Kalle"]["docs/wiki/Betrieb/Deployment.md"] = "Neu per Podman."
         self.sync()
         self.assertEqual(Source.objects.get(urn=urn).contexts, ["privat"])
         self.assertIn("Podman", service.text_for(urn))
-        urn = "github:wiki:gdsanger/Kalle/docs/wiki/Home.md"
+        urn = "github:wiki:gdsanger:Kalle:Home.md"
         Source.objects.filter(urn=urn).update(status=Source.Status.REMOVED)
         self.gh.files["gdsanger/Kalle"]["docs/wiki/Home.md"] = "geändert"
         fetched = self.gh.blobs()
@@ -297,9 +315,46 @@ class GitHubSyncTests(TestCase):
         self.assertEqual([r.repo for r in github.repos(self.conn)], ["gdsanger/Kalle"])
         self.assertFalse(Source.objects.filter(kind="github_issue").exists())
         self.assertEqual(
-            Source.objects.get(urn="github:wiki:gdsanger/Kalle/docs/wiki/Home.md").contexts,
+            Source.objects.get(urn="github:wiki:gdsanger:Kalle:Home.md").contexts,
             ["privat"],
         )
+
+    def test_owner_wildcard_reads_every_visible_repository_of_that_owner(self):
+        self.conn.config = {
+            "contexts": ["perculasoft"],
+            "repos": ["gdsanger/*", {"repo": "gdsanger/Zweit", "contexts": ["privat"]}],
+        }
+        self.conn.save()
+        self.gh.visible = [
+            {"full_name": "gdsanger/Kalle"},
+            {"full_name": "gdsanger/Zweit"},
+            {"full_name": "gdsanger/Alt", "archived": True},
+            {"full_name": "fremd/Repo"},
+        ]
+        self.gh.files["gdsanger/Zweit"] = {"docs/wiki/Home.md": "Zweit"}
+        self.gh.files["gdsanger/Alt"] = {"docs/wiki/Home.md": "Alt"}
+        self.gh.files["fremd/Repo"] = {"docs/wiki/Home.md": "Fremd"}
+        state = self.sync()
+        self.assertEqual(state.error_type, "")
+        repos = set(Source.objects.values_list("metadata__repo", flat=True))
+        self.assertEqual(repos, {"gdsanger/Kalle", "gdsanger/Zweit"})
+        self.assertEqual(
+            Source.objects.get(urn="github:wiki:gdsanger:Kalle:Home.md").contexts, ["perculasoft"]
+        )
+        self.assertEqual(
+            Source.objects.get(urn="github:wiki:gdsanger:Zweit:Home.md").contexts, ["privat"]
+        )
+        # A repository the token no longer sees leaves with the next full pass.
+        self.gh.visible = [{"full_name": "gdsanger/Zweit"}]
+        self.sync(full=True)
+        repos = set(Source.objects.values_list("metadata__repo", flat=True))
+        self.assertEqual(repos, {"gdsanger/Zweit"})
+        # A failed listing removes nothing.
+        self.gh.visible = None
+        self.gh.fail_listing = True
+        state = self.sync(full=True)
+        self.assertEqual(state.error_type, "http_error")
+        self.assertTrue(Source.objects.filter(metadata__repo="gdsanger/Zweit").exists())
 
     def test_sync_github_leaves_a_connection_without_repos_alone(self):
         self.conn.config = {}
@@ -321,7 +376,7 @@ class GitHubClientTests(TestCase):
         for path in (
             "/repos/a/b/issues/1",
             "/repos/a/b/pulls",
-            "/user/repos",
+            "/user/keys",
             "/repos/a/b/git/refs",
             "/repos/a/b/issues/1/labels",
         ):

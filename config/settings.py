@@ -227,6 +227,9 @@ JEEVES_GITHUB_HTTP_TIMEOUT = 20
 JEEVES_GITHUB_FULL_SYNC_HOURS = 24
 # Comments of one issue that go into its text (the first page holds at most 100).
 JEEVES_GITHUB_COMMENTS_MAX = 50
+# Connection (kind "gh_issues", own token with Issues: read and write) that creates GitHub
+# issues for support cases and todos whose rule names GitHub as target (ADR 0106).
+JEEVES_GITHUB_ISSUES_CONNECTION = env("JEEVES_GITHUB_ISSUES_CONNECTION", default="github-issues")
 # Images and scans without a text layer are read by this skill through the AI gateway
 # (ADR 0047). Empty switches vision off; model and effort are chosen in the skill.
 JEEVES_VISION_SKILL = env("JEEVES_VISION_SKILL", default="read-image")

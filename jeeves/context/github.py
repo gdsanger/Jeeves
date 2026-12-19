@@ -7,8 +7,11 @@ issues. Jeeves reads both, never writes, and indexes them like Outline documents
 
 - Only repositories named in the connection's ``config["repos"]`` are read. An entry is
   ``"owner/repo"`` or ``{"repo": …, "contexts": […], "wiki": "docs/wiki", "issues": true}``;
-  ``wiki: ""`` or ``issues: false`` switches one part off. Labels come from the entry, else
-  from ``config["contexts"]``; a person's labels on a source win (ADR 0099).
+  ``wiki: ""`` or ``issues: false`` switches one part off. ``"owner/*"`` stands for every
+  repository of that owner the token can see (archived ones left out), read again on every
+  run, so a new project is picked up by itself; an entry naming one repository wins over the
+  wildcard for it, e.g. for its own labels. Labels come from the entry, else from
+  ``config["contexts"]``; a person's labels on a source win (ADR 0099).
 - Wiki: the folder is listed on every run (one request per folder); a page is fetched only
   when its blob ``sha`` changed. A page whose file is gone is removed at once.
 - Issues (never pull requests) are read oldest change first from a cursor per repository, so a
@@ -34,7 +37,13 @@ from django.utils import timezone
 
 from jeeves.audit import service as audit
 from jeeves.audit.models import AuditEntry
-from jeeves.connections.github import GitHubClient, GitHubError, valid_path, valid_repo
+from jeeves.connections.github import (
+    OWNER_WILDCARD,
+    GitHubClient,
+    GitHubError,
+    valid_path,
+    valid_repo,
+)
 from jeeves.connections.models import Connection
 from jeeves.core.principal import principal
 
@@ -61,6 +70,11 @@ class Repo:
     def name(self) -> str:
         return self.repo.split("/", 1)[1]
 
+    @property
+    def owner_wildcard(self) -> str:
+        match = OWNER_WILDCARD.match(self.repo)
+        return match.group(1) if match else ""
+
 
 class _OutOfTime(Exception):
     pass
@@ -74,7 +88,9 @@ def repos(connection: Connection) -> list[Repo]:
     for entry in config.get("repos") or []:
         if isinstance(entry, str):
             entry = {"repo": entry}
-        if not isinstance(entry, dict) or not valid_repo(entry.get("repo")):
+        if not isinstance(entry, dict) or not (
+            valid_repo(entry.get("repo")) or OWNER_WILDCARD.match(str(entry.get("repo")))
+        ):
             continue
         wiki = entry.get("wiki", DEFAULT_WIKI_PATH)
         wiki = str(wiki).strip("/") if wiki else ""
@@ -91,12 +107,41 @@ def repos(connection: Connection) -> list[Repo]:
     return list(found.values())
 
 
-def wiki_urn(repo: str, path: str) -> str:
-    return f"github:wiki:{repo}/{quote(path, safe='/')}"
+# URN ids hold no "/": the app's source route takes the URN as one path segment.
+def expand(configured: list[Repo], client: GitHubClient) -> list[Repo]:
+    """Replace ``owner/*`` entries by that owner's repositories the token can see. A
+    repository named on its own keeps its own entry."""
+    explicit = [r for r in configured if not r.owner_wildcard]
+    wildcards = {r.owner_wildcard.lower(): r for r in configured if r.owner_wildcard}
+    if not wildcards:
+        return explicit
+    named = {r.repo.lower() for r in explicit}
+    found = []
+    for row in client.repositories():
+        name = str(row.get("full_name") or "")
+        owner = name.split("/", 1)[0].lower()
+        if (
+            owner not in wildcards
+            or row.get("archived")
+            or not valid_repo(name)
+            or name.lower() in named
+        ):
+            continue
+        entry = wildcards[owner]
+        named.add(name.lower())
+        found.append(Repo(name, entry.contexts, entry.wiki, entry.issues))
+    return explicit + sorted(found, key=lambda r: r.repo.lower())
+
+
+def wiki_urn(repo: str, path: str, folder: str = DEFAULT_WIKI_PATH) -> str:
+    """``github:wiki:<owner>:<repo>:<path below the wiki folder, "/" as ":">``."""
+    rel = path[len(folder) + 1 :] if folder and path.startswith(folder + "/") else path
+    return f"github:wiki:{repo.replace('/', ':')}:{quote(rel, safe='/').replace('/', ':')}"
 
 
 def issue_urn(repo: str, number: int) -> str:
-    return f"github:issue:{repo}#{int(number)}"
+    """``github:issue:<owner>:<repo>:<number>``."""
+    return f"github:issue:{repo.replace('/', ':')}:{int(number)}"
 
 
 def wiki_url(repo: str, path: str) -> str:
@@ -188,7 +233,7 @@ class _Run:
         seen = set()
         for entry in files:
             path, sha = str(entry["path"]), str(entry.get("sha") or "")
-            urn = wiki_urn(repo.repo, path)
+            urn = wiki_urn(repo.repo, path, repo.wiki)
             seen.add(urn)
             source = Source.objects.filter(urn=urn).first()
             contexts = _contexts(repo, source)
@@ -292,6 +337,7 @@ def sync(
     run = None
     try:
         client = client or GitHubClient(connection)
+        configured = expand(configured, client)
     except GitHubError as exc:
         errors.append(("", exc.reason))
     if client is not None and not errors:

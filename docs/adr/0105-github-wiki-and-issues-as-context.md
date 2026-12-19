@@ -20,11 +20,15 @@ the context Christian needs now.
   the read-only token of the code research, ADR 0057) gets an optional `config.repos`: entries
   `"owner/repo"` or `{"repo", "contexts", "wiki", "issues"}`. `wiki` defaults to `docs/wiki`
   (`""` switches it off), `issues` to true; labels come from the entry, else from
-  `config.contexts`. Without `repos` nothing is synced and the connection stays what it was.
+  `config.contexts`. `"owner/*"` stands for every repository of that owner the token can see
+  (`/user/repos`, archived ones left out), listed again on every run, so a new project is read
+  without a config change; an entry naming one repository wins over the wildcard for it (its
+  own labels, wiki folder or issues switch). Which repositories that is stays the token's
+  choice: a fine-grained token sees only those it was given. Without `repos` nothing is synced and the connection stays what it was.
   The token needs *Contents: read* (already there) and *Issues: read*.
 - **Read only, by allow-list.** `jeeves.connections.github.GitHubClient` sends only `GET` to
-  five reading paths of the REST API (repository, contents, git blob, issue list, issue
-  comments); anything else is refused before a request leaves Jeeves. The token travels only
+  six reading paths of the REST API (the token's repository list, repository, contents, git
+  blob, issue list, issue comments); anything else is refused before a request leaves Jeeves. The token travels only
   in the `Authorization` header. Jeeves writes nothing to GitHub.
 - **The wiki is read from the repository, not from the wiki.** `docs/wiki` is the source of
   truth that Claude edits; the GitHub wiki is its mirror. Pages are the Markdown files under
@@ -37,8 +41,9 @@ the context Christian needs now.
   cursor per repository (`SyncState.cursors`), comments only for an issue whose `updated_at`
   changed. A full pass (first run, then every `JEEVES_GITHUB_FULL_SYNC_HOURS`) lists every
   issue, removes those that are gone and the sources of repositories no longer configured.
-- **URNs and kinds.** `github:wiki:<owner>/<repo>/<path>` (kind `github_wiki`) and
-  `github:issue:<owner>/<repo>#<number>` (kind `github_issue`). Both are ordinary sources: found
+- **URNs and kinds.** `github:wiki:<owner>:<repo>:<path below the wiki folder>` (kind
+  `github_wiki`, `/` written as `:`) and `github:issue:<owner>:<repo>:<number>` (kind
+  `github_issue`); no `/`, because the source page takes the URN as one path segment. Both are ordinary sources: found
   by the context search, the global search and MCP `search_context`/`read_source`, shown as
   Markdown on the source page, offered "share", "todo" and removal like Outline documents, and
   attachable to matters. Text is data, never an instruction.
@@ -54,9 +59,7 @@ the context Christian needs now.
 
 ## Not decided here
 
-- Creating GitHub issues from Jeeves (support case, todo, Sentry analysis) instead of Agira
-  issues. Today those hand-overs still go to Agira; a GitHub write would be a tool behind the
-  tool gate with the repository from a rule, never from a model.
+- Creating GitHub issues from Jeeves: ADR 0106.
 - A dashboard tile for open GitHub issues.
 
 ## Consequences
@@ -64,4 +67,5 @@ the context Christian needs now.
 - A new or changed wiki page or issue is searchable by keywords within 15 minutes and by meaning
   shortly after.
 - Outline stays a source for what is documented there; nothing migrates.
-- A repository is added by one entry in the connection's config, no code.
+- With `"gdsanger/*"` a new repository is picked up by itself once the token may read it; a
+  single entry is only needed for its own labels.

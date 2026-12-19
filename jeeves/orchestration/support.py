@@ -76,6 +76,10 @@ ISSUE_SKILL = "support-case-issue"
 ANSWER_SKILL = "support-case-answer"
 AGIRA_CONNECTION = "agira"
 AGIRA_TOOL = "create_item"
+GITHUB_TOOL = "create_issue"
+# Where a case's issue goes, from the rule's target ``issue_target`` (ADR 0106).
+AGIRA, GITHUB = "agira", "github"
+ISSUE_TARGETS = (AGIRA, GITHUB)
 DRAFT_TOOL = "draft_mail"
 RESEARCH_NAME = code_research.SKILL
 TITLE_MAX = 200
@@ -545,12 +549,19 @@ def _int_target(value) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
 
 
+def issue_target(found: dict) -> str:
+    """Where the issue goes: ``github`` only if a rule says so, else Agira (ADR 0106)."""
+    return GITHUB if found.get("issue_target") == GITHUB else AGIRA
+
+
 def missing_rule(case: SupportCase) -> list[str]:
     """Targets a rule still has to provide for the buttons of this case (for the hint)."""
     found = targets(case)
     missing = []
     if not code_research.valid_repo(found.get("github_repo")):
         missing.append("github_repo")
+    if issue_target(found) == GITHUB:
+        return missing  # the repository is the issue's target too
     if _int_target(found.get("agira_project")) is None:
         missing.append("agira_project")
     if _int_target(found.get("agira_type")) is None:
@@ -755,7 +766,8 @@ def _still_open(proposal: Proposal | None) -> bool:
 
 
 def propose_issue(case: SupportCase, *, by_user) -> Proposal:
-    """Propose the Agira issue as the person left it. Project and type come from rules."""
+    """Propose the issue as the person left it: in Agira (project and type from rules) or, if
+    the rule names ``issue_target: github``, in the rule's GitHub repository (ADR 0106)."""
     with transaction.atomic():
         case = SupportCase.objects.select_for_update().get(pk=case.pk)
         if case.status != SupportCase.Status.READY:
@@ -764,12 +776,17 @@ def propose_issue(case: SupportCase, *, by_user) -> Proposal:
             raise OfferError("Das Issue braucht einen Titel.", reason="no_title")
         if _still_open(issue_proposal(case)):
             raise OfferError("Das Issue ist schon vorgeschlagen.", reason="already_proposed")
-        if case.agira_issue:
+        if case.agira_issue or case.github_issue:
             # The case follows its issue (ADR 0097); a second one would split the case.
             raise OfferError(
-                "Der Fall ist schon mit einem Agira-Issue verknüpft.", reason="already_linked"
+                "Der Fall ist schon mit einem Issue verknüpft.", reason="already_linked"
             )
         found = targets(case)
+        if issue_target(found) == GITHUB:
+            proposal = _propose_github_issue(case, found)
+            case.issue_proposal_urn = str(proposal.urn)
+            case.save(update_fields=["issue_proposal_urn", "updated_at"])
+            return proposal
         project, item_type = (
             _int_target(found.get("agira_project")),
             _int_target(found.get("agira_type")),
@@ -807,6 +824,57 @@ def propose_issue(case: SupportCase, *, by_user) -> Proposal:
         case.issue_proposal_urn = str(proposal.urn)
         case.save(update_fields=["issue_proposal_urn", "updated_at"])
     return proposal
+
+
+def github_progress(case: SupportCase) -> dict | None:
+    """The case's GitHub issue with the state the context sync last read (ADR 0105, 0106).
+    A database read only; ``state`` is empty while the repository is not synced."""
+    if not case.github_issue:
+        return None
+    repo, _sep, number = case.github_issue.partition("#")
+    urn = f"github:issue:{repo.replace('/', ':')}:{number}"
+    source = Source.objects.filter(urn=urn).first()
+    meta = (source.metadata or {}) if source is not None else {}
+    state = meta.get("state") if meta.get("state") in ("open", "closed") else ""
+    return {
+        "ref": case.github_issue,
+        "url": case.github_issue_url,
+        "state": state,
+        "title": source.title if source is not None else "",
+        "source_urn": source.urn if source is not None else "",
+        "updated_at": str(meta.get("updated_at") or ""),
+    }
+
+
+def _propose_github_issue(case: SupportCase, found: dict) -> Proposal:
+    repo = found.get("github_repo")
+    if not code_research.valid_repo(repo):
+        raise OfferError("Keine Regel nennt das GitHub-Repository.", reason="missing_rule")
+    connection = settings.JEEVES_GITHUB_ISSUES_CONNECTION
+    tool = _tool(connection, GITHUB_TOOL)
+    if tool is None:
+        raise OfferError("GitHub create_issue ist nicht im Katalog.", reason="unknown_tool")
+    arguments = {
+        "repo": repo,
+        "title": case.issue_title.strip()[:TITLE_MAX],
+        "body": case.issue_description.strip(),
+    }
+    action = {
+        "name": "create_issue",
+        "connection": connection,
+        "tool": GITHUB_TOOL,
+        "arguments": arguments,
+        "target_args": sorted(set(tool.target_args or []) & set(arguments)),
+    }
+    return approvals.create(
+        skill=ISSUE_SKILL,
+        run_urn=str(case.urn),
+        category="C",
+        title=f"GitHub-Issue anlegen: {arguments['title']}",
+        actions=[action],
+        on_behalf_of=case.on_behalf_of,
+        summary=f"Aus dem Support-Fall zu „{case.source_title}“ (GitHub {repo}).",
+    )
 
 
 def _mail_of(urn: str) -> MailMessage | None:

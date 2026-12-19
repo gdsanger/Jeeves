@@ -23,6 +23,8 @@ class Connection(models.Model):
         OUTLINE = "outline", _("Outline (nur lesend)")
         # A read-only GitHub token for the code research (ADR 0057); no tools, no writes.
         GITHUB = "github", _("GitHub (nur lesend)")
+        # Its own token (Issues: read and write): creates GitHub issues, nothing else (ADR 0106).
+        GITHUB_ISSUES = "gh_issues", _("GitHub-Issues anlegen")
         # Web search (Brave Search API key as secret) and page fetching, read only (ADR 0087).
         WEB = "web", _("Websuche (Brave)")
 

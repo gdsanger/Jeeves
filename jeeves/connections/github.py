@@ -23,7 +23,9 @@ API = "https://api.github.com"
 PAGE_SIZE = 100
 REPO_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 # Reading paths only. A path that matches none of these never leaves Jeeves.
+OWNER_WILDCARD = re.compile(r"^([A-Za-z0-9_.-]+)/\*$")
 READ_PATHS = (
+    re.compile(r"^/user/repos$"),
     re.compile(r"^/repos/[^/]+/[^/]+$"),
     re.compile(r"^/repos/[^/]+/[^/]+/contents(/[^?#]*)?$"),
     re.compile(r"^/repos/[^/]+/[^/]+/git/blobs/[0-9a-f]{40,64}$"),
@@ -91,6 +93,19 @@ class GitHubClient:
             return response.json()
         except ValueError as exc:
             raise GitHubError("GitHub answered without JSON.", reason="bad_response") from exc
+
+    def repositories(self) -> list[dict]:
+        """Every repository the token can see (``/user/repos``; a fine-grained token sees only
+        the repositories it was given)."""
+        rows, page = [], 1
+        while True:
+            batch = self.get("/user/repos", {"per_page": PAGE_SIZE, "page": page})
+            if not isinstance(batch, list):
+                return rows
+            rows += [r for r in batch if isinstance(r, dict)]
+            if len(batch) < PAGE_SIZE:
+                return rows
+            page += 1
 
     def default_branch(self, repo: str) -> str:
         return str(self.get(f"/repos/{repo}").get("default_branch") or "main")

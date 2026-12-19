@@ -637,8 +637,19 @@ class SupportRuleForm(forms.Form):
         max_length=100,
         help_text=_("So, wie es am Fall steht (Jeeves' Einschätzung oder deine Eingabe)."),
     )
-    agira_project = forms.TypedChoiceField(label=_("Agira-Projekt"), coerce=int, choices=())
-    agira_type = forms.TypedChoiceField(label=_("Issue-Typ"), coerce=int, choices=())
+    issue_target = forms.ChoiceField(
+        label=_("Issues gehen nach"),
+        choices=[("agira", _("Agira")), ("github", _("GitHub (ins Repository unten)"))],
+        initial="agira",
+        required=False,
+        help_text=_("Für GitHub braucht es das Repository, Agira-Projekt und -Typ entfallen."),
+    )
+    agira_project = forms.TypedChoiceField(
+        label=_("Agira-Projekt"), coerce=int, choices=(), required=False, empty_value=None
+    )
+    agira_type = forms.TypedChoiceField(
+        label=_("Issue-Typ"), coerce=int, choices=(), required=False, empty_value=None
+    )
     github_repo = forms.CharField(
         label=_("GitHub-Repository (optional)"),
         max_length=201,
@@ -669,6 +680,7 @@ class SupportRuleForm(forms.Form):
             self.fields["agira_type"] = forms.IntegerField(
                 label=_("Issue-Typ (Nr.)"),
                 min_value=1,
+                required=False,
                 help_text=_(
                     "Agira liefert die Typen nicht (Werkzeug list_item_types fehlt oder ist "
                     "nicht als lesend eingestuft). Trag die Typ-Nummer ein."

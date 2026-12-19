@@ -560,6 +560,10 @@ class SupportCase(models.Model):
     agira_issue_origin = models.CharField(
         max_length=10, choices=AgiraOrigin.choices, blank=True, default=""
     )
+    # Or its GitHub issue (ADR 0106), ``owner/repo#number``, read by code from the executed
+    # ``create_issue`` action's output; its state comes from the synced context (ADR 0105).
+    github_issue = models.CharField(_("GitHub-Issue des Falls"), max_length=200, blank=True)
+    github_issue_url = models.URLField(_("Link zum GitHub-Issue"), max_length=500, blank=True)
     agira_title = models.CharField(_("Titel in Agira"), max_length=300, blank=True)
     agira_status = models.CharField(_("Status in Agira"), max_length=20, blank=True)
     # When Jeeves first saw the current status; Agira's own last change.
