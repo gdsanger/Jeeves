@@ -7,12 +7,13 @@
 </section>{% else %}
 <section class="card">
   <h2>{% translate "Störungen" %}{% if problems %}<span class="count">{{ problems|length }}</span>{% endif %}</h2>
-  <p class="muted small">{% translate "Was Home Assistant als Problem meldet (Überlast, Überstrom, Papierstau …), sobald es ein paar Minuten anhält, und eine fehlgeschlagene oder zu alte Datensicherung. Jeeves liest nur; schalten oder ändern kann es im Haus nichts." %}</p>
+  <p class="muted small">{% translate "Was Home Assistant als Problem meldet (Überlast, Überstrom, Papierstau …), sobald es ein paar Minuten anhält, eine fehlgeschlagene oder zu alte Datensicherung und Updates, die sicherheitsrelevant sind oder länger als zwei Wochen warten. Jeeves liest nur; schalten oder ändern kann es im Haus nichts." %}</p>
   {% for notice in problems %}{% include "web/_notice_item.html" with notice=notice csrf_token=csrf_token only %}{% empty %}<p class="muted">{% translate "Im Haus ist alles in Ordnung." %}</p>{% endfor %}
   {% if not backup_configured %}<p class="muted small">{% translate "Die Datensicherung von Home Assistant wird nicht geprüft: an der Verbindung „backup_entity“ eintragen." %}</p>{% endif %}
 </section>
 <section class="card">
   <h2>{% translate "Updates" %}{% if updates %}<span class="count">{{ updates|length }}</span>{% endif %}</h2>
+  <p class="muted small">{% translate "Stehen im Morgen-Briefing. Unter „Braucht dich“ erst, wenn ein Update sicherheitsrelevant ist oder länger als zwei Wochen wartet." %}</p>
   {% for notice in updates %}<div class="item">
     {% if notice.url %}<a class="t" href="{{ notice.url }}" target="_blank" rel="noopener noreferrer">{{ notice.title }}</a>{% else %}<span class="t">{{ notice.title }}</span>{% endif %}
     {% if notice.detail %}<div class="s muted small">{{ notice.detail }}</div>{% endif %}
@@ -21,16 +22,16 @@
 <section class="card" id="energie">
   <h2>{% translate "Strom" %}</h2>
   {% if energy_configured %}
-  {% if reports %}<div class="table-scroll"><table>
+  {% if reports %}<div class="table-scroll"><table class="stack-table">
     <thead><tr><th>{% translate "Monat" %}</th><th class="num">{% translate "Bezug" %}</th><th class="num">{% translate "Einspeisung" %}</th><th class="num">{% translate "Kosten" %}</th><th class="num">{% translate "Vergütung" %}</th><th class="num">{% translate "Saldo" %}</th><th class="num">{% translate "Vorjahr Bezug" %}</th></tr></thead>
     <tbody>{% for r in reports %}<tr>
-      <td>{{ r.month|date:"F Y" }}</td>
-      <td class="num">{{ r.import_kwh|floatformat:"0g" }} kWh</td>
-      <td class="num">{% if r.export_kwh is not None %}{{ r.export_kwh|floatformat:"0g" }} kWh{% else %}–{% endif %}</td>
-      <td class="num">{% if r.cost is not None %}{{ r.cost|floatformat:"2g" }} €{% else %}–{% endif %}</td>
-      <td class="num">{% if r.credit is not None %}{{ r.credit|floatformat:"2g" }} €{% else %}–{% endif %}</td>
-      <td class="num">{% if r.balance is not None %}{{ r.balance|floatformat:"2g" }} €{% else %}–{% endif %}</td>
-      <td class="num">{% with ly=r.last_year %}{% if ly.import is not None %}{{ ly.import|floatformat:"0g" }} kWh{% else %}–{% endif %}{% endwith %}</td>
+      <td data-label="{% translate "Monat" %}">{{ r.month|date:"F Y" }}</td>
+      <td data-label="{% translate "Bezug" %}" class="num">{{ r.import_kwh|floatformat:"0g" }} kWh</td>
+      <td data-label="{% translate "Einspeisung" %}" class="num">{% if r.export_kwh is not None %}{{ r.export_kwh|floatformat:"0g" }} kWh{% else %}–{% endif %}</td>
+      <td data-label="{% translate "Kosten" %}" class="num">{% if r.cost is not None %}{{ r.cost|floatformat:"2g" }} €{% else %}–{% endif %}</td>
+      <td data-label="{% translate "Vergütung" %}" class="num">{% if r.credit is not None %}{{ r.credit|floatformat:"2g" }} €{% else %}–{% endif %}</td>
+      <td data-label="{% translate "Saldo" %}" class="num">{% if r.balance is not None %}{{ r.balance|floatformat:"2g" }} €{% else %}–{% endif %}</td>
+      <td data-label="{% translate "Vorjahr Bezug" %}" class="num">{% with ly=r.last_year %}{% if ly.import is not None %}{{ ly.import|floatformat:"0g" }} kWh{% else %}–{% endif %}{% endwith %}</td>
     </tr>{% endfor %}</tbody>
   </table></div>
   <p class="muted small">{% translate "Aus den Monatsstatistiken von Home Assistant. Preise sind die Werte der Preis-Helfer beim Erstellen, ohne Grundgebühr. Jeder Bericht liegt auch im Kontext mit dem Etikett „privat“." %}</p>

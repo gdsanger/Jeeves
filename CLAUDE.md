@@ -280,9 +280,12 @@ Contract tests that guard these rules are named after the rule
     write tool is ever classified; a `{secret}` in the URL is a path secret, ADR 0100). Problem
     sensors (device class decided by code, entities skipped only by configuration) and a failed
     or stale backup are the watch `house` ("Braucht dich", push kind `house` with a fixed phrase,
-    never the device name); updates are the board watch `house-updates`. The monthly
-    `EnergyReport` is built by code from the recorder's monthly statistics and the price
-    helpers, once per month (`jeeves:energy`), and kept in the context as `privat`. A page view
+    never the device name); updates are the board watch `house-updates` (briefing, house page)
+    and join the watch `house` only as a security update (security words in the vendor's title
+    or release summary, read by code) or after `update_max_days` (default 14, ADR 0107). The
+    monthly `EnergyReport` is built by code from the recorder's monthly statistics and the price
+    helpers, once per month (`jeeves:energy`, which also fills months missing between the oldest
+    report and the last, ADR 0107), and kept in the context as `privat`. A page view
     never calls Home Assistant (ADR 0100).
   - Reconcilers (`jeeves.orchestration.reconcile`) keep a business application in step without
     a model: a *read* tool finds the cases, each becomes one proposal with a declared action
