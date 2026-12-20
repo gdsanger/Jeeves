@@ -1,7 +1,7 @@
 from django.urls import path
 
 from . import views
-from .views import brands, cases, mail, research
+from .views import brands, cases, mail, matters, research
 
 app_name = "web"
 
@@ -117,10 +117,10 @@ urlpatterns = [
     path("studio/skill/<int:pk>/<str:action>/", views.skill_chat_action, name="skill_chat_action"),
     path("suche/", views.search_page, name="search"),
     path("kontext/", views.context_search, name="context"),
-    path("vorgaenge/", views.matters_page, name="matters"),
-    path("vorgaenge/neu/", views.matter_create, name="matter_create"),
-    path("vorgaenge/zuordnen/", views.matter_attach_source, name="matter_attach_source"),
-    path("vorgaenge/<int:pk>/", views.matter_detail, name="matter"),
+    path("vorgaenge/", matters.matters_page, name="matters"),
+    path("vorgaenge/neu/", matters.matter_create, name="matter_create"),
+    path("vorgaenge/zuordnen/", matters.matter_attach_source, name="matter_attach_source"),
+    path("vorgaenge/<int:pk>/", matters.matter_detail, name="matter"),
     path("vorgaenge/<int:pk>/word/", brands.matter_word, name="matter_word"),
     path(
         "vorgaenge/<int:pk>/brief/<int:run_id>/word/",
@@ -129,10 +129,10 @@ urlpatterns = [
     ),
     path(
         "vorgaenge/<int:pk>/agira-projekte/",
-        views.matter_agira_projects,
+        matters.matter_agira_projects,
         name="matter_agira_projects",
     ),
-    path("vorgaenge/<int:pk>/<str:action>/", views.matter_action, name="matter_action"),
+    path("vorgaenge/<int:pk>/<str:action>/", matters.matter_action, name="matter_action"),
     path("kontext/quelle/<str:urn>/", views.source_detail, name="source"),
     path("kontext/quelle/<str:urn>/original/", views.source_original, name="source_original"),
     path("kontext/quelle/<str:urn>/word/", brands.source_word, name="source_word"),
