@@ -1,7 +1,7 @@
 from django.urls import path
 
 from . import views
-from .views import brands, cases, mail, matters, research
+from .views import brands, cases, mail, matters, research, support
 
 app_name = "web"
 
@@ -97,20 +97,20 @@ urlpatterns = [
         research.research_action,
         name="research_action",
     ),
-    path("support/", views.support_cases, name="support_cases"),
-    path("support/neu/", views.support_start, name="support_start"),
-    path("support/regeln/", views.support_rule_list, name="support_rules"),
-    path("support/regeln/<int:pk>/", views.support_rule, name="support_rule"),
+    path("support/", support.support_cases, name="support_cases"),
+    path("support/neu/", support.support_start, name="support_start"),
+    path("support/regeln/", support.support_rule_list, name="support_rules"),
+    path("support/regeln/<int:pk>/", support.support_rule, name="support_rule"),
     path(
         "support/regeln/<int:pk>/<str:action>/",
-        views.support_rule_action,
+        support.support_rule_action,
         name="support_rule_action",
     ),
-    path("support/<int:pk>/", views.support_case, name="support_case"),
-    path("support/<int:pk>/rueckfrage/", views.support_ask, name="support_ask"),
-    path("support/<int:pk>/antwort-mail/", views.support_answer_mail, name="support_answer_mail"),
-    path("support/<int:pk>/agira/", views.support_agira_link, name="support_agira_link"),
-    path("support/<int:pk>/<str:action>/", views.support_action, name="support_action"),
+    path("support/<int:pk>/", support.support_case, name="support_case"),
+    path("support/<int:pk>/rueckfrage/", support.support_ask, name="support_ask"),
+    path("support/<int:pk>/antwort-mail/", support.support_answer_mail, name="support_answer_mail"),
+    path("support/<int:pk>/agira/", support.support_agira_link, name="support_agira_link"),
+    path("support/<int:pk>/<str:action>/", support.support_action, name="support_action"),
     path("studio/", views.studio, name="studio"),
     path("studio/skill/neu/", views.skill_chat_start, name="skill_chat_start"),
     path("studio/skill/<int:pk>/", views.skill_chat, name="skill_chat"),
