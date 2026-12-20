@@ -124,11 +124,17 @@ URL_IN_TEXT = re.compile(r"https://[^\s<>\"'()\[\]{}]+")
 
 
 def _hint_urls(trusted: dict) -> list[str]:
-    """https addresses the person typed into a case's hint (ADR 0109)."""
-    hint = trusted.get("hint")
-    if not isinstance(hint, str):
-        return []
-    return [m.group(0).rstrip(".,;:!?") for m in URL_IN_TEXT.finditer(hint)]
+    """https addresses the person typed: into a case's hint (ADR 0109) or, for a case they
+    started themselves, into its instruction (``text`` of a ``jeeves:case``, ADR 0110)."""
+    texts = [trusted.get("hint")]
+    if str(trusted.get("subject_urn") or "").startswith("jeeves:case:"):
+        texts.append(trusted.get("text"))
+    return [
+        m.group(0).rstrip(".,;:!?")
+        for text in texts
+        if isinstance(text, str)
+        for m in URL_IN_TEXT.finditer(text)
+    ]
 
 
 def is_case(trusted: dict) -> bool:

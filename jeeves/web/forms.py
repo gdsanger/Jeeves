@@ -924,3 +924,33 @@ class BrandForm(forms.ModelForm):
 
     def clean_label(self):
         return (self.cleaned_data.get("label") or "").strip().lower()
+
+
+class CaseBriefForm(forms.Form):
+    """ "Neuer Fall" (ADR 0110): what the case worker should do, files and context labels."""
+
+    text = forms.CharField(
+        label=_("Was soll der Fallbearbeiter tun?"),
+        max_length=4000,
+        widget=forms.Textarea(
+            attrs={
+                "rows": 6,
+                "placeholder": _(
+                    "z. B. „Prüf, ob Shapr3D ein Jahresabo nach 10 Tagen erstattet, und sag mir, "
+                    "wie ich es kündige.“ Links mit https liest er mit."
+                ),
+            }
+        ),
+    )
+    contexts = forms.CharField(
+        label=_("Kontext-Etiketten (optional, mit Komma getrennt)"),
+        max_length=300,
+        required=False,
+        widget=forms.TextInput(
+            attrs={"placeholder": _("z. B. privat"), "list": "case-labels", "autocomplete": "off"}
+        ),
+    )
+    files = MultipleFileField(label=_("Dateien (optional)"), required=False)
+
+    def clean_contexts(self):
+        return _split_labels(self.cleaned_data.get("contexts", ""))

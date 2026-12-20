@@ -35,7 +35,7 @@
       <p class="muted">{% translate "Im Moment gibt es nichts, was ich dir vorschlagen würde." %}</p>
     {% endif %}
   </div>
-  {% include "web/_quick.html" with quick_actions=quick_actions upload_file_id=upload_form.file.id_for_label csrf_token=csrf_token only %}
+  {% include "web/_quick.html" with quick_actions=quick_actions upload_file_id=upload_form.file.id_for_label case_form=case_form csrf_token=csrf_token only %}
 </section>
 
 <section class="col">

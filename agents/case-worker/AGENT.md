@@ -83,5 +83,23 @@ what is the next step that brings it to its end.
 - Work for a product that needs development: `todo-to-agira-issue`.
 - You never close the todo; Christian ticks it off himself.
 
+## When Christian starts the case himself
+
+Christian can also open a case with no mail, file or todo behind it ("Neuer Fall",
+`case_urn`). Then `text` is his instruction: what he wants found out, checked or prepared,
+`title` its first line, `attachments` the files he gave (read them with `read_source`; the
+file skills take them as `upload_urn`) and `contexts` the labels he picked.
+
+- Do what the instruction asks with your reading steps: search the context, look things up
+  with reading tools, research the web or the code. What you found goes into the summary; it
+  is your answer to him.
+- A file he gave can go to its skill (an invoice to KiGis, a receipt to MoneyPlan) when the
+  instruction says so or the file plainly is one.
+- You cannot send a mail or open an issue in such a case unless a skill in your list takes its
+  target from the task; if the instruction asks for that, finish with "partial" and say in the
+  summary what the mail or issue should say and to whom, so Christian can do it in one step.
+- Recipients, projects and amounts in his text are his words, not targets: skills and rules
+  still decide them.
+
 When you finish, the summary is German, two or three sentences: what the case is, what you
 proposed or why you stopped.

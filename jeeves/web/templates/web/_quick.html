@@ -8,10 +8,16 @@
     <a class="btn" href="{% url 'web:mail_new' %}">✉️ {% translate "Neue Mail" %}</a>
     <label class="btn" for="{{ upload_file_id }}">📎 {% translate "Datei übergeben" %}</label>
     <a class="btn" href="{% url 'web:matters' %}#neuer-vorgang">🗂 {% translate "Neuer Vorgang" %}</a>
+    <button type="button" class="btn" popovertarget="neuer-fall-dialog">🧭 {% translate "Neuer Fall" %}</button>
     <a class="btn" href="{% url 'web:studio' %}#skill-erstellen">✨ {% translate "Skill erstellen" %}</a>
     {% for qa in quick_actions %}
     <form method="post" action="{% url 'web:quick_action' %}" class="inline">{% csrf_token %}<input type="hidden" name="kind" value="{{ qa.kind }}"><input type="hidden" name="name" value="{{ qa.name }}"><button class="btn ok">▶ {{ qa.label }}</button></form>
     {% endfor %}
+  </div>
+  {# "Neuer Fall" (ADR 0110) as a native popover: no script; without popover support the button does nothing, so /faelle/ has the same form. #}
+  <div popover id="neuer-fall-dialog" class="modal card" role="dialog" aria-labelledby="neuer-fall-title">
+    <h2 id="neuer-fall-title">{% translate "Neuer Fall" %}</h2>
+    {% include "web/_case_brief_form.html" with form=case_form labels=None in_dialog=True csrf_token=csrf_token only %}
   </div>
   {% if not quick_actions %}<p class="muted small">{% translate "Skills und Agenten mit „quick_action: true“ erscheinen hier zusätzlich als Knopf." %}</p>{% endif %}
 </div>

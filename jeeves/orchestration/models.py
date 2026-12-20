@@ -1093,3 +1093,34 @@ class ResultTake(models.Model):
 
     def __str__(self) -> str:
         return f"{self.run_urn} {self.kind} #{self.position}"
+
+
+class CaseBrief(models.Model):
+    """A case Christian starts himself, without a mail, file or todo (ADR 0110): his
+    instructions, the files he gave and the context labels he picked. The case worker works it
+    like any other case; this row is its subject (``jeeves:case:<id>``) and the page that shows
+    its case file. Nothing here is model output."""
+
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    title = models.CharField(_("Titel"), max_length=200)
+    text = models.TextField(_("Auftrag"))
+    contexts = models.JSONField(_("Kontexte"), default=list, blank=True)
+    # The files the person gave: ``{"urn": "jeeves:upload:<id>", "name": …}``, stored the usual
+    # way (``jeeves.storage.service.store``).
+    uploads = models.JSONField(default=list, blank=True)
+    task_urn = models.CharField(max_length=200, blank=True, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("Fall")
+        verbose_name_plural = _("Fälle")
+        ordering = ["-created_at", "-pk"]
+
+    def __str__(self) -> str:
+        return self.title
+
+    @property
+    def urn(self) -> URN:
+        return URN("jeeves", "case", str(self.pk))

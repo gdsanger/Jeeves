@@ -1,0 +1,7 @@
+{% load i18n %}<form method="post" action="{% url 'web:cases' %}" enctype="multipart/form-data">{% csrf_token %}
+  {{ form.non_field_errors }}
+  {% for field in form %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% for e in field.errors %}<div class="msg error">{{ e }}</div>{% endfor %}{% endfor %}
+  {% if labels %}<datalist id="case-labels">{% for l in labels %}<option value="{{ l }}">{% endfor %}</datalist>{% endif %}
+  <p class="muted small">{% translate "Er liest deinen Kontext, schlägt in den Fachanwendungen nach (nur lesend), sucht bei Bedarf im Internet und führt eine Fallakte. Alles mit Außenwirkung kommt zur Freigabe zu dir." %}</p>
+  <div class="btns" style="margin-top:12px"><button class="btn primary">{% translate "Fall starten" %}</button>{% if in_dialog %} <button type="button" class="btn" popovertarget="neuer-fall-dialog" popovertargetaction="hide">{% translate "Abbrechen" %}</button> <a class="muted small" href="{% url 'web:cases' %}">{% translate "Alle Fälle" %}</a>{% endif %}</div>
+</form>
