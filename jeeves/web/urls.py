@@ -133,6 +133,12 @@ urlpatterns = [
     path("suche/", views.search_page, name="search"),
     path("kontext/", views.context_search, name="context"),
     path("zusagen/", commitments.commitments_page, name="commitments"),
+    path("zusagen/finden/", commitments.commitment_extract, name="commitment_extract"),
+    path(
+        "zusagen/vorschlag/<int:pk>/<str:action>/",
+        commitments.commitment_candidate,
+        name="commitment_candidate",
+    ),
     path("zusagen/<int:pk>/", commitments.commitment_detail, name="commitment"),
     path(
         "zusagen/<int:pk>/<str:action>/",

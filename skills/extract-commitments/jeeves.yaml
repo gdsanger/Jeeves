@@ -1,0 +1,37 @@
+category: A
+model: {provider: anthropic, model: claude-sonnet-5-5, effort: low}
+max_tokens: 2000
+cost_limit_eur: 0.05
+label: Zusagen finden
+# Finds candidate promises in one mail Christian received or sent (ADR 0120). Writes nothing:
+# code checks the quote, resolves the date and stores suggestions that only the person turns
+# into a commitment. No actions, no suggest_for: started by a click on the mail.
+input_schema:
+  type: object
+  properties:
+    mail_urn: {type: string, pattern: "^jeeves:mail:[0-9]+$"}
+    sent_mail_urn: {type: string, pattern: "^jeeves:sent_mail:[0-9]+$"}
+    message_date: {type: string, maxLength: 40}
+  additionalProperties: false
+result_schema:
+  type: object
+  properties:
+    commitments:
+      type: array
+      maxItems: 10
+      items:
+        type: object
+        properties:
+          direction: {type: string, enum: [mine, theirs]}
+          responsible: {type: string, enum: [christian, counterparty, third_party, unclear]}
+          counterparty: {type: string, maxLength: 200}
+          what: {type: string, minLength: 1, maxLength: 300}
+          quote: {type: string, minLength: 1, maxLength: 500}
+          date_expression: {type: string, maxLength: 100}
+          uncertain: {type: boolean}
+          uncertainty: {type: string, maxLength: 300}
+        required:
+          [direction, responsible, counterparty, what, quote, date_expression, uncertain, uncertainty]
+        additionalProperties: false
+  required: [commitments]
+  additionalProperties: false

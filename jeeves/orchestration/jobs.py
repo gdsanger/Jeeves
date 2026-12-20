@@ -23,6 +23,7 @@ from . import (
     briefing,
     calendar,
     casework,
+    commitment_candidates,
     decisions,
     follow_ups,
     health,
@@ -119,6 +120,8 @@ def _run_skill_task(task: Task) -> None:
         skill_authoring.apply_round(task, run)
     if task.followup == Task.Followup.MATTER_MAIL:
         matter_writing.apply_mail(task, run)
+    if task.followup == Task.Followup.EXTRACT_COMMITMENTS:
+        commitment_candidates.apply_extraction(task, run)
     service.finish_task(
         task,
         status=Task.Status.FAILED if run.status == SkillRun.Status.ERROR else Task.Status.DONE,

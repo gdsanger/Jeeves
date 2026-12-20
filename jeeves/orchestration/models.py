@@ -67,6 +67,7 @@ class Task(models.Model):
         AUTHOR_SKILL = "author_skill", _("Skill entwerfen")
         WEB_RESEARCH = "web_research", _("Web-Recherche")
         MATTER_MAIL = "matter_mail", _("Mail am Vorgang vorschlagen")
+        EXTRACT_COMMITMENTS = "commitments", _("Zusagen finden")
 
     OPEN = (Status.QUEUED, Status.RUNNING, Status.HELD)
 
@@ -1370,3 +1371,93 @@ class CommitmentEvent(models.Model):
 
     def __str__(self) -> str:
         return f"{self.commitment_id} {self.action}"
+
+
+class CommitmentCandidate(models.Model):
+    """A promise a skill found in a mail (ADR 0120): a suggestion only. Nothing reads it for
+    a reminder, a mail or the briefing; only the person's click turns it into a
+    ``Commitment`` (confirmed, edited, linked to an existing one) or dismisses it.
+
+    The quote is checked by code against the mail, the date resolved by code against the
+    mail's date in Europe/Berlin; the model only names the time words."""
+
+    class Status(models.TextChoices):
+        SUGGESTED = "suggested", _("Vorgeschlagen")
+        CONFIRMED = "confirmed", _("Unverändert übernommen")
+        EDITED = "edited", _("Geändert übernommen")
+        LINKED = "linked", _("Mit Zusage verknüpft")
+        DISMISSED = "dismissed", _("Verworfen")
+
+    class DateState(models.TextChoices):
+        NONE = "none", _("Ohne Datum")
+        RESOLVED = "resolved", _("Datum erkannt")
+        AMBIGUOUS = "ambiguous", _("Datum unklar")
+
+    source_urn = models.CharField(_("Quelle"), max_length=200, db_index=True)
+    # The mail thread, so a promise quoted again in a reply is not suggested twice.
+    thread = models.CharField(max_length=300, blank=True)
+    message_at = models.DateTimeField(_("Datum der Mail"), null=True, blank=True)
+    run_urn = models.CharField(max_length=200, blank=True)
+    direction = models.CharField(_("Richtung"), max_length=6, choices=Commitment.Direction.choices)
+    responsible = models.CharField(_("Wer schuldet"), max_length=12)
+    counterparty = models.CharField(_("Wer"), max_length=200, blank=True)
+    what = models.CharField(_("Was"), max_length=300)
+    quote = models.TextField(_("Zitat"))
+    quote_found = models.BooleanField(_("Zitat in der Mail gefunden"), default=False)
+    date_expression = models.CharField(_("Zeitangabe"), max_length=100, blank=True)
+    due_on = models.DateField(_("Fällig am"), null=True, blank=True)
+    date_state = models.CharField(max_length=10, choices=DateState.choices)
+    uncertainty = models.CharField(_("Unsicherheit"), max_length=300, blank=True)
+    review_reasons = models.JSONField(_("Zu prüfen, weil"), default=list, blank=True)
+    key = models.CharField(max_length=64)
+    status = models.CharField(
+        _("Status"), max_length=10, choices=Status.choices, default=Status.SUGGESTED
+    )
+    commitment = models.ForeignKey(
+        Commitment, null=True, blank=True, on_delete=models.SET_NULL, related_name="candidates"
+    )
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = _("Zusage-Vorschlag")
+        verbose_name_plural = _("Zusage-Vorschläge")
+        ordering = ["-created_at", "-pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["on_behalf_of", "key"], name="commitment_candidate_once"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return self.what
+
+    @property
+    def needs_review(self) -> bool:
+        return bool(self.review_reasons)
+
+    REVIEW_TEXTS = {
+        "date": _("Zeitangabe unklar"),
+        "party": _("unklar, wer es schuldet"),
+        "direction": _("Richtung widersprüchlich"),
+        "uncertain": _("unsicher"),
+        "quote": _("Zitat nicht in der Mail gefunden"),
+        "counterparty": _("Gegenüber fehlt"),
+    }
+
+    @property
+    def review_texts(self) -> list[str]:
+        return [str(self.REVIEW_TEXTS.get(r, r)) for r in self.review_reasons]
+
+    @property
+    def source_path(self) -> str:
+        """Where the person opens the mail the promise was found in."""
+        from django.urls import reverse
+
+        kind, _, pk = self.source_urn.rpartition(":")
+        if kind == "jeeves:sent_mail":
+            return reverse("web:follow_ups") + f"#gesendet-{pk}"
+        return reverse("web:source", args=[self.source_urn])

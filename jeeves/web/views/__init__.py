@@ -45,6 +45,7 @@ from jeeves.orchestration import (
     ai_budget,
     archive,
     casework,
+    commitment_candidates,
     dashboard,
     health,
     notices,
@@ -693,6 +694,9 @@ def _source_page(request, source, *, forms_in=None, status=200):
             "offered": offered,
             "removable": source.kind in sources.REMOVABLE,
             "advice": sources.advice(source),
+            "promise_candidates": commitment_candidates.for_source(request.user, source.urn)
+            if mail
+            else [],
             "letters": sources.letters(source),
             "word": sources.word_offers(source),
             "structured": sources.structured(source),
