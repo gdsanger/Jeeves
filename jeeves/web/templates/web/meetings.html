@@ -1,7 +1,7 @@
 {% extends "web/base.html" %}{% load i18n %}
 {% block title %}{% translate "Besprechungen" %} · Jeeves{% endblock %}
 {% block content %}
-<section class="card">
+<section class="card agenda">
   <h2>{% translate "Besprechungen vorbereiten" %}</h2>
   <p class="muted small">{% translate "Verknüpfe einen Termin mit einem Vorgang oder mit Kontakten, dann stelle ich zusammen, was dazu bekannt ist. Teilnehmer und Text eines Termins lese ich nie; ein privater Termin ohne Verknüpfung bekommt keine Vorbereitung." %}</p>
   {% for row in upcoming %}{% with e=row.event %}
@@ -14,7 +14,7 @@
   </div>
   {% endwith %}{% empty %}<p class="muted small">{% translate "In den nächsten Tagen steht kein Termin im Kalender." %}</p>{% endfor %}
 </section>
-{% if recent %}<section class="card">
+{% if recent %}<section class="card agenda">
   <h2>{% translate "Zurückliegende Besprechungen" %}</h2>
   {% for m in recent %}<div class="a"><span class="time">{{ m.starts_at|date:"d.m." }}</span><span><a href="{% url 'web:meeting' m.pk %}">{% firstof m.title _("Besprechung") %}</a>{% if m.processed_at %} <span class="tag">{% translate "Notizen" %}</span>{% endif %}{% if m.matter %} <span class="muted small">{{ m.matter.title }}</span>{% endif %}</span></div>{% endfor %}
 </section>{% endif %}
