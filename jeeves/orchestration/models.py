@@ -66,6 +66,7 @@ class Task(models.Model):
         ARCHIVE_UPLOAD = "archive_upload", _("Privat archivieren")
         AUTHOR_SKILL = "author_skill", _("Skill entwerfen")
         WEB_RESEARCH = "web_research", _("Web-Recherche")
+        MATTER_MAIL = "matter_mail", _("Mail am Vorgang vorschlagen")
 
     OPEN = (Status.QUEUED, Status.RUNNING, Status.HELD)
 

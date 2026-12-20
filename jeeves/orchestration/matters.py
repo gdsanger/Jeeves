@@ -36,6 +36,8 @@ writes matters (``jeeves.context.matters`` reads them):
   ``<matter>`` section. A skill writes nothing; its result stays at the matter (its runs carry
   the matter as origin), and a write such as a reply draft is a proposal (category C) like every
   other write.
+- **Writing** (ADR 0108): a mail to anyone (sent after approval) or a letter as Word starts on
+  the matter's "Schreiben" card, only through ``jeeves.orchestration.matter_writing``.
 """
 
 from __future__ import annotations
@@ -71,6 +73,9 @@ LABELS_MAX = 10
 RESULTS_SHOWN = 20
 ADVICE_OPTIONS_MAX = 3
 
+# Skills started from the matter's "Schreiben" card (ADR 0108); not offered under "Was tun?".
+WRITING_LABELS = {"matter-mail": "Mail schreiben", "matter-letter": "Brief schreiben"}
+
 # Every option a recommendation on a matter may choose from: key -> (label, description).
 # Which of them a matter offers is decided by ``advice_options``; the model never adds one.
 OPTIONS = {
@@ -78,6 +83,11 @@ OPTIONS = {
     "reply": (
         "Antwort mit Kontext entwerfen",
         "Auf eine Mail des Vorgangs antworten, mit allem, was am Vorgang hängt.",
+    ),
+    "write": (
+        "Mail oder Brief schreiben",
+        "Jemandem zum Vorgang schreiben: eine Mail, die nach Freigabe gesendet wird, oder einen "
+        "Brief als Word.",
     ),
     "todo": ("Aufgabe anlegen", "Eine Aufgabe zum Vorgang anlegen und qualifizieren lassen."),
     "waiting": ("Auf Antwort warten", "Den Vorgang auf „Wartet“ setzen, bis sich etwas tut."),
@@ -691,7 +701,7 @@ def candidates() -> list:
 
 
 def advice_options(matter: Matter) -> list[str]:
-    keys = ["summary", "reply", "todo", "waiting", "close", "nothing"]
+    keys = ["summary", "reply", "write", "todo", "waiting", "close", "nothing"]
     if not mails(matter):
         keys.remove("reply")
     if matter.status == Matter.Status.WAITING:
@@ -813,6 +823,7 @@ def results(matter: Matter, limit: int = RESULTS_SHOWN) -> list[dict]:
     }
     proposals = _proposals(runs.values())
     labels = {s.name: s.label for s in candidates()}
+    labels.update(WRITING_LABELS)
     offered = advice_options(matter)
     rows_ = []
     for task in tasks:
@@ -842,6 +853,15 @@ def results(matter: Matter, limit: int = RESULTS_SHOWN) -> list[dict]:
                 "open_points": [str(p) for p in result.get("open_points") or [] if p][:10],
                 "options": options,
                 "text": str(result.get("text") or ""),
+                # A mail or letter written on the matter (ADR 0108).
+                "subject": str(result.get("subject") or ""),
+                "recipient": str(result.get("recipient") or ""),
+                "letter": task.name == "matter-letter",
+                "mail_problem": (
+                    run.error_type.removeprefix("mail_")
+                    if run is not None and run.error_type.startswith("mail_")
+                    else ""
+                ),
             }
         )
     return rows_

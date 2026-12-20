@@ -41,6 +41,7 @@ from jeeves.orchestration import (
     health,
     kigis_drafts,
     matter_points,
+    matter_writing,
     notices,
     office,
     outgoing_mail,
@@ -99,6 +100,8 @@ from .forms import (
     MatterAttachForm,
     MatterFilesForm,
     MatterForm,
+    MatterLetterForm,
+    MatterMailForm,
     MatterReferenceForm,
     MatterSkillForm,
     NewMailForm,
@@ -2991,6 +2994,21 @@ MATTER_PROBLEMS = {
     "agira_unavailable": gettext_lazy(
         "Agira ist gerade nicht erreichbar oder „list_projects“ ist nicht als lesend eingestuft."
     ),
+    "mailbox": gettext_lazy("Bitte ein aktives Postfach wählen."),
+    "recipient": gettext_lazy("Der Empfänger ist keine gültige Mailadresse."),
+    "sender": gettext_lazy("Unbekannter Absender für den Brief."),
+}
+# Why a mail written on a matter did not become a proposal (ADR 0108).
+MATTER_MAIL_PROBLEMS = {
+    "unknown_tool": gettext_lazy(
+        "Das Werkzeug zum Senden ist für dieses Postfach nicht eingerichtet (Werkzeuge abrufen "
+        "und send_mail bzw. reply_to_mail einstufen)."
+    ),
+    "mailbox_inactive": gettext_lazy("Das Postfach der Mail ist nicht mehr aktiv."),
+    "no_sender": gettext_lazy("Die Mail hat keinen lesbaren Absender."),
+    "recipient": gettext_lazy("Der Empfänger ist keine gültige Mailadresse."),
+    "subject": gettext_lazy("Es kam kein Betreff zurück."),
+    "too_long": gettext_lazy("Der Text ist zu lang."),
 }
 UPLOAD_PROBLEMS = {
     "too_large": gettext_lazy("zu groß"),
@@ -3013,6 +3031,14 @@ MATTER_DONE = {
     "agira": gettext_lazy("Agira-Projekt gespeichert."),
     "punkte": gettext_lazy("Übernommen."),
     "problem": gettext_lazy("Support-Fall angelegt; ich arbeite ihn aus."),
+    "mail": gettext_lazy(
+        "Sehr wohl, ich schreibe die Mail. Sie liegt gleich im Eingang zur Freigabe; gesendet "
+        "wird erst, wenn du sie freigibst."
+    ),
+    "brief": gettext_lazy(
+        "Sehr wohl, ich setze den Brief auf. Er steht gleich in der Zeitleiste, als Word zum "
+        "Herunterladen."
+    ),
 }
 MATTER_ITEMS_FOUND = 15
 
@@ -3093,6 +3119,10 @@ def _matter_page(request, matter, *, forms_in=None, status=200):
             entry["skill"].label.lower(),
         ),
     )
+    for row in results:
+        row["mail_problem_text"] = MATTER_MAIL_PROBLEMS.get(
+            row["mail_problem"], row["mail_problem"]
+        )
     return render(
         request,
         "web/matter.html",
@@ -3110,6 +3140,9 @@ def _matter_page(request, matter, *, forms_in=None, status=200):
             "mails": mails,
             "files": files,
             "skill_form": MatterSkillForm(mails=mails, files=files),
+            "mail_form": forms_in.get("mail") or _matter_mail_form(matter, mails),
+            "letter_form": forms_in.get("letter")
+            or MatterLetterForm(initial={"sender": matter_writing.suggested_sender(matter)}),
             "query": query,
             "hits": context_matters.search(matter, query) if query else [],
             "find": find,
@@ -3153,6 +3186,16 @@ def _item_href(row) -> str:
     if info.known and Source.objects.filter(urn=item.urn).exists():
         return reverse("web:source", args=[item.urn])
     return item.url
+
+
+def _matter_mail_form(matter, mails, data=None):
+    return MatterMailForm(
+        data,
+        mailboxes=matter_writing.mailboxes(),
+        candidates=matter_writing.recipient_candidates(matter),
+        mails=mails,
+        suggested=matter_writing.suggested_mailbox(matter),
+    )
 
 
 @login_required
@@ -3260,6 +3303,32 @@ def matter_action(request, pk: int, action: str):
             else:
                 messages.info(request, _("Diese Punkte sind schon als Aufgaben übernommen."))
             return redirect(f"{reverse('web:matter', args=[matter.pk])}#zeitleiste")
+        elif action == "mail":
+            form = _matter_mail_form(matter, matter_service.mails(matter), post)
+            if not form.is_valid():
+                return _matter_page(request, matter, forms_in={"mail": form}, status=400)
+            data = form.cleaned_data
+            matter_writing.write_mail(
+                matter,
+                mailbox=data["mailbox"],
+                to=data["to"],
+                to_name=data["to_name"],
+                reply_to=data.get("reply_to") or "",
+                hint=data.get("hint") or "",
+                by_user=user,
+            )
+        elif action == "brief":
+            form = MatterLetterForm(post)
+            if not form.is_valid():
+                return _matter_page(request, matter, forms_in={"letter": form}, status=400)
+            data = form.cleaned_data
+            matter_writing.write_letter(
+                matter,
+                sender=data["sender"],
+                addressee=data.get("addressee") or "",
+                hint=data.get("hint") or "",
+                by_user=user,
+            )
         elif action == "problem":
             case = matter_points.take_problem(
                 matter, _int(post.get("lauf")), _int(post.get("punkt")), by_user=user
@@ -3269,6 +3338,8 @@ def matter_action(request, pk: int, action: str):
     except matter_service.MatterError as exc:
         messages.error(request, MATTER_PROBLEMS.get(exc.reason, str(exc)))
     except matter_points.PointError as exc:
+        messages.error(request, MATTER_PROBLEMS.get(exc.reason, str(exc)))
+    except matter_writing.WritingError as exc:
         messages.error(request, MATTER_PROBLEMS.get(exc.reason, str(exc)))
     except orchestration.OfferError as exc:
         messages.error(request, str(exc))

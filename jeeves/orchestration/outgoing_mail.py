@@ -26,6 +26,9 @@ approves that proposal in the app; then Jeeves sends it, once.
 - **From the app** (``origin="app"``, "Neue Mail" on the dashboard): the same proposal, the
   mailbox picked by the person from ``senders()`` and passed as a named sender, the recipient
   typed by the person (ADR 0077).
+- **From a matter** (``origin="matter"``, ADR 0108): the text the skill ``matter-mail`` wrote,
+  handed over by code (``jeeves.orchestration.matter_writing``); mailbox and recipient are the
+  person's pick on the matter page, the proposal points to the skill run (``run_urn``).
 - **Files** (``attach_uploaded``, ADR 0098): a person uploads files on the proposal page (or
   with "Neue Mail") before approving. They are stored like every upload and go into the action
   as markers in the target argument ``attachments``; nothing is indexed or offered for them,
@@ -57,7 +60,11 @@ TOOLS = {"new": "send_mail", "reply": "reply_to_mail", "forward": "send_forward"
 BODY_ARG = {"new": "text", "reply": "text", "forward": "comment"}
 TEXT_MAX = 20_000
 LABEL_MAX = 50
-ORIGINS = {"chat": "Aus dem Chat", "app": "In der App geschrieben"}
+ORIGINS = {
+    "chat": "Aus dem Chat",
+    "app": "In der App geschrieben",
+    "matter": "Am Vorgang geschrieben",
+}
 
 
 class OutgoingError(Exception):
@@ -208,6 +215,7 @@ def propose(
     mail_urn: str = "",
     matter_id: int | None = None,
     origin: str = "chat",
+    run_urn: str = "",
 ) -> Proposal:
     """One category C proposal that sends the mail once Christian approves it in the app."""
     if kind not in KINDS:
@@ -293,7 +301,7 @@ def propose(
             return existing
         proposal = approvals.create(
             skill=SKILL,
-            run_urn=str(mail.urn) if mail else str(mailbox.urn),
+            run_urn=run_urn or (str(mail.urn) if mail else str(mailbox.urn)),
             category=CATEGORY,  # never lowered by a rule: sending cannot be undone
             title=title,
             actions=[action],

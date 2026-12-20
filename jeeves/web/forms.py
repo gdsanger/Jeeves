@@ -565,6 +565,97 @@ class MatterSkillForm(forms.Form):
         ]
 
 
+class MatterMailForm(forms.Form):
+    """A mail written on a matter (ADR 0108). Mailbox and recipient are the person's pick: an
+    address offered by code, another one typed here, or a mail of the matter to answer."""
+
+    reply_to = forms.ChoiceField(label=_("Art"), required=False)
+    mailbox = forms.ChoiceField(label=_("Absenden aus"), required=False)
+    recipient = forms.ChoiceField(label=_("An"), required=False, widget=forms.RadioSelect)
+    other = forms.EmailField(
+        label=_("oder an diese Adresse"),
+        required=False,
+        widget=forms.EmailInput(attrs={"autocomplete": "email"}),
+    )
+    to_name = forms.CharField(
+        label=_("Name (optional)"),
+        max_length=200,
+        required=False,
+        widget=forms.TextInput(attrs={"placeholder": _("z. B. Herr Maier")}),
+    )
+    hint = forms.CharField(
+        label=_("Was soll drinstehen?"),
+        max_length=2000,
+        required=False,
+        widget=forms.Textarea(
+            attrs={"rows": 3, "placeholder": _("z. B. „Termin bestätigen, Unterlagen bis Freitag“")}
+        ),
+    )
+
+    def __init__(self, *args, mailboxes=(), candidates=(), mails=(), suggested=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.mailboxes = {str(m.pk): m for m in mailboxes}
+        self.candidates = {c["address"]: c for c in candidates}
+        self.fields["reply_to"].choices = [("", _("Neue Mail"))] + [
+            (r["item"].urn, _("Antwort auf: %(mail)s") % {"mail": _mail_label(r)}) for r in mails
+        ]
+        self.fields["mailbox"].choices = [
+            (str(m.pk), f"{m.address} ({m.connection.name})") for m in mailboxes
+        ]
+        if suggested is not None:
+            self.fields["mailbox"].initial = str(suggested.pk)
+        self.fields["recipient"].choices = [
+            (c["address"], f"{c['name']} <{c['address']}>" if c["name"] else c["address"])
+            for c in candidates
+        ]
+
+    def clean(self):
+        data = super().clean()
+        if data.get("reply_to"):
+            data.update(mailbox=None, to="", to_name="")
+            return data
+        other = (data.get("other") or "").strip().lower()
+        picked = data.get("recipient") or ""
+        data["to"] = other or picked
+        typed = " ".join((data.get("to_name") or "").split())
+        data["to_name"] = typed or (
+            "" if other else self.candidates.get(picked, {}).get("name", "")
+        )
+        data["mailbox"] = self.mailboxes.get(data.get("mailbox") or "")
+        if not data["to"]:
+            raise forms.ValidationError(_("Bitte einen Empfänger wählen oder eintragen."))
+        if data["mailbox"] is None:
+            raise forms.ValidationError(_("Bitte das Postfach wählen."))
+        return data
+
+
+class MatterLetterForm(forms.Form):
+    """A letter written on a matter (ADR 0108): sender label, addressee and a hint."""
+
+    sender = forms.ChoiceField(
+        label=_("Absender"),
+        choices=[
+            ("privat", _("Privat")),
+            ("perculasoft", _("Perculasoft e.K.")),
+            ("gds", _("GDS mbH")),
+        ],
+    )
+    addressee = forms.CharField(
+        label=_("An wen? (optional)"),
+        max_length=300,
+        required=False,
+        widget=forms.TextInput(attrs={"placeholder": _("z. B. Hausverwaltung Müller, Landshut")}),
+    )
+    hint = forms.CharField(
+        label=_("Was soll drinstehen?"),
+        max_length=2000,
+        required=False,
+        widget=forms.Textarea(
+            attrs={"rows": 3, "placeholder": _("z. B. „Widerspruch gegen die Nachforderung“")}
+        ),
+    )
+
+
 def _file_label(row) -> str:
     when = f"{timezone.localtime(row['at']):%d.%m.} " if row["at"] else ""
     return f"{when}{row['info'].title}"[:120]
