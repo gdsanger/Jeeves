@@ -59,6 +59,20 @@ def group_ids(entity: Entity) -> list[int]:
     return ids
 
 
+def holders(user, context: str, scheme: str, value: str, *, kind: str = "") -> list[Entity]:
+    """Every shown entity that holds this identifier in ``context`` (a mail address may be
+    shared), optionally only of one kind, oldest first."""
+    rows = EntityIdentifier.objects.filter(
+        on_behalf_of=user, context=context, scheme=scheme, value=value
+    ).select_related("entity")
+    shown: dict[int, Entity] = {}
+    for row in rows.order_by("entity_id"):
+        entity = root(row.entity)
+        if not kind or entity.kind == kind:
+            shown.setdefault(entity.pk, entity)
+    return list(shown.values())
+
+
 def resolve_urn(urn: str, user) -> Entity | None:
     """The shown entity for a ``jeeves:entity`` URN of ``user``."""
     pk = parse(urn)

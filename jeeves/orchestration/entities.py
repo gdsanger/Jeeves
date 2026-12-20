@@ -50,6 +50,9 @@ logger = logging.getLogger(__name__)
 
 KIGIS_CONNECTION = "kigis"
 KIGIS_PARTNER_TOOL = "partner_abrufen"
+KIGIS_SEARCH_TOOL = "partner_suchen"
+KIGIS_SEARCH_LIMIT = 10
+UUID = re.compile(r"^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$")
 NAME_MAX = 200
 SHOWN = 10
 MAIL_DAYS = 180
@@ -145,10 +148,14 @@ def listing(user, *, context: str = "", kind: str = "", query: str = ""):
 
 
 def _add_identifier(entity: Entity, scheme: str, value: str, source_urn: str = "") -> bool:
-    """Add an identifier unless the entity's context already has it. ``True`` if added."""
-    exists = EntityIdentifier.objects.filter(
+    """Add an identifier unless the entity's context already has it (a mail address: unless
+    the entity already has it; others may share it). ``True`` if added."""
+    rows = EntityIdentifier.objects.filter(
         on_behalf_of=entity.on_behalf_of, context=entity.context, scheme=scheme, value=value
-    ).exists()
+    )
+    if scheme == "email":
+        rows = rows.filter(entity_id__in=read.group_ids(entity))
+    exists = rows.exists()
     if exists:
         return False
     try:
@@ -167,13 +174,14 @@ def _add_identifier(entity: Entity, scheme: str, value: str, source_urn: str = "
 
 
 def add_email(entity: Entity, value: str, *, by_user) -> Entity:
-    """The person adds a mail address. Refused if another entity of the context holds it."""
+    """The person adds a mail address. A person's address is refused if another person of the
+    context holds it (it is how an import finds the person); organizations and projects may
+    share an address."""
     address = _email(value)
     if not address:
         raise EntityError("Not a mail address.", reason="email")
-    holder = read.find(entity.on_behalf_of, entity.context, "email", address)
-    if holder is not None and holder.pk != read.root(entity).pk:
-        raise EntityError("Another entity has this address.", reason="identifier_taken")
+    if _person_address_taken(entity.on_behalf_of, entity.context, entity.kind, address, entity):
+        raise EntityError("Another person has this address.", reason="identifier_taken")
     if _add_identifier(entity, "email", address):
         _record("entity_identifier_added", entity, by_user=by_user, details={"scheme": "email"})
     return entity
@@ -190,8 +198,8 @@ def create(*, by_user, kind: str, name: str, context: str, emails=(), notes: str
     context, name = clean_context(context), _name(name)
     addresses = [a for a in (_email(v) for v in emails) if a]
     for address in addresses:
-        if read.find(by_user, context, "email", address) is not None:
-            raise EntityError("Another entity has this address.", reason="identifier_taken")
+        if _person_address_taken(by_user, context, kind, address):
+            raise EntityError("Another person has this address.", reason="identifier_taken")
     with transaction.atomic():
         entity = Entity.objects.create(
             kind=kind,
@@ -243,6 +251,15 @@ def _suggest_same_name(entity: Entity) -> int:
     return count
 
 
+def _person_address_taken(user, context, kind, address, entity=None) -> bool:
+    if kind != Entity.Kind.PERSON:
+        return False
+    own = read.root(entity).pk if entity is not None else None
+    return any(
+        p.pk != own for p in read.holders(user, context, "email", address, kind=Entity.Kind.PERSON)
+    )
+
+
 def _obtain(
     user,
     *,
@@ -254,18 +271,21 @@ def _obtain(
     source_urn: str,
     result: ImportResult,
 ) -> Entity:
-    """The entity for an imported record: by stable id first, then by mail address; else a new
-    candidate (and a ``same_as`` suggestion if another entity has its name)."""
+    """The entity for an imported record: by stable id first; a person then by mail address,
+    if exactly one person of the context holds it (one person may be a contact of several
+    organizations, each with its own KiGis contact id); else a new candidate (and a ``same_as``
+    suggestion if another entity has its name). Organizations and projects are never matched
+    by mail address: several companies of one owner often share one."""
     entity = None
     for scheme, value in ids:
         entity = read.find(user, context, scheme, value)
         if entity is not None:
             break
-    if entity is None:
+    if entity is None and kind == Entity.Kind.PERSON:
         for address in emails:
-            found = read.find(user, context, "email", address)
-            if found is not None and found.kind == kind:
-                entity = found
+            found = read.holders(user, context, "email", address, kind=kind)
+            if len(found) == 1:
+                entity = found[0]
                 break
     if entity is not None:
         result.reused += 1
@@ -355,6 +375,48 @@ def _safe_id(value) -> str:
 def _contact_name(contact: dict) -> str:
     parts = [contact.get("vorname"), contact.get("nachname")]
     return " ".join(p.strip() for p in parts if isinstance(p, str) and p.strip())
+
+
+@dataclass(frozen=True)
+class PartnerHit:
+    id: str
+    number: str = ""
+    name: str = ""
+
+
+def find_kigis_partners(reference: str, *, by_user) -> list[PartnerHit]:
+    """What the person typed to name a KiGis partner: its id, its partner number or words of
+    its name. An id is used as it is; anything else goes to KiGis' read tool
+    ``partner_suchen``. A partner number that matches exactly is the one partner meant;
+    otherwise every hit is returned (at most ``KIGIS_SEARCH_LIMIT``) for the person to pick.
+    Nothing is imported here."""
+    reference = " ".join((reference or "").split())[:100]
+    if not reference:
+        raise EntityError("No KiGis partner named.", reason="partner_id")
+    if UUID.match(reference):
+        return [PartnerHit(id=reference.lower())]
+    try:
+        answer = _kigis_read(
+            KIGIS_SEARCH_TOOL,
+            {"text": reference, "limit": KIGIS_SEARCH_LIMIT},
+            by_user=by_user,
+        )
+    except EntityError as exc:
+        if exc.reason == "tool":
+            raise EntityError(str(exc), reason="search_tool") from None
+        raise
+    hits = []
+    for row in answer.get("eintraege") or []:
+        if not isinstance(row, dict):
+            continue
+        partner_id, name = _safe_id(row.get("id")), row.get("name")
+        if not partner_id or not isinstance(name, str) or not name.strip():
+            continue
+        number = row.get("nummer")
+        number = str(number) if isinstance(number, (str, int)) else ""
+        hits.append(PartnerHit(id=partner_id, number=number[:40], name=name.strip()[:NAME_MAX]))
+    exact = [hit for hit in hits if hit.number and hit.number == reference]
+    return exact if len(exact) == 1 else hits[:KIGIS_SEARCH_LIMIT]
 
 
 def import_kigis_partner(partner_id: str, *, context: str, by_user) -> ImportResult:
