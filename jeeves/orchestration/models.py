@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import datetime
+
 from django.conf import settings
 from django.db import models
 from django.utils import timezone
@@ -1493,8 +1495,11 @@ class DayPlanSettings(models.Model):
     on_behalf_of = models.OneToOneField(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+"
     )
-    work_start = models.TimeField(_("Arbeitsbeginn"), default="09:00")
-    work_end = models.TimeField(_("Arbeitsende"), default="17:00")
+    # Defaults are ``time`` objects, not strings: an unsaved row (no settings yet) is used as
+    # is by the day plan, and ``"09:00"`` would only become a time on a round trip through
+    # the database.
+    work_start = models.TimeField(_("Arbeitsbeginn"), default=datetime.time(9, 0))
+    work_end = models.TimeField(_("Arbeitsende"), default=datetime.time(17, 0))
     workdays = models.CharField(_("Arbeitstage"), max_length=7, default="12345")
     buffer_minutes = models.PositiveSmallIntegerField(_("Puffer (Minuten)"), default=10)
     focus_periods = models.CharField(_("Fokuszeiten"), max_length=200, blank=True)

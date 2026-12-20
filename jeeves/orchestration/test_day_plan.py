@@ -308,6 +308,38 @@ class PlanTests(TestCase):
         self.assertIn("Vorschlag für heute", text)
 
 
+class DefaultSettingsTests(TestCase):
+    """Regression: without a saved settings row the plan of a working day with a fresh
+    calendar crashed (``"09:00"`` instead of a ``time``), and with it the home page."""
+
+    def setUp(self):
+        self.user = get_user_model().objects.create_user("christian", password="pw")
+
+    def test_unsaved_settings_carry_times(self):
+        config = day_plan.settings_for(self.user)
+        self.assertIsNone(config.pk)
+        self.assertEqual((config.work_start, config.work_end), (time(9), time(17)))
+
+    def test_working_day_with_fresh_calendar_plans_without_settings(self):
+        Todo.objects.create(
+            on_behalf_of=self.user, text="Bericht", title="Bericht", estimate_minutes=60
+        )
+        with calendars(FRESH):
+            plan = day_plan.build(self.user, MONDAY, now=at(MONDAY, 7))
+        self.assertTrue(plan.working)
+        self.assertEqual(plan.placed[0].blocks[0].start, at(MONDAY, 9))
+
+    def test_home_and_day_plan_answer_on_a_working_day_without_settings(self):
+        with (
+            calendars(FRESH),
+            mock.patch("django.utils.timezone.now", return_value=at(MONDAY, 7)),
+        ):
+            self.client.force_login(self.user)  # the session lives in the patched time
+            for name in ("web:home", "web:day_plan", "web:day_plan_card"):
+                with self.subTest(name):
+                    self.assertEqual(self.client.get(reverse(name)).status_code, 200)
+
+
 class ViewTests(TestCase):
     def setUp(self):
         self.user = get_user_model().objects.create_user("christian", password="pw")
