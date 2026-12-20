@@ -20,8 +20,8 @@ from jeeves.orchestration import office, web_research
 from jeeves.orchestration import service as orchestration
 from jeeves.orchestration.models import WebResearch
 
-from . import exports
-from .forms import WebResearchForm, WebResearchIssueForm
+from .. import exports
+from ..forms import WebResearchForm, WebResearchIssueForm
 
 PROBLEMS = {
     "disabled": gettext_lazy("Web-Recherchen sind ausgeschaltet."),

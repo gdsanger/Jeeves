@@ -15,7 +15,7 @@ from jeeves.orchestration import casework
 from jeeves.orchestration import service as orchestration
 from jeeves.orchestration.models import CaseBrief, Task
 
-from .forms import CaseBriefForm
+from ..forms import CaseBriefForm
 
 PROBLEMS = {
     "empty": gettext_lazy("Was soll der Fallbearbeiter tun?"),
