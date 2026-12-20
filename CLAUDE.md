@@ -477,7 +477,11 @@ Contract tests that guard these rules are named after the rule
 ## Tests and tooling
 
 - PostgreSQL with pgvector only; SQLite is not a substitute.
-- Before every commit: `ruff format .`, `ruff check .`, `lint-imports`,
+- Dependencies come only from `uv.lock` (ADR 0115): CI and the image install with
+  `uv sync --locked` and never resolve on their own. A change to the dependencies in
+  `pyproject.toml` is committed together with its `uv lock`; supported Python versions are
+  explicit in `requires-python`. How to update and roll back: `docs/dependencies.md`.
+- Before every commit: `uv lock --check`, `ruff format .`, `ruff check .`, `lint-imports`,
   `python manage.py makemigrations --check --dry-run`, `python manage.py lint_skills`,
   `python manage.py lint_agents`, `python manage.py test`.
 - Every change comes with tests. Contract tests for these rules are never removed.
