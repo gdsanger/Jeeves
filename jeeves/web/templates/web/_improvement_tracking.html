@@ -1,0 +1,38 @@
+{% load i18n %}
+{% if tracking.issue.checked_at %}
+  <p>{{ tracking.issue_label }} · {% translate "Stand" %} {{ tracking.issue.checked_at|date:"d.m.Y H:i" }}</p>
+  {% if tracking.issue.assignees %}
+    <p>{% translate "Zugewiesen an" %} · {{ tracking.issue.assignees|join:", " }}</p>
+  {% else %}
+    <p>{% translate "In GitHub niemandem zugewiesen." %}</p>
+  {% endif %}
+{% else %}
+  <p>{% translate "Der GitHub-Stand wurde noch nicht gelesen." %}</p>
+{% endif %}
+{% if tracking.issue.error == "config" %}
+  <p class="status-error">{% translate "Für dieses Repository fehlt eine eindeutige GitHub-Leseverbindung." %}</p>
+{% elif tracking.issue.error %}
+  <p class="status-error">{% translate "Der GitHub-Stand konnte zuletzt nicht aktualisiert werden." %}</p>
+{% endif %}
+
+<h3 class="sub">{% translate "Pull Requests zur Umsetzung" %}</h3>
+{% for pull in tracking.pulls %}
+  <div class="item">
+    <a href="{{ pull.url }}">#{{ pull.row.number }}{% if pull.row.title %} · {{ pull.row.title }}{% endif %}</a>
+    {% if pull.label %}<span class="tag">{{ pull.label }}</span>{% else %}<span class="muted">{% translate "Noch nicht gelesen" %}</span>{% endif %}
+    {% if pull.row.checked_at %}<span class="muted small">{{ pull.row.checked_at|date:"d.m.Y H:i" }}</span>{% endif %}
+    {% if pull.row.error == "not_found" %}<span class="status-error">{% translate "PR nicht gefunden oder kein Lesezugriff." %}</span>
+    {% elif pull.row.error %}<span class="status-error">{% translate "GitHub-Abgleich fehlgeschlagen." %}</span>{% endif %}
+    <form method="post" class="inline" action="{% url 'web:improvement_pull_unlink' proposal.pk pull.row.number %}">
+      {% csrf_token %}<button class="btn">{% translate "Zuordnung lösen" %}</button>
+    </form>
+  </div>
+{% empty %}
+  <p class="muted">{% translate "Noch kein Pull Request zugeordnet." %}</p>
+{% endfor %}
+<form method="post" class="btns" action="{% url 'web:improvement_pull_link' proposal.pk %}">
+  {% csrf_token %}
+  <label for="improvement-pull">{% translate "PR-Nummer oder GitHub-Link aus dem Issue-Repository" %}</label>
+  <input name="pull" id="improvement-pull" maxlength="240" required>
+  <button class="btn">{% translate "Pull Request zuordnen" %}</button>
+</form>

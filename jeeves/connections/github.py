@@ -1,4 +1,4 @@
-"""GitHub, read-only, for the context sync of wiki pages and issues (ADR 0105).
+"""GitHub, read-only, for context sync and improvement tracking (ADR 0105, ADR 0134).
 
 ``GitHubClient`` sends only ``GET`` requests to an allow-list of reading paths of the REST API
 (``api.github.com``); anything else is refused before a request leaves Jeeves. The token is the
@@ -30,6 +30,8 @@ READ_PATHS = (
     re.compile(r"^/repos/[^/]+/[^/]+/contents(/[^?#]*)?$"),
     re.compile(r"^/repos/[^/]+/[^/]+/git/blobs/[0-9a-f]{40,64}$"),
     re.compile(r"^/repos/[^/]+/[^/]+/issues$"),
+    re.compile(r"^/repos/[^/]+/[^/]+/issues/[0-9]+$"),
+    re.compile(r"^/repos/[^/]+/[^/]+/pulls/[0-9]+$"),
     re.compile(r"^/repos/[^/]+/[^/]+/issues/\d+/comments$"),
 )
 
@@ -42,7 +44,7 @@ class GitHubError(Exception):
 
 
 def valid_repo(repo) -> bool:
-    return isinstance(repo, str) and bool(REPO_PATTERN.match(repo)) and ".." not in repo
+    return isinstance(repo, str) and bool(REPO_PATTERN.fullmatch(repo)) and ".." not in repo
 
 
 def valid_path(path) -> bool:
@@ -154,3 +156,21 @@ class GitHubClient:
         """The first page of an issue's comments, oldest first."""
         rows = self.get(f"/repos/{repo}/issues/{int(number)}/comments", {"per_page": PAGE_SIZE})
         return rows if isinstance(rows, list) else []
+
+    def issue(self, repo: str, number: int) -> dict:
+        return self._record(repo, "issues", number)
+
+    def pull_request(self, repo: str, number: int) -> dict:
+        return self._record(repo, "pulls", number)
+
+    def _record(self, repo: str, collection: str, number: int) -> dict:
+        if not valid_repo(repo) or type(number) is not int or number < 1:
+            raise GitHubError("Invalid repository or number.", reason="bad_target")
+        data = self.get(f"/repos/{repo}/{collection}/{number}")
+        if (
+            not isinstance(data, dict)
+            or type(data.get("number")) is not int
+            or data["number"] != number
+        ):
+            raise GitHubError("Unexpected GitHub record.", reason="bad_response")
+        return data

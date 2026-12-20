@@ -101,6 +101,13 @@ SYSTEM = {
         "cron": None,
         "args": None,
     },
+    "jeeves:sync-improvements": {
+        "func": "jeeves.orchestration.jobs.sync_improvements",
+        "schedule_type": Schedule.MINUTES,
+        "minutes": settings.JEEVES_GITHUB_SYNC_MINUTES,
+        "cron": None,
+        "args": None,
+    },
     "jeeves:experience": {
         "func": "jeeves.orchestration.jobs.condense_experience",
         "schedule_type": Schedule.HOURLY,

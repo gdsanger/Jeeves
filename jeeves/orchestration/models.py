@@ -1890,3 +1890,44 @@ class ImprovementProposal(models.Model):
     @property
     def urn(self):
         return URN("jeeves", "improvement", str(self.pk))
+
+
+class ImprovementTracking(models.Model):
+    """Last read metadata for a published improvement issue (ADR 0134)."""
+
+    improvement = models.OneToOneField(
+        ImprovementProposal, on_delete=models.PROTECT, related_name="tracking"
+    )
+    repo = models.CharField(max_length=200)
+    number = models.PositiveIntegerField()
+    state = models.CharField(max_length=10, blank=True)
+    assignees = models.JSONField(default=list, blank=True)
+    checked_at = models.DateTimeField(null=True, blank=True)
+    attempted_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    error = models.CharField(max_length=40, blank=True)
+
+    def __str__(self):
+        return f"{self.repo}#{self.number}"
+
+
+class ImprovementPullRequest(models.Model):
+    """A same-repository pull request explicitly associated with an improvement."""
+
+    tracking = models.ForeignKey(
+        ImprovementTracking, on_delete=models.CASCADE, related_name="pull_requests"
+    )
+    number = models.PositiveIntegerField()
+    title = models.CharField(max_length=256, blank=True)
+    state = models.CharField(max_length=10, blank=True)
+    checked_at = models.DateTimeField(null=True, blank=True)
+    attempted_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    error = models.CharField(max_length=40, blank=True)
+
+    class Meta:
+        ordering = ["number"]
+        constraints = [
+            models.UniqueConstraint(fields=["tracking", "number"], name="improvement_pull_once")
+        ]
+
+    def __str__(self):
+        return f"{self.tracking.repo}#{self.number}"
