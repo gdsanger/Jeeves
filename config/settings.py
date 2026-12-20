@@ -485,6 +485,10 @@ JEEVES_PUSH_HOSTS = env.list(
         ".notify.windows.com",
     ],
 )
+# Quick capture (ADR 0124): files shared from another app reach Jeeves only once this is
+# switched on, after the share target was tested on the actual phones. Text and links are
+# shared to the capture page either way.
+JEEVES_SHARE_FILES = env.bool("JEEVES_SHARE_FILES", default=False)
 # One push is one HTTP call per device and kind, never retried. Devices x 3 kinds x timeout
 # stay below Q_CLUSTER["timeout"] (contract test).
 JEEVES_PUSH_HTTP_TIMEOUT = 3

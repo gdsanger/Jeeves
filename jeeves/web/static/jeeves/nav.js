@@ -59,6 +59,18 @@
 
   phone.addEventListener("change", function () { closeGroups(null); setMenu(false); });
 
+  // "n" opens the quick capture (ADR 0124), unless the person is typing somewhere. The
+  // "Erfassen" button in the header is the manual way on every device.
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "n" || e.ctrlKey || e.metaKey || e.altKey) return;
+    var t = e.target;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    var link = document.querySelector("[data-capture-link]");
+    if (!link) return;
+    e.preventDefault();
+    window.location.href = link.getAttribute("href");
+  });
+
   // "/" focuses the global search field (ADR 0095), unless the person is typing somewhere.
   document.addEventListener("keydown", function (e) {
     if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;

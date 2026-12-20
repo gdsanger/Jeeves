@@ -1477,9 +1477,25 @@ def todo_action(request, pk: int, action: str):
     return redirect("web:todo", pk=todo.pk)
 
 
+def _share_target() -> dict:
+    """Text and links always open the capture page; files only once ``JEEVES_SHARE_FILES``
+    is switched on after a test on the actual devices (ADR 0124)."""
+    params = {"title": "title", "text": "text", "url": "url"}
+    if not settings.JEEVES_SHARE_FILES:
+        return {"action": reverse("web:capture"), "method": "GET", "params": params}
+    return {
+        "action": reverse("web:capture_share"),
+        "method": "POST",
+        "enctype": "multipart/form-data",
+        "params": {
+            **params,
+            "files": [{"name": "files", "accept": ["image/*", "application/pdf", "text/*"]}],
+        },
+    }
+
+
 def manifest(request):
     """Web app manifest: installable app, a shortcut to capture a todo and a share target."""
-    todos_url = reverse("web:todos")
     icons = [
         {
             "src": static(f"jeeves/icon-{size}.png"),
@@ -1502,9 +1518,9 @@ def manifest(request):
         "icons": icons,
         "shortcuts": [
             {
-                "name": str(_("Aufgabe erfassen")),
-                "short_name": str(_("Aufgabe")),
-                "url": todos_url,
+                "name": str(_("Schnell erfassen")),
+                "short_name": str(_("Erfassen")),
+                "url": reverse("web:capture"),
                 "icons": icons[:1],
             },
             {
@@ -1514,11 +1530,7 @@ def manifest(request):
                 "icons": icons[:1],
             },
         ],
-        "share_target": {
-            "action": todos_url,
-            "method": "GET",
-            "params": {"title": "title", "text": "text", "url": "url"},
-        },
+        "share_target": _share_target(),
     }
     response = JsonResponse(data, json_dumps_params={"ensure_ascii": False})
     response["Content-Type"] = "application/manifest+json"

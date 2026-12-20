@@ -1623,3 +1623,40 @@ class MeetingPoint(models.Model):
 
     def __str__(self) -> str:
         return self.text
+
+
+class Capture(models.Model):
+    """One quick capture from a phone or the desktop (ADR 0124). ``capture_id`` is made when the
+    form is shown and travels with every retry: a second submission with the same id returns
+    the first result instead of creating a second item."""
+
+    class Kind(models.TextChoices):
+        TODO = "todo", _("Aufgabe")
+        NOTE = "note", _("Notiz")
+        MATTER = "matter", _("Vorgang")
+
+    capture_id = models.UUIDField()
+    kind = models.CharField(max_length=8, choices=Kind.choices)
+    result_urn = models.CharField(max_length=200, blank=True)
+    files = models.PositiveSmallIntegerField(default=0)
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("Erfassung")
+        verbose_name_plural = _("Erfassungen")
+        ordering = ["-created_at", "-pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["on_behalf_of", "capture_id"], name="capture_once_per_id"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.get_kind_display()} {self.capture_id}"
+
+    @property
+    def urn(self) -> URN:
+        return URN("jeeves", "capture", str(self.pk))

@@ -1,0 +1,31 @@
+{% extends "web/base.html" %}{% load i18n static %}
+{% block title %}{% translate "Erfassen" %} · Jeeves{% endblock %}
+{% block content %}
+<section class="card capture">
+  <h2>{% translate "Schnell erfassen" %}</h2>
+  <form method="post" action="{% url 'web:capture' %}" enctype="multipart/form-data" data-capture-form data-done="{{ request.GET.erfasst|default:'' }}">{% csrf_token %}
+    {{ form.non_field_errors }}
+    {{ form.capture_id }}{{ form.shared }}
+    <p class="restored small" data-restored hidden>{% translate "Nicht gesendeter Entwurf wiederhergestellt. Dateien bitte neu wählen; erneutes Senden legt nichts doppelt an." %}</p>
+    <p>{{ form.text.errors }}<label for="{{ form.text.id_for_label }}">{{ form.text.label }}</label>
+      {{ form.text }}</p>
+    <fieldset class="kinds">{% for radio in form.kind %}<label>{{ radio.tag }} {{ radio.choice_label }}</label>{% endfor %}</fieldset>
+    <div data-matter-only>
+      <p><label for="{{ form.matter.id_for_label }}">{{ form.matter.label }}</label>{{ form.matter }}</p>
+      <p><label for="{{ form.matter_title.id_for_label }}">{{ form.matter_title.label }}</label>{{ form.matter_title }}</p>
+    </div>
+    <p>{{ form.files.errors }}<label for="{{ form.files.id_for_label }}">{{ form.files.label }}</label>{{ form.files }}</p>
+    {% if shared %}<p class="small">{% translate "Geteilt" %}: {% for u in shared %}{{ u.original_name }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+    <p>{{ form.link.errors }}<label for="{{ form.link.id_for_label }}">{{ form.link.label }}</label>{{ form.link }}</p>
+    <div hx-post="{% url 'web:capture_preview' %}" hx-trigger="input changed delay:700ms from:#{{ form.text.id_for_label }}" hx-include="#{{ form.text.id_for_label }}" hx-target="#capture-review" hx-swap="outerHTML" data-review-source></div>
+    {% include "web/_capture_review.html" with form=form only %}
+    <div class="send"><button class="btn ok">{% translate "Erfassen" %}</button></div>
+  </form>
+  <p class="muted small">{% translate "Diktieren geht über die Mikrofon-Taste der Handy-Tastatur; eine Aufnahme in Jeeves gibt es nicht. Am Rechner öffnet die Taste „n“ diese Seite." %}{% if not share_files %} {% translate "Teilen aus anderen Apps übergibt Text und Links; Dateien kommen erst nach dem Test auf deinen Geräten dazu." %}{% endif %}</p>
+</section>
+{% if recent %}<section class="card">
+  <h2>{% translate "Zuletzt erfasst" %}</h2>
+  {% for row in recent %}{% with c=row.capture %}<div class="a"><span class="time">{{ c.created_at|date:"d.m." }} {{ c.created_at|time:"H:i" }}</span><span>{% if row.path %}<a href="{{ row.path }}">{{ c.get_kind_display }}</a>{% else %}{{ c.get_kind_display }}{% endif %}{% if c.files %} <span class="muted small">· {% blocktranslate count n=c.files %}{{ n }} Datei{% plural %}{{ n }} Dateien{% endblocktranslate %}</span>{% endif %}</span></div>{% endwith %}{% endfor %}
+</section>{% endif %}
+<script src="{% static 'jeeves/capture.js' %}" defer></script>
+{% endblock %}

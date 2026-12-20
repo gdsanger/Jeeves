@@ -369,6 +369,12 @@ Contract tests that guard these rules are named after the rule
     twice; a point becomes a todo (`todos.capture`), a promise (`commitments.create`) or a kept
     decision only by a click, once; the follow-up mail goes only as a category C proposal of
     `outgoing_mail` to a contact address the person picked (ADR 0123).
+  - Quick capture lives only in `jeeves.orchestration.capture`: one entry for text, files, a
+    link and the choice task / note / matter, handed to the existing flows (`todos.capture`,
+    the usual upload way, `matters`), no new store. One `capture_id` per form, unique per
+    person: a retry returns the first item. Dates and people are inferred by code and only
+    proposed; what the person sends counts. No in-app recording; files arrive by the share
+    target only with `JEEVES_SHARE_FILES` (ADR 0124).
   - Following up on sent mail lives only in `jeeves.orchestration.follow_ups`: Sent Items are
     read from a baseline, code (never a model) decides whether a mail waits for an answer (one
     To recipient, a question or request), an answer in the same thread ends the wait, an
