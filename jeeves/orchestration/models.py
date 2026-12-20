@@ -286,6 +286,21 @@ class Todo(models.Model):
     # for (ADR 0055). Set only by the person, never by a qualification.
     follow_up_on = models.DateField(_("Wiedervorlage am"), null=True, blank=True)
     product = models.CharField(_("Produkt"), max_length=100, blank=True)
+    # Planning (ADR 0121), set only by the person, never by a qualification. No estimate means
+    # the day plan lists the todo as "Dauer fehlt" instead of guessing one.
+    estimate_minutes = models.PositiveSmallIntegerField(_("Dauer (Minuten)"), null=True, blank=True)
+    not_before = models.DateTimeField(_("Frühestens ab"), null=True, blank=True)
+    blocked_by = models.CharField(
+        _("Blockiert durch"),
+        max_length=200,
+        blank=True,
+        help_text=_("Leer lassen, wenn nichts im Weg steht."),
+    )
+    splittable = models.BooleanField(
+        _("Darf aufgeteilt werden"),
+        default=False,
+        help_text=_("Nur dann plant der Tagesplan die Aufgabe in mehrere freie Lücken."),
+    )
     next_step = models.CharField(
         _("Empfehlung"), max_length=12, choices=Next.choices, blank=True, default=""
     )
@@ -1461,3 +1476,57 @@ class CommitmentCandidate(models.Model):
         if kind == "jeeves:sent_mail":
             return reverse("web:follow_ups") + f"#gesendet-{pk}"
         return reverse("web:source", args=[self.source_urn])
+
+
+class DayPlanSettings(models.Model):
+    """The person's working hours for the day plan (ADR 0121): one row per person.
+
+    ``focus_periods`` are times of the day ("09:00-11:00, 14:00-15:00") whose free time the
+    plan fills first. ``workdays`` holds ISO weekday digits (1 = Monday)."""
+
+    on_behalf_of = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+"
+    )
+    work_start = models.TimeField(_("Arbeitsbeginn"), default="09:00")
+    work_end = models.TimeField(_("Arbeitsende"), default="17:00")
+    workdays = models.CharField(_("Arbeitstage"), max_length=7, default="12345")
+    buffer_minutes = models.PositiveSmallIntegerField(_("Puffer (Minuten)"), default=10)
+    focus_periods = models.CharField(_("Fokuszeiten"), max_length=200, blank=True)
+    min_chunk_minutes = models.PositiveSmallIntegerField(_("Kleinstes Stück (Minuten)"), default=30)
+
+    class Meta:
+        verbose_name = _("Tagesplan-Einstellung")
+        verbose_name_plural = _("Tagesplan-Einstellungen")
+
+    def __str__(self) -> str:
+        return f"{self.work_start:%H:%M}-{self.work_end:%H:%M}"
+
+
+class DayPlanPin(models.Model):
+    """A time block the person fixed for a todo on one day (ADR 0121). A recalculation plans
+    around it and never moves it; only the person changes or removes it."""
+
+    day = models.DateField(_("Tag"))
+    todo = models.ForeignKey(
+        Todo, verbose_name=_("Aufgabe"), on_delete=models.CASCADE, related_name="pins"
+    )
+    starts_at = models.DateTimeField(_("Beginn"))
+    ends_at = models.DateTimeField(_("Ende"))
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("Festgelegter Block")
+        verbose_name_plural = _("Festgelegte Blöcke")
+        ordering = ["starts_at", "pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["day", "todo"], name="day_plan_pin_once"),
+            models.CheckConstraint(
+                condition=models.Q(ends_at__gt=models.F("starts_at")), name="day_plan_pin_order"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.day} {self.todo_id}"

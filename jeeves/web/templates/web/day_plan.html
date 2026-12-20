@@ -1,0 +1,70 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{% translate "Tagesplan" %} · Jeeves{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>{% translate "Tagesplan" %} <span class="muted">· {{ plan.day|date:"l, d.m." }}</span></h2>
+  <p class="small">{% if tomorrow %}<a href="{% url 'web:day_plan' %}">{% translate "Heute" %}</a> · <b>{% translate "Morgen" %}</b>{% else %}<b>{% translate "Heute" %}</b> · <a href="{% url 'web:day_plan' %}?tag=morgen">{% translate "Morgen" %}</a>{% endif %}</p>
+  <p class="muted small">{% translate "Ich lege offene Aufgaben in die freie Zeit zwischen deinen Terminen: erst was du jemandem zugesagt hast, dann nach Fälligkeit und Priorität. Kalender werden nur gelesen. Was du festlegst, bleibt bei jeder Neuberechnung stehen." %}</p>
+  {% if plan.stale %}<div class="msg warn"><span class="tag late">{% translate "Hinweis" %}</span> {% if plan.no_calendar %}{% translate "Kein Kalender eingerichtet: Ich kenne deine freie Zeit nicht und zeige nur Prioritäten, ohne Zeiten." %}{% else %}{% translate "Mindestens ein Kalender ist nicht aktuell: Ich zeige nur Prioritäten, ohne genaue Zeiten." %}{% endif %}</div>
+  {% include "web/_freshness.html" with rows=plan.freshness %}{% endif %}
+  {% if not plan.working %}<p class="muted">{% translate "Laut deinen Arbeitszeiten ist das kein Arbeitstag." %}</p>{% elif not plan.stale %}<p class="muted small">{% blocktranslate with h=plan.free_minutes %}Freie Zeit: {{ h }} Minuten.{% endblocktranslate %}</p>{% endif %}
+</section>
+
+<section class="card">
+  <h2>{% translate "Prioritäten" %}</h2>
+  {% for row in plan.priorities %}{% with t=row.candidate.todo %}
+  <div class="a">
+    <span class="time">{{ forloop.counter }}.</span>
+    <span>
+      <a href="{% url 'web:todo' t.pk %}">{{ t.title }}</a>{% if row.placed.pinned %} <span class="tag">{% translate "festgelegt" %}</span>{% endif %}{% if row.placed.conflict %} <span class="tag cat-C">{% translate "überschneidet sich mit einem Termin" %}</span>{% endif %}
+      <span class="muted small">{{ row.candidate.reasons|join:" · " }}</span>
+      {% if row.blocks and not plan.stale or row.placed.pinned %}<div class="small">{% for b in row.blocks %}{% if not forloop.first %}, {% endif %}{{ b.start|time:"H:i" }}–{{ b.end|time:"H:i" }}{% endfor %}</div>{% endif %}
+      {% if plan.working %}<form method="post" action="{% url 'web:day_plan_pin' t.pk %}" class="pin">{% csrf_token %}
+        <input type="hidden" name="day" value="{{ plan.day|date:'Y-m-d' }}">
+        <label class="small">{% translate "Von" %} <input type="time" name="start" required value="{% if row.blocks %}{{ row.blocks.0.start|time:'H:i' }}{% endif %}"></label>
+        <label class="small">{% translate "bis" %} <input type="time" name="end" required value="{% if row.blocks %}{{ row.blocks.0.end|time:'H:i' }}{% endif %}"></label>
+        <button class="btn">{% if row.placed.pinned %}{% translate "Ändern" %}{% else %}{% translate "Festlegen" %}{% endif %}</button>
+      </form>
+      {% if row.placed.pinned %}<form method="post" action="{% url 'web:day_plan_unpin' t.pk %}" class="inline">{% csrf_token %}<input type="hidden" name="day" value="{{ plan.day|date:'Y-m-d' }}"><button class="btn no">{% translate "Lösen" %}</button></form>{% endif %}{% endif %}
+    </span>
+  </div>
+  {% endwith %}{% empty %}<p class="muted small">{% translate "Keine offene Aufgabe, die heute ansteht." %}</p>{% endfor %}
+</section>
+
+{% if not plan.stale and plan.working %}<section class="card">
+  <h2>{% translate "Eingeplant" %}<span class="count">{{ plan.placed|length }}</span></h2>
+  {% for p in plan.placed %}{% with t=p.candidate.todo %}
+  <div class="a">
+    <span class="time">{{ p.blocks.0.start|time:"H:i" }}</span>
+    <span><a href="{% url 'web:todo' t.pk %}">{{ t.title }}</a> <span class="muted small">{% for b in p.blocks %}{% if not forloop.first %}, {% endif %}{{ b.start|time:"H:i" }}–{{ b.end|time:"H:i" }}{% endfor %}</span>{% if p.pinned %} <span class="tag">{% translate "festgelegt" %}</span>{% elif p.focus %} <span class="tag ctx">{% translate "Fokuszeit" %}</span>{% endif %}{% if p.blocks|length > 1 %} <span class="tag">{% translate "aufgeteilt" %}</span>{% endif %}
+      <div class="muted small">{% translate "Warum" %}: {{ p.candidate.reasons|join:" · " }}</div></span>
+  </div>
+  {% endwith %}{% empty %}<p class="muted small">{% translate "Nichts eingeplant." %}</p>{% endfor %}
+</section>{% endif %}
+
+{% if plan.unfit %}<section class="card needs">
+  <h2>{% translate "Passt nicht" %}<span class="count">{{ plan.unfit|length }}</span>{% if plan.overloaded %} <span class="tag cat-C">{% translate "Tag ist voll" %}</span>{% endif %}</h2>
+  {% for c, reason in plan.unfit %}<div class="a"><span class="time">{{ c.todo.estimate_minutes }} min</span><span><a href="{% url 'web:todo' c.todo.pk %}">{{ c.todo.title }}</a> <span class="muted small">{% if reason == "no_gap" %}{% blocktranslate with n=c.todo.estimate_minutes %}Keine freie Lücke von {{ n }} Minuten am Stück{% endblocktranslate %}{% if not c.todo.splittable %} · {% translate "Aufteilen ist nicht erlaubt" %}{% endif %}{% else %}{% translate "Nicht genug freie Zeit an diesem Tag" %}{% endif %} · {{ c.reasons|join:" · " }}</span></span></div>{% endfor %}
+</section>{% endif %}
+
+{% if plan.unestimated %}<section class="card">
+  <h2>{% translate "Dauer fehlt" %}<span class="count">{{ plan.unestimated|length }}</span></h2>
+  <p class="muted small">{% translate "Ohne geschätzte Dauer plane ich nichts ein. Trag sie an der Aufgabe ein." %}</p>
+  {% for c in plan.unestimated %}<div class="a"><span class="time">?</span><span><a href="{% url 'web:todo' c.todo.pk %}">{{ c.todo.title }}</a> <span class="muted small">{{ c.reasons|join:" · " }}</span></span></div>{% endfor %}
+</section>{% endif %}
+
+{% if plan.blocked %}<section class="card">
+  <h2>{% translate "Blockiert" %}<span class="count">{{ plan.blocked|length }}</span></h2>
+  {% for c in plan.blocked %}<div class="a"><span class="time">⏸</span><span><a href="{% url 'web:todo' c.todo.pk %}">{{ c.todo.title }}</a> <span class="muted small">{% translate "wartet auf" %}: {{ c.todo.blocked_by }}</span></span></div>{% endfor %}
+</section>{% endif %}
+{% if plan.later %}<p class="muted small">{% blocktranslate count n=plan.later %}{{ n }} Aufgabe darf erst später beginnen.{% plural %}{{ n }} Aufgaben dürfen erst später beginnen.{% endblocktranslate %}</p>{% endif %}
+
+<details class="card">
+  <summary><h2 style="display:inline">{% translate "Arbeitszeiten" %}</h2></summary>
+  <form method="post" action="{% url 'web:day_plan_settings' %}">{% csrf_token %}
+    {{ settings_form.non_field_errors }}
+    {% for field in settings_form %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% if field.help_text %}<div class="muted small">{{ field.help_text }}</div>{% endif %}{% for e in field.errors %}<div class="msg error">{{ e }}</div>{% endfor %}{% endfor %}
+    <div class="btns" style="margin-top:12px"><button class="btn primary">{% translate "Speichern" %}</button></div>
+  </form>
+</details>
+{% endblock %}

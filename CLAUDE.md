@@ -348,6 +348,13 @@ Contract tests that guard these rules are named after the rule
     resolves the date against the mail's date and flags what is unclear; once per thread; a
     candidate reminds, sends and confirms nothing until the person confirms, edits, links or
     dismisses it (ADR 0120).
+  - The day plan is built only by `jeeves.orchestration.day_plan`, by code from local snapshots
+    (calendar snapshot, open todos, the person's working hours), no model; a page view never
+    calls a calendar. Estimate, earliest start, blocker and "may be split" are the person's; a
+    todo without an estimate is listed, never planned with a guess. A todo is split over gaps
+    only if the person allowed it. Blocks the person fixed (`DayPlanPin`) survive every
+    recalculation; with a stale or missing calendar the plan shows priorities without times
+    (ADR 0121).
   - Following up on sent mail lives only in `jeeves.orchestration.follow_ups`: Sent Items are
     read from a baseline, code (never a model) decides whether a mail waits for an answer (one
     To recipient, a question or request), an answer in the same thread ends the wait, an

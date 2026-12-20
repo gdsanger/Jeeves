@@ -204,11 +204,26 @@ def apply_qualification(task: Task, run) -> bool:
     return True
 
 
+EDITABLE = (
+    "title",
+    "description",
+    "priority",
+    "due_on",
+    "follow_up_on",
+    "product",
+    "estimate_minutes",
+    "not_before",
+    "blocked_by",
+    "splittable",
+)
+
+
 def update(todo: Todo, data: dict, *, by_user) -> Todo:
-    """The person's own edit: title, description, priority, due date, follow-up, product."""
+    """The person's own edit: title, description, priority, due date, follow-up, product and
+    the planning fields of the day plan (ADR 0121)."""
     with transaction.atomic():
         todo = Todo.objects.select_for_update().get(pk=todo.pk)
-        for field in ("title", "description", "priority", "due_on", "follow_up_on", "product"):
+        for field in EDITABLE:
             if field in data:
                 setattr(todo, field, data[field])
         todo.edited_at = timezone.now()

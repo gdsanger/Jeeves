@@ -89,6 +89,7 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0118](0118-rule-changes-are-simulated-before-activation.md) | Rule changes can be simulated on stored runs before they are activated | Proposed |
 | [0119](0119-promises-tracked-by-hand.md) | Promises are tracked by hand first | Proposed |
 | [0120](0120-candidate-promises-from-mail.md) | Candidate promises are suggested from mail, only on a click | Proposed |
+| [0121](0121-day-plan-from-real-availability.md) | The day plan is built by code from real availability | Proposed |
 | [0112](0112-invoice-totals-per-currency.md) | Open invoice totals per currency, never added across currencies | Proposed |
 | [0111](0111-long-pages-and-texts-to-copy.md) | Long web pages reach prompts as excerpts; the case worker drafts texts to copy | Proposed |
 | [0110](0110-new-case-without-a-subject.md) | Christian starts a case himself ("Neuer Fall"), with instruction, files and labels | Proposed |

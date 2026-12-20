@@ -44,7 +44,7 @@ from jeeves.connections.models import Mailbox
 from jeeves.connections.tools import ToolRefused, call_tool
 from jeeves.core.principal import principal
 
-from . import commitments, dashboard, health, house, info, notices
+from . import commitments, dashboard, day_plan, health, house, info, notices
 from .models import Autonomy, Briefing
 
 logger = logging.getLogger(__name__)
@@ -323,6 +323,7 @@ def compose(user, *, today: date | None = None) -> dict:
         "calendars": agenda["calendars"],
         "todos": _todos(day),
         "commitments": commitments.briefing_rows(user, today),
+        "priorities": day_plan.briefing_rows(user, today),
         "needs": _needs(user),
         "expiring": _expiring(day),
         "info": {"count": board["count"], "hints": board["hints"]},
@@ -439,6 +440,13 @@ def text(content: dict) -> str:
         _("Aufgaben"),
         [f"{t['title']} · {t['note']}" for t in todos[:SHOWN]],
         len(todos) - SHOWN,
+    )
+    section(
+        _("Vorschlag für heute"),
+        [
+            (f"{p['time']}  " if p["time"] else "") + p["title"]
+            for p in content.get("priorities") or []
+        ],
     )
     section(
         _("Zusagen"),

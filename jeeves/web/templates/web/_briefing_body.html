@@ -6,6 +6,9 @@
 {% elif not c.calendars %}<p class="muted small">{% translate "Kein Kalender eingerichtet." %}</p>{% endif %}
 {% if c.todos %}<h3 class="sub">{% translate "Aufgaben" %}</h3>
 {% for t in c.todos %}<div class="a"><span class="time">{% translate "Aufgabe" %}</span><span><a href="{{ t.path }}">{{ t.title }}</a> {% if t.overdue %}<span class="tag cat-C">{{ t.note }}</span>{% else %}<span class="muted small">{{ t.note }}</span>{% endif %}{% if t.high %} <span class="tag prio">{% translate "Hoch" %}</span>{% endif %}</span></div>{% endfor %}{% endif %}
+{% if c.priorities %}<h3 class="sub">{% translate "Vorschlag für heute" %}</h3>
+{% for p in c.priorities %}<div class="a"><span class="time">{% if p.time %}{{ p.time }}{% else %}{{ forloop.counter }}.{% endif %}</span><span><a href="{% url 'web:todo' p.todo %}">{{ p.title }}</a> <span class="muted small">{{ p.why }}</span></span></div>{% endfor %}
+<p class="small"><a href="{% url 'web:day_plan' %}">{% translate "Tagesplan ansehen" %}</a></p>{% endif %}
 {% if c.commitments %}<h3 class="sub">{% translate "Zusagen" %}</h3>
 {% for z in c.commitments %}<div class="a"><span class="time">{% if z.mine %}{% translate "Von mir" %}{% else %}{% translate "Erwartet" %}{% endif %}</span><span><a href="{{ z.path }}">{{ z.title }}</a> <span class="muted small">{{ z.who }}</span> {% if z.overdue %}<span class="tag cat-C">{% translate "überfällig" %}</span>{% else %}<span class="muted small">{% translate "fällig heute" %}</span>{% endif %}</span></div>{% endfor %}{% endif %}
 {% with n=c.needs %}{% if n.proposals or n.notices %}<h3 class="sub">{% translate "Braucht dich" %} <span class="count">{{ n.proposals|add:n.notices }}</span></h3>

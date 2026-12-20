@@ -81,12 +81,33 @@ class TodoCaptureForm(forms.Form):
 class TodoForm(forms.ModelForm):
     class Meta:
         model = Todo
-        fields = ["title", "description", "priority", "due_on", "follow_up_on", "product"]
+        fields = [
+            "title",
+            "description",
+            "priority",
+            "due_on",
+            "follow_up_on",
+            "product",
+            "estimate_minutes",
+            "not_before",
+            "blocked_by",
+            "splittable",
+        ]
         widgets = {
             "description": forms.Textarea(attrs={"rows": 8}),
             "due_on": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
             "follow_up_on": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+            "estimate_minutes": forms.NumberInput(attrs={"min": 5, "max": 960, "step": 5}),
+            "not_before": forms.DateTimeInput(
+                attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"
+            ),
         }
+
+    def clean_estimate_minutes(self):
+        value = self.cleaned_data.get("estimate_minutes")
+        if value is not None and not 5 <= value <= 960:
+            raise forms.ValidationError(_("Zwischen 5 Minuten und 16 Stunden."))
+        return value
 
 
 class SupportCaseForm(forms.ModelForm):

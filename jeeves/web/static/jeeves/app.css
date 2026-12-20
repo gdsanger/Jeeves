@@ -307,3 +307,5 @@ label.pick .s{display:block;margin-top:2px}
 .case-text textarea{width:100%;font:inherit}
 .case-text .copy-row{display:flex;gap:8px;align-items:center}
 .case-text .copy-row input{flex:1}
+/* Day plan (ADR 0121) */
+form.pin{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;margin:4px 8px 4px 0}form.pin label{display:inline;margin:0}form.pin input[type=time]{width:auto}
