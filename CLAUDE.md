@@ -174,7 +174,10 @@ Contract tests that guard these rules are named after the rule
     notice, no model. A notice never becomes an action by itself; a failed poll resolves nothing
     (ADR 0036). Board watches (`needs_you=False`, e.g. KiGis invoices and tasks, Agira issues and
     running queue jobs) feed a dashboard tile and never count towards "Braucht dich"; overdue is
-    judged at display time (ADR 0046, ADR 0053). KiGis invoice drafts (`kigis-drafts`) are no
+    judged at display time (ADR 0046, ADR 0053). Open invoice amounts are totalled per currency
+    (`dashboard.invoice_totals`, `Decimal`), the same groups on tile, briefing and its mail,
+    never added across currencies or converted; a missing currency is flagged, never defaulted
+    (ADR 0112). KiGis invoice drafts (`kigis-drafts`) are no
     board watch: a draft waits for Christian and counts towards "Braucht dich" (ADR 0054). Only a
     click on it previews it (`beleg_vorschau`) or proposes `beleg_senden` with the notice's
     document id, no recipient and fixed category C, in `jeeves.orchestration.kigis_drafts`; no

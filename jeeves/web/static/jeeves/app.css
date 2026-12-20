@@ -231,6 +231,8 @@ input[type=date],input[type=number]{background:var(--ink);color:var(--text);bord
 .kigis .sub,.agenda .sub{margin:14px 0 4px;font-size:11.5px;text-transform:uppercase;letter-spacing:.12em;color:var(--muted);font-weight:600}
 .kigis-sums{margin:0 0 4px;padding-top:0;border-top:0}
 .kigis-sums .overdue b{color:var(--coral)}
+.kigis-sums b.sum+b.sum{margin-top:2px}
+.kigis-sums em.tag{font-style:normal;font-size:11px;vertical-align:middle}
 .kigis-row{position:relative}
 .kigis-row .amt{float:right;font-variant-numeric:tabular-nums;color:var(--text);margin-left:8px}
 .kigis-row.overdue .amt{color:var(--coral)}

@@ -149,14 +149,49 @@ def _kigis(user) -> dict | None:
     board = dashboard.kigis(user)
     if not board["configured"]:
         return None
+    # Per currency, never added across currencies (ADR 0112). Briefings stored before that
+    # hold "invoice_sum"/"invoice_overdue_sum" in euros instead; see kigis_amounts().
     return {
         "invoices": board["invoice_count"],
         "invoices_overdue": board["invoice_overdue"],
-        "invoice_sum": _money(board["invoice_sum"]),
-        "invoice_overdue_sum": _money(board["invoice_overdue_sum"]),
+        "totals": [
+            {
+                "currency": t["currency"],
+                "label": t["label"],
+                "count": t["count"],
+                "sum": _money(t["sum"]),
+            }
+            for t in board["invoice_totals"]
+        ],
+        "overdue_totals": [
+            {
+                "currency": t["currency"],
+                "label": t["label"],
+                "count": t["overdue_count"],
+                "sum": _money(t["overdue_sum"]),
+            }
+            for t in board["invoice_overdue_totals"]
+        ],
+        "currency_missing": board["invoice_currency_missing"],
         "tasks": board["task_count"],
         "tasks_overdue": board["task_overdue"],
     }
+
+
+def kigis_amounts(kigis: dict, *, overdue: bool = False) -> str:
+    """The open (or overdue) amounts of a stored briefing as one line, "1.000,00 € + 500,00 USD".
+
+    A group without a currency says so instead of borrowing one. A briefing stored before
+    ADR 0112 has a single euro sum and is shown as it was written.
+    """
+    if "totals" not in kigis:
+        legacy = kigis.get("invoice_overdue_sum" if overdue else "invoice_sum")
+        return f"{legacy} €" if legacy else ""
+    parts = [
+        f"{t['sum']} {t['label']}" if t.get("currency") else f"{t['sum']} ({_('Währung fehlt')})"
+        for t in kigis.get("overdue_totals" if overdue else "totals") or []
+    ]
+    return " + ".join(parts)
 
 
 def _agira(user) -> dict | None:
@@ -393,15 +428,21 @@ def text(content: dict) -> str:
         )
     kigis = content.get("kigis")
     if kigis and kigis["invoices"]:
-        line = _("KiGis: %(n)d offene Rechnungen, %(sum)s €") % {
+        line = _("KiGis: %(n)d offene Rechnungen, %(sum)s") % {
             "n": kigis["invoices"],
-            "sum": kigis["invoice_sum"],
+            "sum": kigis_amounts(kigis),
         }
         if kigis["invoices_overdue"]:
-            line += ", " + _("davon %(n)d überfällig (%(sum)s €)") % {
+            line += ", " + _("davon %(n)d überfällig (%(sum)s)") % {
                 "n": kigis["invoices_overdue"],
-                "sum": kigis["invoice_overdue_sum"],
+                "sum": kigis_amounts(kigis, overdue=True),
             }
+        if kigis.get("currency_missing"):
+            line += ", " + ngettext(
+                "%(n)d ohne Währung, bitte in KiGis prüfen",
+                "%(n)d ohne Währung, bitte in KiGis prüfen",
+                kigis["currency_missing"],
+            ) % {"n": kigis["currency_missing"]}
         extra.append(line)
     agira = content.get("agira")
     if agira and (agira["running"] or agira["queued"] or agira["attention"]):
