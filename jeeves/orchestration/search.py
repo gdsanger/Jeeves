@@ -11,7 +11,8 @@ global search asks each area once and lists the hits grouped by area, read only:
   source hits ("enthält …"): a matter about the Allianz shows up although its title says
   "Kfz-Versicherung".
 - **Todos, support cases, researches** whose text contains a term (``icontains``; these rows
-  have no embeddings). More terms first, a term in the title counts double, then the newest.
+  have no embeddings). Scored by PostgreSQL over every eligible row before the limit: a term
+  in the title counts two, in any other field one, then the newest, then the highest pk.
 - **Facts** through ``jeeves.memory.search_facts``: confirmed only, by term or by meaning.
 
 What the query is about is decided by code (``jeeves.context.query.focus_terms``): question
@@ -25,7 +26,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from django.conf import settings
-from django.db.models import Q
+from django.db.models import Case, F, IntegerField, Q, Value, When
 
 from jeeves.context import matters as context_matters
 from jeeves.context import service as context
@@ -89,29 +90,57 @@ def snippet(text: str, terms: list[str], *, width: int = SNIPPET_CHARS) -> str:
     return ("…" if start else "") + piece + ("…" if start + width < len(flat) else "")
 
 
-def _ranked(qs, title: str, fields: list[str], terms: list[str], limit: int) -> list[Hit]:
-    """Rows of ``qs`` whose ``title`` or ``fields`` contain a term, best first: a term in the
-    title counts two, elsewhere one; ties go to the newest (the queryset's order)."""
+def _sum(expressions: list):
+    """Sum of SQL expressions as a balanced tree: a long query never nests the expression
+    (and so the compiler's recursion) deeper than log2(terms)."""
+    while len(expressions) > 1:
+        paired = [a + b for a, b in zip(expressions[::2], expressions[1::2], strict=False)]
+        if len(expressions) % 2:
+            paired.append(expressions[-1])
+        expressions = paired
+    return expressions[0]
+
+
+def _ranked(
+    qs, title: str, fields: list[str], terms: list[str], limit: int, *, recency: str
+) -> list[Hit]:
+    """Rows of ``qs`` whose ``title`` or ``fields`` contain a term, best first.
+
+    PostgreSQL scores every eligible row before ``LIMIT``, so a newer weak match can never push
+    an older strong one out: per term two points if it stands in the title, else one if it
+    stands in any other field (the same term is never counted twice). Ties go to the newest
+    ``recency`` value, then to the highest pk, so the order is stable. Terms only ever reach
+    the query as ``icontains`` parameters (``%`` and ``_`` are escaped by Django)."""
     if not terms:
         return []
-    condition = Q()
+    per_term = []
     for term in terms:
-        for name in [title, *fields]:
-            condition |= Q(**{f"{name}__icontains": term})
-    scored = []
-    for position, row in enumerate(qs.filter(condition)[: limit * 6]):
-        head = str(getattr(row, title) or "").casefold()
+        body = Q(**{f"{fields[0]}__icontains": term})
+        for name in fields[1:]:
+            body |= Q(**{f"{name}__icontains": term})
+        per_term.append(
+            Case(
+                When(Q(**{f"{title}__icontains": term}), then=Value(2)),
+                When(body, then=Value(1)),
+                default=Value(0),
+                output_field=IntegerField(),
+            )
+        )
+    rows = (
+        qs.annotate(search_score=_sum(per_term))
+        .filter(search_score__gt=0)
+        .order_by(F("search_score").desc(), F(recency).desc(), "-pk")[:limit]
+    )
+    hits = []
+    for row in rows:
         body = "\n".join(str(getattr(row, name) or "") for name in fields)
-        folded = body.casefold()
-        score = sum(2 if t in head else 1 if t in folded else 0 for t in terms)
-        scored.append((score, -position, row, body))
-    scored.sort(key=lambda entry: (entry[0], entry[1]), reverse=True)
-    return [Hit(obj=row, snippet=snippet(body, terms)) for _, _, row, body in scored[:limit]]
+        hits.append(Hit(obj=row, snippet=snippet(body, terms)))
+    return hits
 
 
 def _matters(user, terms: list[str], source_hits, limit: int) -> list[Hit]:
-    qs = Matter.objects.filter(on_behalf_of=user).order_by("-updated_at")
-    hits = _ranked(qs, "title", ["notes"], terms, limit)
+    qs = Matter.objects.filter(on_behalf_of=user)
+    hits = _ranked(qs, "title", ["notes"], terms, limit, recency="updated_at")
     seen = {hit.obj.pk for hit in hits}
     for source_hit in source_hits:
         if len(hits) >= limit:
@@ -139,25 +168,28 @@ def search(query: str, *, user) -> Result:
     result.weak_sources = len(hits) - len(strong)
     result.matters = _matters(user, terms, result.sources, per_area)
     result.todos = _ranked(
-        Todo.objects.filter(on_behalf_of=user).order_by("-created_at"),
+        Todo.objects.filter(on_behalf_of=user),
         "title",
         ["text", "description"],
         terms,
         per_area,
+        recency="created_at",
     )
     result.support_cases = _ranked(
-        SupportCase.objects.filter(on_behalf_of=user).order_by("-created_at"),
+        SupportCase.objects.filter(on_behalf_of=user),
         "issue_title",
         ["source_title", "request_text", "summary"],
         terms,
         per_area,
+        recency="created_at",
     )
     result.researches = _ranked(
-        WebResearch.objects.filter(on_behalf_of=user).order_by("-created_at"),
+        WebResearch.objects.filter(on_behalf_of=user),
         "title",
         ["question", "answer"],
         terms,
         per_area,
+        recency="created_at",
     )
     result.facts = memory.search_facts(query, terms, on_behalf_of=user, limit=per_area)
     return result
