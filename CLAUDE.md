@@ -324,6 +324,11 @@ Contract tests that guard these rules are named after the rule
   - The degree of autonomy is counted by code only in `jeeves.orchestration.autonomy`, from tasks
     and proposals; notices are never cases, and a "Kandidat für A" is a hint, never a rule change
     (ADR 0045).
+  - Decisions are measured only in `jeeves.orchestration.decisions`: one `Decision` per
+    proposal, rebuilt by code from proposal, run and audit log (rebuilding a period gives the
+    same rows), outcome and execution kept apart, the version from the run or unknown, never
+    guessed; human acceptance = unchanged ÷ (unchanged + edited + rejected), no denominator
+    means "Keine Daten" (ADR 0116).
   - Audit entries only through `jeeves.audit.service.record()`.
   - Work starts only through `jeeves.orchestration.service` (submit, accept_event, schedules).
     Every skill or agent run carries the URN of its task (ADR 0026).

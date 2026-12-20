@@ -23,6 +23,7 @@ from . import (
     briefing,
     calendar,
     casework,
+    decisions,
     follow_ups,
     health,
     mail,
@@ -275,6 +276,8 @@ def sync_github() -> None:
 
 def condense_experience() -> None:
     memory.condense_experience()
+    # Decisions by skill version (ADR 0116), from the same audit log, by code.
+    decisions.rebuild_recent()
     # Facts without a vector (host was down, older facts) are embedded here, one batch an
     # hour, so the memory page can point out similar facts (ADR 0050).
     memory.embed_pending_facts()

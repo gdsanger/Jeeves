@@ -1157,3 +1157,53 @@ class CaseBrief(models.Model):
     @property
     def urn(self) -> URN:
         return URN("jeeves", "case", str(self.pk))
+
+
+class Decision(models.Model):
+    """What became of one proposal, by skill and version (ADR 0116). One row per proposal,
+    rebuilt by code (``jeeves.orchestration.decisions``) from proposals, runs and the audit log;
+    rebuilding the same period gives the same rows. Metadata only: edited argument names, never
+    their values."""
+
+    class Outcome(models.TextChoices):
+        APPROVED = "approved", _("Unverändert freigegeben")
+        EDITED = "edited", _("Nach Änderung freigegeben")
+        REJECTED = "rejected", _("Abgelehnt")
+        BY_RULE = "by_rule", _("Per Regel freigegeben")
+        EXPIRED = "expired", _("Abgelaufen")
+        DISMISSED = "dismissed", _("Unklar, erledigt")
+        FOLDED = "folded", _("Zusammengeführt")
+
+    class Execution(models.TextChoices):
+        NONE = "", _("Nicht ausgeführt")
+        OK = "ok", _("Ausgeführt")
+        FAILED = "failed", _("Ausführung fehlgeschlagen")
+
+    proposal = models.OneToOneField(
+        "jeeves_approvals.Proposal", on_delete=models.CASCADE, related_name="decision"
+    )
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    skill = models.CharField(_("Skill/Agent"), max_length=64, db_index=True)
+    # Empty when the run is gone or never recorded a version: shown as "unbekannt".
+    version = models.CharField(_("Version"), max_length=16, blank=True)
+    run_urn = models.CharField(_("Lauf"), max_length=200, blank=True)
+    task_urn = models.CharField(_("Auftrag"), max_length=200, blank=True)
+    link_known = models.BooleanField(_("Lauf und Version bekannt"), default=False)
+    category = models.CharField(_("Kategorie"), max_length=1)
+    outcome = models.CharField(_("Entscheidung"), max_length=10, choices=Outcome.choices)
+    execution = models.CharField(
+        _("Ausführung"), max_length=10, choices=Execution.choices, blank=True
+    )
+    edited_fields = models.JSONField(_("Geänderte Felder"), default=list, blank=True)
+    proposed_at = models.DateTimeField(_("Vorgeschlagen"), db_index=True)
+    decided_at = models.DateTimeField(_("Entschieden"), null=True, blank=True)
+
+    class Meta:
+        verbose_name = _("Entscheidung")
+        verbose_name_plural = _("Entscheidungen")
+        ordering = ["-proposed_at", "-pk"]
+
+    def __str__(self) -> str:
+        return f"{self.skill}@{self.version or '?'} {self.outcome}"

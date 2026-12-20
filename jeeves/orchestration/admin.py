@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Autonomy, BackupRun, Event, HealthCheck, Notice, SupportCase, Task
+from .models import Autonomy, BackupRun, Decision, Event, HealthCheck, Notice, SupportCase, Task
 
 
 @admin.register(Task)
@@ -71,4 +71,19 @@ class HealthCheckAdmin(admin.ModelAdmin):
     readonly_fields = [f.name for f in HealthCheck._meta.fields]
 
     def has_add_permission(self, request):
+        return False
+
+
+@admin.register(Decision)
+class DecisionAdmin(admin.ModelAdmin):
+    """Rebuilt by code (ADR 0116): read-only here."""
+
+    list_display = ("proposal", "skill", "version", "outcome", "execution", "proposed_at")
+    list_filter = ("outcome", "execution", "link_known", "skill")
+    readonly_fields = [f.name for f in Decision._meta.fields]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
         return False
