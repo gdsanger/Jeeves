@@ -1,4 +1,13 @@
-"""App views. No business logic here: every change goes through a service."""
+"""App views. No business logic here: every change goes through a service.
+
+The views are split by area, one module each (``proposals``, ``mail``, ``matters``,
+``support``, ``research``, ...); this package module still holds the areas not moved yet.
+``urls`` names the area module of each route. Helpers several areas share live in
+``common``, which imports no other view module. An area module imports ``common`` and, where
+it needs one, a sibling, never this package module: that would be an import cycle. No area
+module is named like a module-level name here (``approvals``, ``support``, ``inbox``...),
+because importing a submodule binds its name on the package and would replace that name.
+"""
 
 from __future__ import annotations
 
