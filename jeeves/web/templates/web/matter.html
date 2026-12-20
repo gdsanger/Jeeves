@@ -140,6 +140,12 @@
 </div>
 
 <div class="matter-side">
+  <section class="card" id="zusagen">
+    <h2>{% translate "Zusagen" %}{% if commitments %}<span class="count">{{ commitments|length }}</span>{% endif %}</h2>
+    {% for z in commitments %}<div class="small"><a href="{% url 'web:commitment' z.pk %}">{{ z.what }}</a> <span class="muted">{{ z.get_direction_display }} · {{ z.counterparty }}{% if z.due_on %} · {{ z.due_on|date:"D d.m." }}{% endif %} · {{ z.get_status_display }}</span></div>{% endfor %}
+    {% include "web/_commitment_form.html" with matter=matter source_urn="" csrf_token=csrf_token only %}
+  </section>
+
   <section class="card" id="dateien">
     <h2>{% translate "Dateien hochladen" %}</h2>
     <p class="muted small">{% translate "Landen im Kontext und gleich an diesem Vorgang. Mehrere auf einmal gehen. Ein Gesprächstranskript (Teams: .vtt oder .docx) wertest du danach unter „Was tun?“ aus." %}</p>

@@ -19,7 +19,7 @@ from django.views.decorators.http import require_POST
 from jeeves.context import matters as context_matters
 from jeeves.context import service as context
 from jeeves.context.models import Matter, MatterItem, Source
-from jeeves.orchestration import matter_points, matter_writing, office, todos
+from jeeves.orchestration import commitments, matter_points, matter_writing, office, todos
 from jeeves.orchestration import matters as matter_service
 from jeeves.orchestration import service as orchestration
 from jeeves.orchestration.models import Task
@@ -200,6 +200,7 @@ def _matter_page(request, matter, *, forms_in=None, status=200):
         {
             "nav": "matters",
             "matter": matter,
+            "commitments": commitments.for_matter(matter),
             "items": items,
             "suggested": suggested,
             "timeline": matter_service.timeline(items, results),

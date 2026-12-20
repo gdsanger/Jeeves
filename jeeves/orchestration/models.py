@@ -1261,3 +1261,112 @@ class RuleSimulation(models.Model):
 
     def __str__(self) -> str:
         return f"{self.skill} ({self.days} d)"
+
+
+class Commitment(models.Model):
+    """A promise (ADR 0119): who owes what to whom, entered or confirmed by the person.
+
+    ``mine`` is something Christian promised ("Von mir zugesagt"), ``theirs`` something he waits
+    for ("Warte auf andere"). Only the person changes its status; a reply to a mail never
+    fulfils it. Christian's own next step stays a ``Todo``; a sent mail that is already followed
+    up (``SentMail``) is linked, so it is not reminded of twice."""
+
+    class Direction(models.TextChoices):
+        MINE = "mine", _("Von mir zugesagt")
+        THEIRS = "theirs", _("Warte auf andere")
+
+    class Status(models.TextChoices):
+        UNCONFIRMED = "unconfirmed", _("Unbestätigt")
+        CONFIRMED = "confirmed", _("Bestätigt")
+        DONE = "done", _("Erfüllt")
+        CANCELLED = "cancelled", _("Entfallen")
+
+    OPEN = (Status.UNCONFIRMED, Status.CONFIRMED)
+
+    direction = models.CharField(_("Richtung"), max_length=6, choices=Direction.choices)
+    what = models.CharField(_("Was"), max_length=300)
+    counterparty = models.CharField(_("Wer"), max_length=200)
+    due_on = models.DateField(_("Fällig am"), null=True, blank=True)
+    status = models.CharField(
+        _("Status"),
+        max_length=12,
+        choices=Status.choices,
+        default=Status.CONFIRMED,
+        db_index=True,
+    )
+    note = models.TextField(_("Notiz"), blank=True)
+    # Where the promise was made (a mail, a file, a matter), by URN; never copied.
+    source_urn = models.CharField(_("Quelle"), max_length=200, blank=True)
+    matter = models.ForeignKey(
+        "jeeves_context.Matter",
+        verbose_name=_("Vorgang"),
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="commitments",
+    )
+    sent_mail = models.ForeignKey(
+        "jeeves_connections.SentMail",
+        verbose_name=_("Nachfassen"),
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="commitments",
+    )
+    todo = models.ForeignKey(
+        Todo,
+        verbose_name=_("Aufgabe"),
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="commitments",
+    )
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = _("Zusage")
+        verbose_name_plural = _("Zusagen")
+        ordering = [models.F("due_on").asc(nulls_last=True), "-created_at", "-pk"]
+
+    def __str__(self) -> str:
+        return self.what
+
+    @property
+    def urn(self) -> URN:
+        return URN("jeeves", "commitment", str(self.pk))
+
+    @property
+    def is_open(self) -> bool:
+        return self.status in self.OPEN
+
+    @property
+    def overdue(self) -> bool:
+        return bool(self.due_on and self.is_open and self.due_on < timezone.localdate())
+
+
+class CommitmentEvent(models.Model):
+    """One step in a commitment's history: who changed what, when. Never edited."""
+
+    commitment = models.ForeignKey(Commitment, on_delete=models.CASCADE, related_name="events")
+    action = models.CharField(max_length=20)
+    from_status = models.CharField(max_length=12, blank=True)
+    to_status = models.CharField(max_length=12, blank=True)
+    from_due = models.DateField(null=True, blank=True)
+    to_due = models.DateField(null=True, blank=True)
+    note = models.CharField(max_length=300, blank=True)
+    by_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name="+"
+    )
+    at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("Zusage-Verlauf")
+        verbose_name_plural = _("Zusage-Verlauf")
+        ordering = ["at", "pk"]
+
+    def __str__(self) -> str:
+        return f"{self.commitment_id} {self.action}"

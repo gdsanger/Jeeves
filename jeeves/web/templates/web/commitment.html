@@ -1,0 +1,34 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{{ z.what }} · Jeeves{% endblock %}
+{% block content %}
+<section class="card {% if z.overdue %}needs{% endif %}">
+  <h2>{{ z.get_direction_display }}<span class="tag" style="margin-left:auto">{{ z.get_status_display }}</span></h2>
+  <form method="post" action="{% url 'web:commitment_action' z.pk 'bearbeiten' %}">{% csrf_token %}
+    <label class="small">{% translate "Was" %}</label><input name="what" value="{{ z.what }}" maxlength="300" style="width:100%"{% if not z.is_open %} disabled{% endif %}>
+    <label class="small">{% if z.direction == "mine" %}{% translate "An wen" %}{% else %}{% translate "Von wem" %}{% endif %}</label><input name="counterparty" value="{{ z.counterparty }}" maxlength="200" style="width:100%"{% if not z.is_open %} disabled{% endif %}>
+    <label class="small">{% translate "Notiz" %}</label><textarea name="note" rows="3" style="width:100%"{% if not z.is_open %} disabled{% endif %}>{{ z.note }}</textarea>
+    {% if z.is_open %}<div class="btns"><button class="btn">{% translate "Speichern" %}</button></div>{% endif %}
+  </form>
+  <p class="small">{% translate "Fällig am" %}: <b>{% if z.due_on %}{{ z.due_on|date:"l, d.m.Y" }}{% else %}{% translate "ohne Datum" %}{% endif %}</b>
+  {% if z.matter %} · {% translate "Vorgang" %}: <a href="{% url 'web:matter' z.matter_id %}">{{ z.matter.title }}</a>{% endif %}
+  {% if z.source_urn %} · {% translate "Quelle" %}: <span class="muted">{{ z.source_urn }}</span>{% endif %}
+  {% if z.todo_id %} · <a href="{% url 'web:todo' z.todo_id %}">{% translate "Aufgabe" %}</a>{% endif %}
+  {% if z.sent_mail_id %} · <span class="muted">{% translate "Die gesendete Mail wird bereits nachgefasst; im Briefing steht die Zusage erst, wenn das Nachfassen endet." %}</span>{% endif %}</p>
+  <div class="btns">
+    {% if z.status == "unconfirmed" %}<form method="post" action="{% url 'web:commitment_action' z.pk 'bestaetigen' %}">{% csrf_token %}<button class="btn primary">{% translate "Bestätigen" %}</button></form>{% endif %}
+    {% if z.is_open %}
+      <form method="post" action="{% url 'web:commitment_action' z.pk 'verschieben' %}" class="btns">{% csrf_token %}{{ reschedule_form.due_on }}<button class="btn">{% translate "Verschieben" %}</button></form>
+      <form method="post" action="{% url 'web:commitment_action' z.pk 'erfuellt' %}">{% csrf_token %}<button class="btn ok">{% translate "Erfüllt" %}</button></form>
+      <form method="post" action="{% url 'web:commitment_action' z.pk 'entfaellt' %}">{% csrf_token %}<button class="btn no">{% translate "Entfällt" %}</button></form>
+      {% if not z.todo_id %}<form method="post" action="{% url 'web:commitment_action' z.pk 'aufgabe' %}">{% csrf_token %}<button class="btn">{% translate "Als Aufgabe" %}</button></form>{% endif %}
+    {% else %}
+      <form method="post" action="{% url 'web:commitment_action' z.pk 'wieder-oeffnen' %}">{% csrf_token %}<button class="btn">{% translate "Wieder öffnen" %}</button></form>
+    {% endif %}
+  </div>
+</section>
+<section class="card">
+  <h2>{% translate "Verlauf" %}</h2>
+  {% for e in events %}<div class="a"><span class="time">{{ e.at|date:"d.m. H:i" }}</span><span>{{ e.action }}{% if e.from_status and e.from_status != e.to_status %} · {{ e.from_status }} → {{ e.to_status }}{% endif %}{% if e.from_due != e.to_due and e.action == "rescheduled" %} · {{ e.from_due|date:"d.m."|default:"–" }} → {{ e.to_due|date:"d.m."|default:"–" }}{% endif %}{% if e.note %} <span class="muted small">{{ e.note }}</span>{% endif %}</span></div>{% endfor %}
+</section>
+<p><a href="{% url 'web:commitments' %}">{% translate "Alle Zusagen" %}</a></p>
+{% endblock %}
