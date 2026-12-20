@@ -278,6 +278,8 @@ def recover(now=None) -> int:
 
                 research_interrupted(task, "interrupted")
                 _interrupted(task, "interrupted")
+            elif task.kind == Task.Kind.CAPABILITY:
+                _interrupted(task, "interrupted")
             else:
                 _recover_skill_task(task)
     return touched

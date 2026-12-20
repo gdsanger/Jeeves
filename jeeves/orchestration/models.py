@@ -43,6 +43,7 @@ class Task(models.Model):
         AGENT = "agent", _("Agent")
         # Read-only code research with the Claude Agent SDK (ADR 0057); never writes.
         RESEARCH = "research", _("Code-Recherche")
+        CAPABILITY = "capability", _("Fähigkeitsprüfung")
 
     class Origin(models.TextChoices):
         USER = "user", _("Christian")
@@ -78,6 +79,7 @@ class Task(models.Model):
     origin_urn = models.CharField(_("Auslöser"), max_length=200, blank=True)
     contexts = models.JSONField(_("Kontexte"), default=list, blank=True)
     status = models.CharField(_("Status"), max_length=10, choices=Status.choices)
+    result = models.JSONField(_("Ergebnisdaten"), default=dict, blank=True)
     result_status = models.CharField(_("Ergebnis"), max_length=10, blank=True)
     error_type = models.CharField(max_length=100, blank=True)
     run_urn = models.CharField(_("Lauf"), max_length=200, blank=True)
@@ -153,7 +155,11 @@ class Suggestion(models.Model):
         UNLIKELY = "unlikely", _("Eher nicht")
 
     source_urn = models.CharField(_("Anlass"), max_length=200, db_index=True)
-    kind = models.CharField(_("Art"), max_length=10, choices=Task.Kind.choices)
+    kind = models.CharField(
+        _("Art"),
+        max_length=10,
+        choices=[(kind, kind.label) for kind in Task.Kind if kind != Task.Kind.CAPABILITY],
+    )
     name = models.CharField(_("Skill/Agent"), max_length=64)
     label = models.CharField(_("Vorschlag"), max_length=80)
     reason = models.CharField(_("Begründung"), max_length=200, blank=True)
