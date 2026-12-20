@@ -1,4 +1,4 @@
-# ADR 0125: People, organizations and projects are connected by stable ids, within one context
+# ADR 0125: People, organizations and projects are connected by stable ids and carry context labels
 
 - Status: Proposed
 - Date: 2026-12-20
@@ -15,9 +15,10 @@ a private friend who also works for a customer must not pull private mail into a
 
 ## Decision
 
-- **Model.** `Entity` (person, organization, project) in `jeeves.context`, each in exactly one
-  context label. `EntityIdentifier` holds stable ids (`kigis:partner`, `kigis:kontakt`,
-  `kigis:projekt`, `agira:project`), unique per person, context, scheme and value, and mail
+- **Model.** `Entity` (person, organization, project) in `jeeves.context`, each with one or
+  more context labels (`contexts`, like matters and mailboxes). `EntityIdentifier` holds stable
+  ids (`kigis:partner`, `kigis:kontakt`, `kigis:projekt`, `agira:project`), unique per person,
+  scheme and value whatever the labels, and mail
   addresses, which several entities may share (one owner's companies often use one address,
   and a company may share it with its owner). `EntityRelation` holds typed relations (`works_at`, `member_of`, `project_of`,
   `concerns` for items such as promises, matters and support cases, `same_as` for merge
@@ -25,13 +26,17 @@ a private friend who also works for a customer must not pull private mail into a
   and validity, unique per entity, relation and target.
 - **One writer.** Only `jeeves.orchestration.entities` writes; `jeeves.context.entities`
   reads. Every change is audited with metadata only.
-- **Contexts stay apart.** Relations and merges across contexts are refused; the same human in
-  two contexts is two entities. The customer view reads mail only from mailboxes of the
-  entity's context, and promises tied to a matter of another context are left out. The global
-  search lists entities with their label and takes an optional context filter.
+- **Contexts are labels** (revised 2026-12-20, F30). A project Perculasoft was ordered for
+  whose end customer belongs to GDS belongs to both. One stable id names one entity; an import
+  under another context adds its label to the entity it finds. The person edits the labels
+  (at least one). Relations and merges across labels are allowed; a merged group carries the
+  union of its labels. The customer view reads mail only from mailboxes that share a label with
+  the entity, and promises tied to a matter that shares none are left out. Listing and global
+  search filter by one label. Migration: the one context became the first label; an id held in
+  two contexts now names the earliest entity, the other is merged into it (undoable).
 - **Stable ids before names.** An import looks an entity up by the application's id. Only a
-  person is then looked up by mail address, and only if exactly one person of the context
-  holds it: a person who is a contact of several organizations (one KiGis contact id each)
+  person is then looked up by mail address, and only if exactly one person
+  holds it, whatever its labels: a person who is a contact of several organizations (one KiGis contact id each)
   stays one person with a relation to each. Organizations and projects are never matched by
   mail address, so companies sharing an address stay apart. A person's address is refused
   for a second person typed by hand. A name match never reuses an entity: it creates a new one and a `same_as`
@@ -69,13 +74,13 @@ a private friend who also works for a customer must not pull private mail into a
   confirmed customer instead of by text.
 - Only KiGis partners are imported in this step. Agira people, Outlook contacts and automatic
   imports are later decisions, after the import of one customer has been reviewed.
-- An entity's context is chosen at creation and does not change; a wrong one is fixed by
-  creating the entity again in the right context.
+- Labels are the person's: an import only adds one, never removes one.
 
 ## Alternatives considered
 
 - Not matching by name with a similarity threshold, because a wrong merge mixes two people's
   history and the person has no cue to notice it.
 - Not moving rows on merge, because then an undo would have to know which rows came from where.
-- Not one entity across contexts with per-context visibility, because every reader would have
-  to apply the filter; separate entities make the boundary the default.
+- Not one entity per context (the first version), because real customers span contexts: the
+  same KiGis partner became two entities and the person could not relate a Perculasoft project
+  to its GDS end customer.

@@ -59,11 +59,11 @@ def group_ids(entity: Entity) -> list[int]:
     return ids
 
 
-def holders(user, context: str, scheme: str, value: str, *, kind: str = "") -> list[Entity]:
-    """Every shown entity that holds this identifier in ``context`` (a mail address may be
-    shared), optionally only of one kind, oldest first."""
+def holders(user, scheme: str, value: str, *, kind: str = "") -> list[Entity]:
+    """Every shown entity that holds this identifier (a mail address may be shared),
+    optionally only of one kind, oldest first."""
     rows = EntityIdentifier.objects.filter(
-        on_behalf_of=user, context=context, scheme=scheme, value=value
+        on_behalf_of=user, scheme=scheme, value=value
     ).select_related("entity")
     shown: dict[int, Entity] = {}
     for row in rows.order_by("entity_id"):
@@ -82,6 +82,16 @@ def resolve_urn(urn: str, user) -> Entity | None:
     return root(entity) if entity else None
 
 
+def labels(entity: Entity) -> list[str]:
+    """The context labels of the entity and of every entity merged into it."""
+    found: set[str] = set()
+    for values in Entity.objects.filter(pk__in=group_ids(entity)).values_list(
+        "contexts", flat=True
+    ):
+        found.update(v for v in values or [] if isinstance(v, str))
+    return sorted(found)
+
+
 def identifiers(entity: Entity):
     return EntityIdentifier.objects.filter(entity_id__in=group_ids(entity))
 
@@ -94,12 +104,10 @@ def external_ids(entity: Entity, scheme: str) -> list[str]:
     return sorted(set(identifiers(entity).filter(scheme=scheme).values_list("value", flat=True)))
 
 
-def find(user, context: str, scheme: str, value: str) -> Entity | None:
-    """The shown entity that holds this identifier in ``context``, or ``None``."""
+def find(user, scheme: str, value: str) -> Entity | None:
+    """The shown entity that holds this identifier, or ``None``."""
     row = (
-        EntityIdentifier.objects.filter(
-            on_behalf_of=user, context=context, scheme=scheme, value=value
-        )
+        EntityIdentifier.objects.filter(on_behalf_of=user, scheme=scheme, value=value)
         .select_related("entity")
         .first()
     )

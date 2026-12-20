@@ -10,7 +10,7 @@
     <select name="art" aria-label="{% translate 'Art' %}"><option value="">{% translate "alle Arten" %}</option>{% for value, label in kinds %}<option value="{{ value }}"{% if value == kind %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
     <button class="btn">{% translate "Filtern" %}</button>
   </form>
-  {% for e in entities %}<div class="a"><span class="time">{{ e.get_kind_display }}</span><span><a href="{% url 'web:entity' e.pk %}">{{ e.name }}</a> <span class="tag ctx">{{ e.context }}</span>{% if e.state == "candidate" %} <span class="tag cat-B">{% translate "zu prüfen" %}</span>{% endif %}</span></div>
+  {% for e in entities %}<div class="a"><span class="time">{{ e.get_kind_display }}</span><span><a href="{% url 'web:entity' e.pk %}">{{ e.name }}</a> {% for label in e.contexts %}<span class="tag ctx">{{ label }}</span>{% endfor %}{% if e.state == "candidate" %} <span class="tag cat-B">{% translate "zu prüfen" %}</span>{% endif %}</span></div>
   {% empty %}<p class="muted small">{% translate "Noch kein Eintrag. Lege einen an oder lies einen Kunden aus KiGis." %}</p>{% endfor %}
 </section>
 <section class="card agenda">

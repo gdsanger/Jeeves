@@ -2,14 +2,14 @@
 {% block title %}{{ entity.name }} · Jeeves{% endblock %}
 {% block content %}
 <section class="card agenda">
-  <h2>{{ entity.name }} <span class="tag">{{ entity.get_kind_display }}</span> <span class="tag ctx">{{ entity.context }}</span>{% if entity.state == "candidate" %} <span class="tag cat-B">{% translate "zu prüfen" %}</span>{% endif %}</h2>
+  <h2>{{ entity.name }} <span class="tag">{{ entity.get_kind_display }}</span> {% for label in labels %}<span class="tag ctx">{{ label }}</span>{% endfor %}{% if entity.state == "candidate" %} <span class="tag cat-B">{% translate "zu prüfen" %}</span>{% endif %}</h2>
   {% if entity.notes %}<p class="small">{{ entity.notes|linebreaksbr }}</p>{% endif %}
   <p class="small">{% for i in identifiers %}<span class="tag" title="{% if i.source_urn %}{{ i.source_urn }}{% endif %}">{{ i.scheme }}: {{ i.value }}</span> {% empty %}<span class="muted">{% translate "Noch keine Kennung." %}</span>{% endfor %}</p>
-  <p class="muted small">{% translate "Alles hier stammt aus Jeeves' eigenen Daten und den zuletzt gelesenen Kacheln; beim Öffnen frage ich keine Fachanwendung. Nur Mails aus Postfächern dieses Kontexts." %} · <a href="{% url 'web:entities' %}?kontext={{ entity.context|urlencode }}">{% translate "Alle im Kontext" %}</a></p>
+  <p class="muted small">{% translate "Alles hier stammt aus Jeeves' eigenen Daten und den zuletzt gelesenen Kacheln; beim Öffnen frage ich keine Fachanwendung. Nur Mails aus Postfächern dieser Kontexte." %}{% for label in labels %} · <a href="{% url 'web:entities' %}?kontext={{ label|urlencode }}">{% blocktranslate %}Alle in {{ label }}{% endblocktranslate %}</a>{% endfor %}</p>
   <div class="btns">
     {% if entity.state == "candidate" %}<form method="post" action="{% url 'web:entity_action' entity.pk 'bestaetigen' %}" class="inline">{% csrf_token %}<button class="btn ok">{% translate "Bestätigen" %}</button></form>{% endif %}
     <details><summary class="btn">{% translate "Bearbeiten" %}</summary>
-      <form method="post" action="{% url 'web:entity_action' entity.pk 'bearbeiten' %}">{% csrf_token %}<p><input type="text" name="name" value="{{ entity.name }}" maxlength="200" required></p><p><textarea name="notes" rows="3">{{ entity.notes }}</textarea></p><button class="btn ok">{% translate "Speichern" %}</button></form>
+      <form method="post" action="{% url 'web:entity_action' entity.pk 'bearbeiten' %}">{% csrf_token %}<p><input type="text" name="name" value="{{ entity.name }}" maxlength="200" required></p><p><label>{% translate "Kontexte (mit Komma getrennt)" %} <input type="text" name="contexts" value="{{ entity.contexts|join:', ' }}" maxlength="500" required></label></p><p><textarea name="notes" rows="3">{{ entity.notes }}</textarea></p><button class="btn ok">{% translate "Speichern" %}</button></form>
       <form method="post" action="{% url 'web:entity_action' entity.pk 'mail' %}" class="inline">{% csrf_token %}<input type="email" name="email" placeholder="{% translate 'weitere Mailadresse' %}" required><button class="btn">{% translate "Hinzufügen" %}</button></form>
     </details>
   </div>

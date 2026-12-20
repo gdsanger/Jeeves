@@ -418,11 +418,11 @@ def _groups(figures: dict, user) -> list[dict]:
     names = {}
     pks = [entity_read.parse(k) for k in groups if k != UNASSIGNED]
     for entity in Entity.objects.filter(on_behalf_of=user, pk__in=[p for p in pks if p]):
-        names[str(entity.urn)] = (entity.name, entity.pk, entity.context)
+        names[str(entity.urn)] = (entity.name, entity.pk, entity_read.labels(entity))
     rows = []
     for key, group in groups.items():
         name, pk, context = names.get(key, ("", None, ""))
-        rows.append({**group, "name": name, "pk": pk, "context": context})
+        rows.append({**group, "name": name, "pk": pk, "contexts": context})
     rows.sort(key=lambda r: (r["key"] == UNASSIGNED, r["name"].casefold()))
     return rows
 

@@ -238,17 +238,15 @@ class GroupTests(Base):
         EntityIdentifier.objects.create(
             entity=org,
             on_behalf_of=self.user,
-            context="perculasoft",
             scheme="kigis:partner",
             value="p1",
         )
         candidate = Entity.objects.create(
-            kind="organization", name="Neu AG", context="perculasoft", on_behalf_of=self.user
+            kind="organization", name="Neu AG", contexts=["perculasoft"], on_behalf_of=self.user
         )
         EntityIdentifier.objects.create(
             entity=candidate,
             on_behalf_of=self.user,
-            context="perculasoft",
             scheme="kigis:partner",
             value="p2",
         )

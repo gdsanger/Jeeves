@@ -16,7 +16,7 @@
 {% if f.groups %}<section class="card agenda">
   <h2>{% translate "Nach Kunde oder Projekt" %}</h2>
   <p class="muted small">{% translate "Nur bestätigte Einträge unter Personen & Firmen." %}</p>
-  {% for g in f.groups %}<div class="a"><span class="time">{% if g.pk %}<span class="tag ctx">{{ g.context }}</span>{% endif %}</span><span>{% if g.pk %}<a href="{% url 'web:entity' g.pk %}">{{ g.name }}</a>{% else %}{% translate "Ohne Zuordnung" %}{% endif %} <span class="muted small">{% blocktranslate with i=g.invoices s=g.support c=g.commitments %}{{ i }} überfällige Rechnungen · {{ s }} Support-Fälle · {{ c }} Zusagen{% endblocktranslate %}</span></span></div>{% endfor %}
+  {% for g in f.groups %}<div class="a"><span class="time">{% if g.pk %}{% for label in g.contexts %}<span class="tag ctx">{{ label }}</span>{% endfor %}{% endif %}</span><span>{% if g.pk %}<a href="{% url 'web:entity' g.pk %}">{{ g.name }}</a>{% else %}{% translate "Ohne Zuordnung" %}{% endif %} <span class="muted small">{% blocktranslate with i=g.invoices s=g.support c=g.commitments %}{{ i }} überfällige Rechnungen · {{ s }} Support-Fälle · {{ c }} Zusagen{% endblocktranslate %}</span></span></div>{% endfor %}
 </section>{% endif %}
 
 <section class="card agenda">

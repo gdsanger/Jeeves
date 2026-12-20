@@ -2,9 +2,11 @@
 
 The only place that writes ``Entity``, ``EntityIdentifier`` and ``EntityRelation``:
 
-- **Context first.** Every entity lives in one context label. A relation between two entities
-  of different contexts is refused, a merge across contexts too: private and business contacts
-  stay apart unless the person moves an entity on purpose.
+- **Context labels.** An entity carries one or more context labels, like matters and sources.
+  An import adds its label to an entity it finds again; the person sets the labels by hand.
+  Relations and merges are allowed across labels (a project ordered through one company for
+  the end customer of another belongs to both). The customer view reads mail only from
+  mailboxes that share a label with the entity.
 - **Stable ids before names.** An import looks an entity up by the business application's id
   (``kigis:partner``, ``kigis:kontakt``, ``kigis:projekt``), then by mail address; a match by
   name alone never reuses an entity. It creates a new one and a ``same_as`` suggestion that a
@@ -90,9 +92,23 @@ def _record(action: str, entity: Entity, *, by_user=None, details: dict | None =
         on_behalf_of=entity.on_behalf_of,
         actor_user=by_user,
         object_urn=entity.urn,
-        contexts=[entity.context],
+        contexts=list(entity.contexts or []),
         details=details or {},
     )
+
+
+def clean_contexts(values) -> list[str]:
+    """Labels from a list or a comma-separated text; at least one."""
+    if isinstance(values, str):
+        values = values.split(",")
+    labels = []
+    for value in values or []:
+        label = " ".join(str(value or "").split()).lower()[:CONTEXT_MAX]
+        if label and label not in labels:
+            labels.append(label)
+    if not labels:
+        raise EntityError("An entity needs a context.", reason="context")
+    return labels[:10]
 
 
 def clean_context(value: str) -> str:
@@ -122,9 +138,9 @@ def known_contexts(user) -> list[str]:
     """Context labels to pick from: those already used by entities, matters and mailboxes."""
     from jeeves.connections.models import Mailbox
 
-    labels = set(
-        Entity.objects.filter(on_behalf_of=user).values_list("context", flat=True).distinct()
-    )
+    labels: set[str] = set()
+    for values in Entity.objects.filter(on_behalf_of=user).values_list("contexts", flat=True):
+        labels.update(v for v in values or [] if isinstance(v, str))
     for values in Matter.objects.filter(on_behalf_of=user).values_list("contexts", flat=True):
         labels.update(v for v in values or [] if isinstance(v, str))
     for values in Mailbox.objects.values_list("contexts", flat=True):
@@ -133,10 +149,11 @@ def known_contexts(user) -> list[str]:
 
 
 def listing(user, *, context: str = "", kind: str = "", query: str = ""):
-    """Shown entities (not merged away), optionally of one context, kind or name part."""
+    """Shown entities (not merged away), optionally with one context label (theirs or of an
+    entity merged into them), of one kind or with a name part."""
     qs = Entity.objects.filter(on_behalf_of=user, merged_into__isnull=True)
     if context:
-        qs = qs.filter(context=context)
+        qs = qs.filter(Q(contexts__contains=[context]) | Q(merged__contexts__contains=[context]))
     if kind:
         qs = qs.filter(kind=kind)
     if query:
@@ -148,10 +165,10 @@ def listing(user, *, context: str = "", kind: str = "", query: str = ""):
 
 
 def _add_identifier(entity: Entity, scheme: str, value: str, source_urn: str = "") -> bool:
-    """Add an identifier unless the entity's context already has it (a mail address: unless
-    the entity already has it; others may share it). ``True`` if added."""
+    """Add an identifier unless an entity already has it (a mail address: unless this entity
+    already has it; others may share it). ``True`` if added."""
     rows = EntityIdentifier.objects.filter(
-        on_behalf_of=entity.on_behalf_of, context=entity.context, scheme=scheme, value=value
+        on_behalf_of=entity.on_behalf_of, scheme=scheme, value=value
     )
     if scheme == "email":
         rows = rows.filter(entity_id__in=read.group_ids(entity))
@@ -163,7 +180,6 @@ def _add_identifier(entity: Entity, scheme: str, value: str, source_urn: str = "
             EntityIdentifier.objects.create(
                 entity=entity,
                 on_behalf_of=entity.on_behalf_of,
-                context=entity.context,
                 scheme=scheme,
                 value=value,
                 source_urn=source_urn,
@@ -180,7 +196,7 @@ def add_email(entity: Entity, value: str, *, by_user) -> Entity:
     address = _email(value)
     if not address:
         raise EntityError("Not a mail address.", reason="email")
-    if _person_address_taken(entity.on_behalf_of, entity.context, entity.kind, address, entity):
+    if _person_address_taken(entity.on_behalf_of, entity.kind, address, entity):
         raise EntityError("Another person has this address.", reason="identifier_taken")
     if _add_identifier(entity, "email", address):
         _record("entity_identifier_added", entity, by_user=by_user, details={"scheme": "email"})
@@ -191,20 +207,21 @@ def add_email(entity: Entity, value: str, *, by_user) -> Entity:
 
 
 def create(*, by_user, kind: str, name: str, context: str, emails=(), notes: str = "") -> Entity:
-    """The person creates an entity; it is confirmed. A mail address another entity of the same
-    context holds is refused (the person then opens that entity)."""
+    """The person creates an entity with one or more context labels (``context``: a list or a
+    comma-separated text); it is confirmed. A person's mail address another person holds is
+    refused (the person then opens that entity)."""
     if kind not in Entity.Kind.values:
         raise EntityError("Unknown kind.", reason="kind")
-    context, name = clean_context(context), _name(name)
+    labels, name = clean_contexts(context), _name(name)
     addresses = [a for a in (_email(v) for v in emails) if a]
     for address in addresses:
-        if _person_address_taken(by_user, context, kind, address):
+        if _person_address_taken(by_user, kind, address):
             raise EntityError("Another person has this address.", reason="identifier_taken")
     with transaction.atomic():
         entity = Entity.objects.create(
             kind=kind,
             name=name,
-            context=context,
+            contexts=labels,
             notes=(notes or "")[:5000],
             state=Entity.State.CONFIRMED,
             on_behalf_of=by_user,
@@ -221,7 +238,6 @@ def _same_name(entity: Entity):
         Entity.objects.filter(
             on_behalf_of=entity.on_behalf_of,
             kind=entity.kind,
-            context=entity.context,
             merged_into__isnull=True,
             name__iexact=entity.name,
         )
@@ -251,13 +267,11 @@ def _suggest_same_name(entity: Entity) -> int:
     return count
 
 
-def _person_address_taken(user, context, kind, address, entity=None) -> bool:
+def _person_address_taken(user, kind, address, entity=None) -> bool:
     if kind != Entity.Kind.PERSON:
         return False
     own = read.root(entity).pk if entity is not None else None
-    return any(
-        p.pk != own for p in read.holders(user, context, "email", address, kind=Entity.Kind.PERSON)
-    )
+    return any(p.pk != own for p in read.holders(user, "email", address, kind=Entity.Kind.PERSON))
 
 
 def _obtain(
@@ -278,22 +292,25 @@ def _obtain(
     by mail address: several companies of one owner often share one."""
     entity = None
     for scheme, value in ids:
-        entity = read.find(user, context, scheme, value)
+        entity = read.find(user, scheme, value)
         if entity is not None:
             break
     if entity is None and kind == Entity.Kind.PERSON:
         for address in emails:
-            found = read.holders(user, context, "email", address, kind=kind)
+            found = read.holders(user, "email", address, kind=kind)
             if len(found) == 1:
                 entity = found[0]
                 break
     if entity is not None:
         result.reused += 1
+        if context not in (entity.contexts or []):
+            entity.contexts = [*(entity.contexts or []), context]
+            entity.save(update_fields=["contexts", "updated_at"])
     else:
         entity = Entity.objects.create(
             kind=kind,
             name=_name(name),
-            context=context,
+            contexts=[context],
             state=Entity.State.CANDIDATE,
             on_behalf_of=user,
         )
@@ -523,7 +540,7 @@ def link_agira_project(entity: Entity, project_id: int, *, by_user) -> Entity:
         raise EntityError(f"Agira projects {projects}.", reason="agira_unavailable")
     if not any(p["id"] == project_id for p in projects):
         raise EntityError("Unknown Agira project.", reason="agira_project")
-    holder = read.find(entity.on_behalf_of, entity.context, "agira:project", str(project_id))
+    holder = read.find(entity.on_behalf_of, "agira:project", str(project_id))
     if holder is not None and holder.pk != read.root(entity).pk:
         raise EntityError("Another project has this Agira project.", reason="identifier_taken")
     if _add_identifier(entity, "agira:project", str(project_id), f"agira:project:{project_id}"):
@@ -537,16 +554,16 @@ def link_agira_project(entity: Entity, project_id: int, *, by_user) -> Entity:
 
 
 def relate(entity: Entity, relation: str, target: Entity, *, by_user) -> EntityRelation:
-    """The person relates two entities; the relation is confirmed. Kinds must fit the relation
-    and both must share a context."""
+    """The person relates two entities; the relation is confirmed. Kinds must fit the relation;
+    the two may carry different context labels."""
     entity, target = read.root(entity), read.root(target)
     kinds = RELATION_KINDS.get(relation)
     if kinds is None:
         raise EntityError("Unknown relation.", reason="relation")
     if (entity.kind, target.kind) != kinds:
         raise EntityError("The kinds do not fit this relation.", reason="kind")
-    if entity.on_behalf_of_id != target.on_behalf_of_id or entity.context != target.context:
-        raise EntityError("Entities of different contexts stay apart.", reason="context")
+    if entity.on_behalf_of_id != target.on_behalf_of_id:
+        raise EntityError("Unknown entity.", reason="relation")
     if entity.pk == target.pk:
         raise EntityError("An entity cannot relate to itself.", reason="self")
     with transaction.atomic():
@@ -676,9 +693,14 @@ def confirm(entity: Entity, *, by_user) -> Entity:
     return entity
 
 
-def edit(entity: Entity, *, by_user, name: str, notes: str) -> Entity:
+def edit(entity: Entity, *, by_user, name: str, notes: str, contexts=None) -> Entity:
+    """The person edits name, notes and, if given, the context labels (at least one)."""
     entity.name, entity.notes = _name(name), (notes or "")[:5000]
-    entity.save(update_fields=["name", "notes", "updated_at"])
+    fields = ["name", "notes", "updated_at"]
+    if contexts is not None:
+        entity.contexts = clean_contexts(contexts)
+        fields.append("contexts")
+    entity.save(update_fields=fields)
     _record("entity_edited", entity, by_user=by_user)
     return entity
 
@@ -692,8 +714,8 @@ def merge(entity: Entity, into: Entity, *, by_user) -> Entity:
     entity, into = read.root(entity), read.root(into)
     if entity.pk == into.pk:
         raise EntityError("Already the same entity.", reason="self")
-    if entity.on_behalf_of_id != into.on_behalf_of_id or entity.context != into.context:
-        raise EntityError("Entities of different contexts stay apart.", reason="context")
+    if entity.on_behalf_of_id != into.on_behalf_of_id:
+        raise EntityError("Unknown entity.", reason="relation")
     if entity.kind != into.kind:
         raise EntityError("Only entities of one kind are merged.", reason="kind")
     with transaction.atomic():
@@ -756,7 +778,7 @@ def split(entity: Entity, *, name: str, identifier_ids=(), relation_ids=(), by_u
         new = Entity.objects.create(
             kind=entity.kind,
             name=_name(name),
-            context=entity.context,
+            contexts=list(entity.contexts or []),
             state=Entity.State.CONFIRMED,
             on_behalf_of=entity.on_behalf_of,
         )
@@ -802,7 +824,7 @@ def _related(entity: Entity, relation: str, *, incoming: bool) -> list[dict]:
         if incoming and own or not incoming and not own:
             continue
         other = read.root(row.entity) if incoming else read.target(row)
-        if other is None or other.pk == entity.pk or other.context != entity.context:
+        if other is None or other.pk == entity.pk:
             continue
         rows.append({"entity": other, "relation": row})
     return rows
@@ -929,13 +951,14 @@ def _open_issues(user, entity: Entity, circle, addresses: set[str]) -> list[dict
 
 
 def _promises(user, entity: Entity, circle, addresses: set[str]) -> list[dict]:
+    labels = read.labels(entity)
     linked = set(_pks(_linked(entity, "jeeves:commitment:")))
     rows = []
     open_rows = Commitment.objects.filter(on_behalf_of=user, status__in=Commitment.OPEN)
     names = {e.name.casefold() for e in circle}
     for commitment in open_rows.select_related("matter").order_by("due_on", "pk"):
         matter = commitment.matter
-        if matter is not None and entity.context not in (matter.contexts or []):
+        if matter is not None and not set(labels) & set(matter.contexts or []):
             if commitment.pk not in linked:
                 continue
         counterparty = commitment.counterparty.casefold().strip()
@@ -963,9 +986,14 @@ def _promises(user, entity: Entity, circle, addresses: set[str]) -> list[dict]:
 
 
 def _communication(entity: Entity, addresses: set[str], now) -> list[dict]:
-    """Mail from and to the addresses, only through mailboxes of the entity's context."""
-    if not addresses:
+    """Mail from and to the addresses, only through mailboxes that share a label with the
+    entity."""
+    labels = read.labels(entity)
+    if not addresses or not labels:
         return []
+    boxes = Q()
+    for label in labels:
+        boxes |= Q(mailbox__contexts__contains=[label])
     since = now - timedelta(days=MAIL_DAYS)
     received = Q()
     sent = Q()
@@ -975,7 +1003,7 @@ def _communication(entity: Entity, addresses: set[str], now) -> list[dict]:
     rows = []
     for mail in (
         MailMessage.objects.filter(received, received_at__gte=since)
-        .filter(mailbox__contexts__contains=[entity.context])
+        .filter(boxes)
         .order_by("-received_at")[:SHOWN]
     ):
         rows.append(
@@ -988,9 +1016,7 @@ def _communication(entity: Entity, addresses: set[str], now) -> list[dict]:
             )
         )
     for mail in (
-        SentMail.objects.filter(sent, sent_at__gte=since)
-        .filter(mailbox__contexts__contains=[entity.context])
-        .order_by("-sent_at")[:SHOWN]
+        SentMail.objects.filter(sent, sent_at__gte=since).filter(boxes).order_by("-sent_at")[:SHOWN]
     ):
         rows.append(
             _fact(
@@ -1029,7 +1055,8 @@ def suggestions(entity: Entity) -> list[dict]:
 
 def overview(entity: Entity, user, *, now: datetime | None = None) -> dict:
     """The entity's page: who and what belongs to it and the facts around it, each with where
-    it comes from. Only rows of the entity's context; no business application is called."""
+    it comes from. Mail only from mailboxes sharing a label; no business application is
+    called."""
     now = now or timezone.now()
     entity = read.root(entity)
     related = _people_and_projects(entity)
@@ -1040,6 +1067,7 @@ def overview(entity: Entity, user, *, now: datetime | None = None) -> dict:
             addresses.update(read.emails(member))
     return {
         "entity": entity,
+        "labels": read.labels(entity),
         "identifiers": list(read.identifiers(entity).select_related("entity")),
         "merged": list(Entity.objects.filter(merged_into=entity).order_by("name")),
         "suggestions": suggestions(entity),

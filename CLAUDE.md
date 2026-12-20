@@ -377,7 +377,8 @@ Contract tests that guard these rules are named after the rule
     target only with `JEEVES_SHARE_FILES` (ADR 0124).
   - People, organizations and projects (`Entity`, `EntityIdentifier`, `EntityRelation` in
     `jeeves.context`) are written only through `jeeves.orchestration.entities`. Each entity
-    lives in one context; relations and merges across contexts are refused. Matching is by
+    carries one or more context labels the person edits (an import only adds its label); one
+    stable id is one entity whatever the labels; relations and merges across labels are allowed. Matching is by
     stable id (`kigis:partner`, `kigis:kontakt`, `kigis:projekt`, `agira:project`), for a
     person also by a mail address exactly one person holds (organizations and projects may
     share an address and are never matched by it), never by name: a name match only creates a `same_as` suggestion. Imports read a
@@ -389,7 +390,7 @@ Contract tests that guard these rules are named after the rule
     picked rows. The person takes back any relation or item link (dismissed, so no import
     brings it back) and deletes an entity with its group, ids and relations by a confirmed
     click; items and business applications are untouched, a later import may create it again. The customer view is built from local rows and snapshots, mail only from
-    mailboxes of the entity's context (ADR 0125).
+    mailboxes sharing one of the entity's labels (ADR 0125).
   - The weekly business review is built only by `jeeves.orchestration.weekly_review`, by code
     from stored rows and snapshots, no model, nothing sent. Figures are judged at the end of
     the reporting week from timestamps that do not change afterwards, so a re-run gives the same
