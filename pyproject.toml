@@ -2,7 +2,13 @@
 name = "jeeves"
 version = "0.1.0"
 description = "Personal assistant core (Layer 2) and app"
-requires-python = ">=3.12"
+# Supported Python versions, explicit on both ends: the lock (uv.lock) resolves for exactly these.
+# CI and the production image run 3.13 (.python-version); 3.12 is the floor Django 6.1 needs.
+requires-python = ">=3.12,<3.14"
+classifiers = [
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+]
 dependencies = [
     "django>=6.1,<6.2",
     "psycopg[binary]>=3.2",
@@ -43,9 +49,15 @@ dependencies = [
     "claude-agent-sdk>=0.2.190,<0.3",
 ]
 
+# Both extras are resolved together with the runtime dependencies into one lock (uv.lock, ADR
+# 0115): what CI tests is what the image runs. Change them only together with `uv lock`.
 [project.optional-dependencies]
 dev = ["ruff>=0.6", "import-linter>=2.1"]
 prod = ["gunicorn>=23", "uvicorn-worker>=0.3"]
+
+[tool.uv]
+# The project itself is not installed (packages = []), only its dependencies.
+package = false
 
 [tool.setuptools]
 packages = []

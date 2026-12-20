@@ -6,8 +6,10 @@ automatically after every merge to `main` (ADR 0031). Flow:
 1. A PR is merged into `main`; the `CI` workflow runs (tests plus image build).
 2. On green CI, the `Deploy` workflow connects to the box over SSH. The key may only run
    `jeeves-deploy-ssh`, which accepts a git ref and nothing else.
-3. `deploy/deploy.sh` checks out the ref, builds the image, pulls the embedding model, runs
-   the `migrate` one-shot, replaces `web` and `worker` and checks `/anmelden/`.
+3. `deploy/deploy.sh` checks out the ref, builds the image (Python packages strictly from
+   `uv.lock`, ADR 0115; a lock that does not match `pyproject.toml` stops the build), pulls
+   the embedding model, runs the `migrate` one-shot, replaces `web` and `worker` and checks
+   `/anmelden/`.
 
 ## Files
 

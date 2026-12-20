@@ -33,12 +33,20 @@ RUN useradd --system --create-home --home-dir /home/jeeves --uid 10001 jeeves
 
 WORKDIR /app
 
-# Dependencies first so that code changes reuse the cached layer.
-COPY pyproject.toml ./
-RUN pip install --upgrade pip \
-    && python -c "import tomllib; p = tomllib.load(open('pyproject.toml', 'rb'))['project']; print('\n'.join(p['dependencies'] + p['optional-dependencies']['prod']))" > /tmp/requirements.txt \
-    && pip install -r /tmp/requirements.txt \
-    && rm /tmp/requirements.txt
+# Dependencies first so that code changes reuse the cached layer. They come only from uv.lock
+# (ADR 0115): --locked refuses to build when the lock does not match pyproject.toml, so the box
+# never resolves versions of its own. Runtime plus the "prod" extra, no dev tools.
+# uv comes from PyPI at a pinned version (same as in CI); update both together.
+ARG UV_VERSION=0.11.32
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_NO_CACHE=1 \
+    PATH=/opt/venv/bin:$PATH
+COPY pyproject.toml uv.lock .python-version ./
+RUN pip install "uv==${UV_VERSION}" \
+    && uv sync --locked --no-dev --extra prod --no-install-project \
+    && pip uninstall -y uv \
+    && python -c "import django, gunicorn, uvicorn_worker"
 
 COPY . .
 
