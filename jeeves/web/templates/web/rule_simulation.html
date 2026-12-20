@@ -1,0 +1,64 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{% translate "Regeländerung simulieren" %} · Jeeves{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>{% translate "Regeländerung simulieren" %}</h2>
+  <p class="muted small">{% translate "Vergleicht die aktiven Regeln eines Skills mit einem Kandidaten an gespeicherten Läufen. Es wird kein Modell und kein Fachwerkzeug aufgerufen, kein Vorschlag angelegt und keine Regel geändert. Aktiviert wird weiterhin im Admin bzw. unter Support-Regeln." %}</p>
+  <form method="get" class="btns">
+    <label class="small">{% translate "Skill" %} <input name="skill" list="sim-skills" value="{{ skill }}" required></label>
+    <datalist id="sim-skills">{% for s in skills %}<option value="{{ s }}">{% endfor %}</datalist>
+    <button class="btn">{% translate "Aktive Regeln laden" %}</button>
+  </form>
+  {% if skill %}
+  <form method="post" action="{% url 'web:rule_simulation_run' %}">{% csrf_token %}
+    <input type="hidden" name="skill" value="{{ skill }}">
+    <label class="small">{% translate "Kandidat (JSON-Liste von Regeln in Auswertungsreihenfolge)" %}</label>
+    <textarea name="candidate" rows="14" style="width:100%;font-family:monospace">{{ candidate }}</textarea>
+    <div class="btns">
+      <label class="small">{% translate "Zeitraum" %} <select name="days">{% for d in windows %}<option value="{{ d }}"{% if d == days %} selected{% endif %}>{% blocktranslate %}{{ d }} Tage{% endblocktranslate %}</option>{% endfor %}</select></label>
+      <button class="btn primary">{% translate "Vorschau berechnen" %}</button>
+    </div>
+  </form>
+  {% endif %}
+</section>
+{% if sim %}
+<section class="card {% if not fresh %}needs{% endif %}" id="vorschau">
+  <h2>{% blocktranslate with s=sim.skill d=sim.days when=sim.created_at|date:"d.m. H:i" %}Vorschau {{ s }}, {{ d }} Tage ({{ when }}){% endblocktranslate %}</h2>
+  {% if not fresh %}
+    <p class="status-error">{% translate "Veraltet: die aktiven Regeln haben sich seit dieser Vorschau geändert. Bitte neu berechnen." %}</p>
+  {% else %}
+  {% with r=sim.result %}
+  <table>
+    <tr><th>{% translate "Fälle" %}</th><td>{{ r.cases }}</td></tr>
+    <tr><th>{% translate "Vergleichbar" %}</th><td>{{ r.comparable }}{% if r.coverage is not None %} ({{ r.coverage }} %){% endif %}</td></tr>
+    <tr><th>{% translate "Übersprungen" %}</th><td>{{ r.skipped }}{% for path, n in r.missing %} <span class="tag">{{ path }} fehlt · {{ n }}</span>{% endfor %}</td></tr>
+    <tr><th>{% translate "Kategorie ändert sich" %}</th><td>{{ r.changes.category }}{% for t, n in r.transitions %} <span class="tag">{{ t }} · {{ n }}</span>{% endfor %}</td></tr>
+    <tr><th>{% translate "Ziele ändern sich" %}</th><td>{{ r.changes.targets }}</td></tr>
+    <tr><th>{% translate "Neu automatisch (A)" %}</th><td {% if r.changes.newly_automatic %}class="status-unclear"{% endif %}>{{ r.changes.newly_automatic }}</td></tr>
+    <tr><th>{% translate "Widerspricht deiner Entscheidung" %}</th><td {% if r.changes.conflicts %}class="status-error"{% endif %}>{{ r.changes.conflicts }}</td></tr>
+  </table>
+  <p class="muted small">{% translate "Kontexte stammen aus dem gespeicherten Lauf und können schon Kontexte enthalten, die eine Regel ergänzt hat." %}</p>
+  {% if r.samples %}
+  <table>
+    <tr><th>{% translate "Lauf" %}</th><th>{% translate "Bisher" %}</th><th>{% translate "Kandidat" %}</th><th>{% translate "Deine Entscheidung" %}</th></tr>
+    {% for c in r.samples %}
+    <tr{% if c.newly_automatic %} class="needs"{% endif %}>
+      <td>#{{ c.run }} {{ c.title }}</td>
+      <td><span class="tag cat-{{ c.before.category }}">{{ c.before.category }}</span> <span class="small">{{ c.before.targets }}</span></td>
+      <td><span class="tag cat-{{ c.after.category }}">{{ c.after.category }}</span> <span class="small">{{ c.after.targets }}</span>{% if c.newly_automatic %} <strong class="status-unclear">{% translate "neu automatisch" %}</strong>{% endif %}</td>
+      <td>{% if c.proposal %}<a href="{% url 'web:proposal' c.proposal %}">{{ c.recorded }}</a>{% else %}–{% endif %}{% if c.conflict %} <strong class="status-error">{% translate "Konflikt" %}</strong>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+  {% endwith %}
+  {% endif %}
+</section>
+{% endif %}
+{% if recent %}
+<section class="card">
+  <h2>{% translate "Letzte Vorschauen" %}</h2>
+  <ul>{% for s in recent %}<li><a href="{% url 'web:rule_simulation' s.pk %}">{{ s.skill }} · {{ s.days }} Tage · {{ s.created_at|date:"d.m. H:i" }}</a></li>{% endfor %}</ul>
+</section>
+{% endif %}
+{% endblock %}

@@ -1234,3 +1234,30 @@ class ContributionBaseline(models.Model):
 
     def __str__(self) -> str:
         return f"{self.skill}: {self.manual_minutes}/{self.review_minutes} min"
+
+
+class RuleSimulation(models.Model):
+    """A preview of a candidate rule set for one skill against stored runs (ADR 0118).
+
+    Bound to the candidate and to the active rules it was computed against: once either
+    changes, the preview is stale and must be computed again. Activating rules stays where
+    it is (admin, support rules); nothing here changes an active rule."""
+
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+"
+    )
+    skill = models.CharField(_("Skill"), max_length=64)
+    days = models.PositiveSmallIntegerField(_("Zeitraum (Tage)"))
+    candidate = models.JSONField(_("Kandidat"), default=list)
+    candidate_hash = models.CharField(max_length=64)
+    active_hash = models.CharField(max_length=64)
+    result = models.JSONField(_("Ergebnis"), default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("Regel-Simulation")
+        verbose_name_plural = _("Regel-Simulationen")
+        ordering = ["-created_at", "-pk"]
+
+    def __str__(self) -> str:
+        return f"{self.skill} ({self.days} d)"
