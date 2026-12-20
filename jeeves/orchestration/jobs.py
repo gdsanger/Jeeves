@@ -29,6 +29,7 @@ from . import (
     decisions,
     follow_ups,
     health,
+    improvement_tracking,
     mail,
     matter_writing,
     matters,
@@ -282,6 +283,10 @@ def sync_sources() -> None:
 
 def sync_github() -> None:
     context.sync_github()
+
+
+def sync_improvements() -> None:
+    improvement_tracking.sync()
 
 
 def condense_experience() -> None:

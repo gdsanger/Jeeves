@@ -10,7 +10,7 @@ from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
-from jeeves.orchestration import improvement_issues, improvements
+from jeeves.orchestration import improvement_issues, improvement_tracking, improvements
 from jeeves.orchestration.models import ImprovementProposal
 
 
@@ -111,6 +111,7 @@ def detail(request, pk):
             "reviewable": proposal.status in ImprovementProposal.REVIEWABLE,
             "can_reopen": issue["status"] not in improvement_issues.BLOCKING,
             "issue": issue,
+            "tracking": improvement_tracking.overview(proposal) if issue["issue"] else None,
             "issue_repo": improvement_issues.destination(),
             "issue_approved": proposal.status == ImprovementProposal.Status.APPROVED,
             **basis,
@@ -141,3 +142,30 @@ def prepare_issue(request, pk):
         messages.error(request, errors[str(exc)])
         return redirect("web:improvement", pk=pk)
     return redirect("web:proposal", pk=approval.pk)
+
+
+@login_required
+@require_POST
+def link_pull(request, pk):
+    proposal = get_object_or_404(improvements.list_for(request.user), pk=pk)
+    try:
+        improvement_tracking.link_pull(proposal, request.POST.get("pull", ""), user=request.user)
+    except improvement_tracking.TrackingError as exc:
+        errors = {
+            "invalid_pull": _(
+                "Gib eine PR-Nummer oder einen GitHub-PR-Link aus demselben Repository ein."
+            ),
+            "unpublished": _("Der Vorschlag hat noch kein GitHub-Issue."),
+            "pull_limit": _("Entferne eine alte PR-Zuordnung, bevor du eine neue hinzufügst."),
+        }
+        messages.error(request, errors[str(exc)])
+    return redirect("web:improvement", pk=pk)
+
+
+@login_required
+@require_POST
+def unlink_pull(request, pk, number):
+    proposal = get_object_or_404(improvements.list_for(request.user), pk=pk)
+    if 0 < number <= 2**31 - 1:
+        improvement_tracking.unlink_pull(proposal, number, user=request.user)
+    return redirect("web:improvement", pk=pk)
