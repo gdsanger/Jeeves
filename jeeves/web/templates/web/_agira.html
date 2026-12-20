@@ -1,4 +1,4 @@
-{% load i18n %}<div id="agira" class="card agira" hx-get="{% url 'web:live_agira' %}" hx-trigger="every 60s" hx-swap="outerHTML">
+{% load i18n %}<div id="agira" class="card agira" data-fold="agira" hx-get="{% url 'web:live_agira' %}" hx-trigger="every 60s" hx-swap="outerHTML">
   <h2>{% translate "Agira" %}{% if agira.running_count %}<span class="count live" title="{% translate 'Jobs, die gerade laufen' %}">{{ agira.running_count }}</span>{% endif %}</h2>
   {% if agira.missing_tools %}
   <p class="muted small setup">{% translate "Noch nicht eingerichtet: in der Verbindung „agira“ die Werkzeuge abgleichen und als „Lesend“ einstufen:" %} {% for tool in agira.missing_tools %}<code>{{ tool }}</code>{% if not forloop.last %}, {% endif %}{% endfor %}.</p>

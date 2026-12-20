@@ -1,0 +1,6 @@
+{% load i18n %}<div id="done-today" class="card agenda" data-fold="done" hx-get="{% url 'web:live_done' %}" hx-trigger="every 60s" hx-swap="outerHTML">
+  <h2>{% translate "Heute erledigt" %}{% if done.count or done.tasks_done %}<span class="count">{{ done.count|add:done.tasks_done }}</span>{% endif %}</h2>
+  {% for r in done.rows %}<div class="a"><span class="time">{{ r.at|time:"H:i" }}</span><span><a href="{{ r.path }}">{{ r.title }}</a> <span class="muted small">{{ r.what }}</span></span></div>
+  {% empty %}{% if not done.tasks_done %}<p class="muted small">{% translate "Heute ist noch nichts abgeschlossen." %}</p>{% endif %}{% endfor %}
+  {% if done.tasks_done %}<p class="muted small">{% blocktranslate count n=done.tasks_done %}Dazu {{ n }} Auftrag, den ich selbst abgeschlossen habe.{% plural %}Dazu {{ n }} Aufträge, die ich selbst abgeschlossen habe.{% endblocktranslate %} <a href="{% url 'web:control_room' %}">{% translate "Leitstand" %}</a></p>{% endif %}
+</div>

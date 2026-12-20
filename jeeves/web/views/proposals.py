@@ -82,11 +82,15 @@ def proposal_detail(request, pk: int):
         agent_run = AgentRun.objects.filter(pk=proposal.run_urn.rsplit(":", 1)[-1]).first()
         if agent_run is not None:
             step_proposals = list(agent_run.step_proposals().filter(on_behalf_of=request.user))
+    # Opened from the home page (ADR 0122): the way back survives the decision's redirect.
+    if request.GET.get("von") == "start":
+        request.session["back_home"] = proposal.pk
     return render(
         request,
         "web/proposal.html",
         {
             "nav": "inbox",
+            "back_home": request.session.get("back_home") == proposal.pk,
             "proposal": proposal,
             "actions": actions,
             "open_states": list(Proposal.OPEN),

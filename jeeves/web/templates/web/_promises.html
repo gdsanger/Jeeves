@@ -1,0 +1,5 @@
+{% load i18n %}<div id="promises" class="card agenda" data-fold="promises" hx-get="{% url 'web:live_promises' %}" hx-trigger="every 120s" hx-swap="outerHTML">
+  <h2><a href="{% url 'web:commitments' %}" style="color:inherit;text-decoration:none">{% translate "Zusagen" %}</a>{% if promises.count %}<span class="count">{{ promises.count }}</span>{% endif %}</h2>
+  {% for z in promises.rows %}<div class="a"><span class="time">{{ z.due_on|date:"d.m." }}</span><span><a href="{% url 'web:commitment' z.pk %}">{{ z.what }}</a> <span class="muted small">{% if z.direction == "mine" %}{% blocktranslate with who=z.counterparty %}zugesagt an {{ who }}{% endblocktranslate %}{% else %}{% blocktranslate with who=z.counterparty %}erwartet von {{ who }}{% endblocktranslate %}{% endif %}</span>{% if z.due_on < promises.today %} <span class="tag cat-C">{% translate "überfällig" %}</span>{% endif %}</span></div>
+  {% empty %}<p class="muted small">{% translate "Diese Woche ist keine bestätigte Zusage fällig." %}</p>{% endfor %}
+</div>

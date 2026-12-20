@@ -32,7 +32,6 @@ from jeeves.agents.definition import all_agent_folders
 from jeeves.agents.definition import lint as lint_agent
 from jeeves.agents.models import AgentRun
 from jeeves.approvals import service as approvals
-from jeeves.approvals.models import Proposal
 from jeeves.connections import catalogue, oauth, webpush
 from jeeves.connections.mcp_client import McpError
 from jeeves.connections.models import Connection, Tool
@@ -49,11 +48,11 @@ from jeeves.orchestration import (
     dashboard,
     day_plan,
     health,
-    notices,
     office,
     skill_authoring,
     sources,
     todos,
+    workspace,
 )
 from jeeves.orchestration import autonomy as autonomy_degree
 from jeeves.orchestration import briefing as morning
@@ -106,7 +105,7 @@ from ..forms import (
     ToolClassifyForm,
     UploadForm,
 )
-from .common import TODO_PROBLEMS, _offer_problem, _own_proposals, _report
+from .common import TODO_PROBLEMS, _offer_problem, _report
 from .matters import _item_href, matter_panel
 
 SYNC_HINTS = {
@@ -135,8 +134,11 @@ def _greeting() -> str:
 
 @login_required
 def home(request):
-    open_qs = _own_proposals(request).filter(status__in=Proposal.OPEN)
+    """The daily workspace (ADR 0122): decide first, then today, then the system."""
     suggestions = orchestration.offered_suggestions(request.user)
+    systems = dashboard.systems()
+    kigis, agira = dashboard.kigis(request.user), dashboard.agira(request.user)
+    agenda = dashboard.agenda(request.user)
     return render(
         request,
         "web/home.html",
@@ -146,16 +148,20 @@ def home(request):
             "core": dashboard.core(request.user),
             "autonomy": autonomy_degree.overview(request.user),
             **_needs(request),
-            "now": _now_item(suggestions, open_qs),
+            "now": {"suggestion": suggestions[0]} if suggestions else None,
             "running": dashboard.running(request.user),
-            "kigis": dashboard.kigis(request.user),
-            "agira": dashboard.agira(request.user),
-            "agenda": dashboard.agenda(request.user),
+            "kigis": kigis,
+            "agira": agira,
+            "agenda": agenda,
             "day_plan": day_plan.build(request.user),
+            "promises": workspace.promises(request.user),
+            "done": workspace.completed(request.user),
             "briefing": morning.today_for(request.user),
             "info": info_mails.board(request.user),
             "matters_board": _matters_board(request.user),
-            "systems": dashboard.systems(),
+            "status": workspace.status(
+                systems, agenda["freshness"] + kigis["freshness"] + agira["freshness"]
+            ),
             "quick_actions": orchestration.quick_actions(),
             "assist": _assist(request.user, suggestions),
             "upload_form": UploadForm(),
@@ -195,17 +201,9 @@ def live_assist(request):
 
 
 def _needs(request) -> dict:
-    """What the "Braucht dich" card shows: open proposals and open notices."""
-    open_qs = _own_proposals(request).filter(status__in=Proposal.OPEN)
-    proposal_count = open_qs.count()
-    notice_count = notices.open_notices(request.user).count()
-    return {
-        "open_count": proposal_count + notice_count,
-        "proposal_count": proposal_count,
-        "open_proposals": list(open_qs[:4]),
-        "notice_count": notice_count,
-        "open_notices": list(notices.open_notices(request.user)[:6]),
-    }
+    """What the "Braucht dich" card shows: open proposals and notices in the order of
+    ``workspace.decisions`` (expiring approvals and urgent failures first, ADR 0122)."""
+    return {"decisions": workspace.decisions(request.user)}
 
 
 @login_required
@@ -213,12 +211,14 @@ def live_needs(request):
     return render(request, "web/_needs.html", _needs(request))
 
 
-def _now_item(suggestions, open_qs):
-    """The one next sensible step: the best suggestion, else the oldest open proposal."""
-    if suggestions:
-        return {"suggestion": suggestions[0]}
-    oldest = open_qs.order_by("created_at").first()
-    return {"proposal": oldest} if oldest else None
+@login_required
+def live_promises(request):
+    return render(request, "web/_promises.html", {"promises": workspace.promises(request.user)})
+
+
+@login_required
+def live_done(request):
+    return render(request, "web/_done.html", {"done": workspace.completed(request.user)})
 
 
 @login_required
@@ -470,6 +470,7 @@ def control_room(request):
             "autonomy": Autonomy.current(),
             "degree": autonomy_degree.overview(request.user),
             "health": health.overview(),
+            "systems": dashboard.systems(),
             "ai_budget": ai_budget.overview(),
             "rows": rows,
             "open_count": Task.objects.filter(

@@ -1,4 +1,4 @@
-{% load i18n %}<div class="card" id="schnellaktionen">
+{% load i18n %}<div id="quick" class="card" data-fold="quick" id="schnellaktionen">
   <h2>{% translate "Schnellaktionen" %}</h2>
   <form method="get" action="{% url 'web:context' %}" class="quick-search" role="search">
     <input type="search" name="q" maxlength="200" enterkeyhint="search" aria-label="{% translate 'Kontext durchsuchen' %}" placeholder="{% translate 'Im Kontext suchen: Mails, Dateien, Wiki …' %}">

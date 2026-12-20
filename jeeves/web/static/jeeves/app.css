@@ -309,3 +309,11 @@ label.pick .s{display:block;margin-top:2px}
 .case-text .copy-row input{flex:1}
 /* Day plan (ADR 0121) */
 form.pin{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;margin:4px 8px 4px 0}form.pin label{display:inline;margin:0}form.pin input[type=time]{width:auto}
+/* Daily workspace (ADR 0122) */
+.fold-btn{order:99;margin-left:auto;background:none;border:0;color:var(--muted);cursor:pointer;font-size:14px;padding:0 4px;line-height:1}
+.fold-btn:focus-visible{outline:1px solid var(--brass);border-radius:4px}
+.card.folded>*:not(h2){display:none}
+.card.folded{padding-bottom:10px}
+.next-decision{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 12px}
+.next-decision .btn{white-space:normal;text-align:left}
+.card h2 .count~.fold-btn,.card h2 .more~.fold-btn{margin-left:4px}

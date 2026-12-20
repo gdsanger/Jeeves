@@ -1,4 +1,4 @@
-{% load i18n %}<div class="card autonomy" id="autonomy" hx-get="{% url 'web:live_autonomy' %}" hx-trigger="every 60s" hx-swap="outerHTML">
+{% load i18n %}<div id="autonomy" class="card autonomy" data-fold="autonomy" id="autonomy" hx-get="{% url 'web:live_autonomy' %}" hx-trigger="every 60s" hx-swap="outerHTML">
   <h2>{% translate "Autonomiegrad" %}<a class="more" href="{% url 'web:control_room' %}#autonomiegrad">{% translate "je Skill" %}</a></h2>
   <div class="auto-body">
     <div class="gauge" title="{% blocktranslate with a=autonomy.week.autonomous n=autonomy.week.total %}{{ a }} von {{ n }} Fällen in 7 Tagen ohne dich{% endblocktranslate %}">

@@ -1,4 +1,4 @@
-{% load i18n %}<div id="agenda" class="card agenda" hx-get="{% url 'web:live_agenda' %}" hx-trigger="every 60s" hx-swap="outerHTML">
+{% load i18n %}<div id="agenda" class="card agenda" data-fold="agenda" hx-get="{% url 'web:live_agenda' %}" hx-trigger="every 60s" hx-swap="outerHTML">
   <h2>{% translate "Heute & morgen" %}</h2>
   {% for day in agenda.days %}
   <h3 class="sub">{% if day.today %}{% translate "Heute" %}{% else %}{% translate "Morgen" %}{% endif %} <span class="muted">· {{ day.date|date:"l, d.m." }}</span></h3>

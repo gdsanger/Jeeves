@@ -1,0 +1,8 @@
+{% load i18n %}<div id="status" class="card" data-fold="status">
+  <h2>{% translate "Systeme" %}</h2>
+  <p><a href="{% url 'web:control_room' %}#systeme"><span class="dot {% if status.state == 'error' %}red{% elif status.state == 'warn' %}warn{% else %}green{% endif %}"></span>{% if status.state == "ok" %}{% translate "Alles in Ordnung" %}{% else %}{% blocktranslate count n=status.problems|length|add:status.freshness|length %}{{ n }} Hinweis{% plural %}{{ n }} Hinweise{% endblocktranslate %}{% endif %}</a></p>
+  {% for line in status.problems|slice:":3" %}<p class="small"><span class="dot warn"></span>{{ line }}</p>{% endfor %}
+  {% include "web/_freshness.html" with rows=status.freshness %}
+  {% if status.sources and not status.freshness %}<p class="muted small">{% blocktranslate count n=status.sources %}{{ n }} Quelle aktuell.{% plural %}Alle {{ n }} Quellen aktuell.{% endblocktranslate %}</p>{% endif %}
+  <p class="small"><a href="{% url 'web:control_room' %}#systeme">{% translate "Details im Leitstand" %}</a></p>
+</div>
