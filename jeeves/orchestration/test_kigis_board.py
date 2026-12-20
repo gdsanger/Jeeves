@@ -189,8 +189,10 @@ class BoardTests(TestCase):
         self.assertTrue(tile["configured"])
         self.assertEqual(tile["invoice_count"], 2)
         self.assertEqual(tile["invoice_overdue"], 1)
-        self.assertEqual(tile["invoice_sum"], Decimal("1651.98"))
-        self.assertEqual(tile["invoice_overdue_sum"], Decimal("924.58"))
+        [eur] = tile["invoice_totals"]
+        self.assertEqual((eur["currency"], eur["count"]), ("EUR", 2))
+        self.assertEqual(eur["sum"], Decimal("1651.98"))
+        self.assertEqual((eur["overdue_count"], eur["overdue_sum"]), (1, Decimal("924.58")))
         self.assertEqual(
             [r["notice"].data["number"] for r in tile["invoices"]], ["RE0061", "RE0065"]
         )

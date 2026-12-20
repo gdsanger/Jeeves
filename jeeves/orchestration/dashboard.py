@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from django.conf import settings
 from django.db.models import Q
@@ -17,7 +17,14 @@ from jeeves.connections.health import overview
 
 from . import backup, calendar, follow_ups, health
 from .models import Autonomy, CalendarEvent, Notice, Task, Todo
-from .notices import WATCHES, board_notices, open_notices, watch_ready
+from .notices import (
+    WATCHES,
+    board_notices,
+    currency_code,
+    currency_label,
+    open_notices,
+    watch_ready,
+)
 
 
 def _today_start():
@@ -94,6 +101,47 @@ def _rows(notices, today: date) -> list[dict]:
     return rows
 
 
+def _open_amount(notice) -> Decimal:
+    """The amount still to be paid (partial payments already taken off by KiGis), 0 if none."""
+    try:
+        amount = Decimal(str((notice.data or {}).get("open_amount") or 0))
+    except (InvalidOperation, ValueError):
+        return Decimal("0")
+    return amount if amount.is_finite() else Decimal("0")
+
+
+def invoice_totals(rows: list[dict]) -> list[dict]:
+    """Open and overdue amounts per currency (ADR 0112), never added across currencies.
+
+    One group per normalized code, EUR first, then by code; invoices without a currency form
+    their own group (``currency == ""``), last, so the tile can flag them. Nothing is
+    converted. Each group keeps its invoice counts.
+    """
+    groups: dict[str, dict] = {}
+    for row in rows:
+        code = currency_code((row["notice"].data or {}).get("currency"))
+        group = groups.setdefault(
+            code,
+            {
+                "currency": code,
+                "label": currency_label(code),
+                "count": 0,
+                "sum": Decimal("0"),
+                "overdue_count": 0,
+                "overdue_sum": Decimal("0"),
+            },
+        )
+        amount = _open_amount(row["notice"])
+        group["count"] += 1
+        group["sum"] += amount
+        if row["overdue"]:
+            group["overdue_count"] += 1
+            group["overdue_sum"] += amount
+    return sorted(
+        groups.values(), key=lambda g: (not g["currency"], g["currency"] != "EUR", g["currency"])
+    )
+
+
 def kigis(user, limit: int = 6) -> dict:
     """The KiGis tile (ADR 0046): open outgoing invoices and the person's open KiGis tasks,
     as last read by the board watches. Read only; nothing here calls KiGis."""
@@ -101,21 +149,16 @@ def kigis(user, limit: int = 6) -> dict:
     watches = {w.source: w for w in WATCHES if w.connection == "kigis"}
     invoices = _rows(board_notices(user, "kigis-invoices"), today)
     tasks = _rows(board_notices(user, "kigis-tasks"), today)
-    open_sum = sum(
-        (Decimal(r["notice"].data.get("open_amount") or 0) for r in invoices), Decimal("0")
-    )
-    overdue_sum = sum(
-        (Decimal(r["notice"].data.get("open_amount") or 0) for r in invoices if r["overdue"]),
-        Decimal("0"),
-    )
+    totals = invoice_totals(invoices)
     seen = [r["notice"].last_seen_at for r in (*invoices, *tasks)]
     return {
         "configured": any(watch_ready(w) for w in watches.values()),
         "invoices": invoices[:limit],
         "invoice_count": len(invoices),
         "invoice_overdue": sum(r["overdue"] for r in invoices),
-        "invoice_sum": open_sum,
-        "invoice_overdue_sum": overdue_sum,
+        "invoice_totals": totals,
+        "invoice_overdue_totals": [t for t in totals if t["overdue_count"]],
+        "invoice_currency_missing": sum(t["count"] for t in totals if not t["currency"]),
         "tasks": tasks[:limit],
         "task_count": len(tasks),
         "task_overdue": sum(r["overdue"] for r in tasks),

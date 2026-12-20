@@ -309,6 +309,24 @@ def _amount(value) -> str:
     return str(amount.quantize(Decimal("0.01"))) if amount.is_finite() else ""
 
 
+CURRENCY_RE = re.compile(r"^[A-Z]{3}$")
+
+
+def currency_code(value) -> str:
+    """An ISO 4217 code ("eur " -> "EUR"), or "" if the value is none or no code.
+
+    Never defaults to EUR: KiGis sends ``waehrung`` on every invoice, so a missing one is a
+    case to flag, not to guess (ADR 0112).
+    """
+    code = value.strip().upper() if isinstance(value, str) else ""
+    return code if CURRENCY_RE.match(code) else ""
+
+
+def currency_label(code: str) -> str:
+    """How a normalized code is shown next to an amount: "€" for EUR, the code otherwise."""
+    return "€" if code == "EUR" else code
+
+
 def parse_kigis_invoice(entry: dict, connection: Connection | None = None) -> NoticeData | None:
     """One open outgoing invoice of KiGis' ``belege_suchen`` (``offen=true``)."""
     beleg_id, number = entry.get("id"), entry.get("nummer")
@@ -332,7 +350,7 @@ def parse_kigis_invoice(entry: dict, connection: Connection | None = None) -> No
             "partner": partner,
             "open_amount": _amount(entry.get("offener_betrag"))
             or _amount(entry.get("summe_brutto")),
-            "currency": _text(entry.get("waehrung"), 3) or "EUR",
+            "currency": currency_code(entry.get("waehrung")),
             "due": _iso_date(entry.get("faellig_am")),
             "payment": _text(entry.get("zahlstatus"), 20),
         },
@@ -396,7 +414,7 @@ def parse_kigis_draft(entry: dict, connection: Connection | None = None) -> Noti
     number = _text(entry.get("nummer"), 40)
     invoice_date = _iso_date(entry.get("belegdatum"))
     amount = _amount(entry.get("summe_brutto"))
-    currency = _text(entry.get("waehrung"), 3) or "EUR"
+    currency = currency_code(entry.get("waehrung"))
     contract = entry.get("vertrag") if isinstance(entry.get("vertrag"), dict) else {}
     contract_number = _text(contract.get("nummer"), 40)
     to_check = entry.get("import_status") == "zu_pruefen"
@@ -405,7 +423,7 @@ def parse_kigis_draft(entry: dict, connection: Connection | None = None) -> Noti
         p
         for p in (
             "vom " + date.fromisoformat(invoice_date).strftime("%d.%m.%Y") if invoice_date else "",
-            f"{_euro(amount)} {'€' if currency == 'EUR' else currency}" if amount else "",
+            f"{_euro(amount)} {currency_label(currency) or 'Währung fehlt'}" if amount else "",
             f"Vertrag {contract_number}" if contract_number else "",
             _text(entry.get("betreff"), 200),
         )
