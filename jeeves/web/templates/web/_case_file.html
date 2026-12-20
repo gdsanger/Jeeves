@@ -28,4 +28,10 @@
   </div>
   {% endfor %}
   {% endif %}
+  {% if case_file.web_pages %}
+  <h3>{% translate "Gelesene Webseiten" %}</h3>
+  {% for page in case_file.web_pages %}
+  <div class="item"><a href="{{ page.url }}" rel="noopener noreferrer nofollow" target="_blank">{{ page.title|default:page.url }}</a></div>
+  {% endfor %}
+  {% endif %}
 </section>

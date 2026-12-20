@@ -81,6 +81,7 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0090](0090-letters-and-uploads-as-word.md) | Letters and uploads as Word in the sender's brand | Proposed |
 | [0099](0099-context-labels-set-by-a-person.md) | A person sets a source's context labels, and they stay | Accepted |
 | [0098](0098-files-attached-to-a-mail-before-approval.md) | Files are attached to a mail before approval, by a person | Proposed |
+| [0109](0109-case-worker-searches-the-web.md) | The case worker searches the web through research rounds; pages never reach it | Proposed |
 | [0108](0108-writing-from-a-matter.md) | Mails and letters are written right on a matter; a mail is sent after approval | Proposed |
 | [0107](0107-house-updates-and-energy-gaps.md) | House updates wait on the board; missing energy months are filled in | Proposed |
 | [0106](0106-github-issues-as-second-issue-target.md) | GitHub issues as a second issue target | Proposed |

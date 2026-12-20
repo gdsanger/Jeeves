@@ -14,7 +14,7 @@ from jeeves.context.models import Source
 from jeeves.orchestration import casework
 from jeeves.orchestration.models import Task
 from jeeves.orchestration.service import OfferError
-from jeeves.skills.models import SkillRun
+from jeeves.skills.models import SkillRun, WebSource
 
 KEY = Fernet.generate_key().decode()
 
@@ -294,3 +294,47 @@ class CaseFileViewTests(TestCase):
         )
         self.assertEqual(research["what"], "Phönix: Wo?")
         self.assertIn("Support-Regel", research["error"])
+
+    def test_web_round_shows_its_queries_and_the_pages_read(self):
+        step = casework._step_view(
+            {
+                "index": 0,
+                "kind": "skill",
+                "skill": "web-research-round",
+                "inputs": {"question": "Erstattung?", "queries": ["shapr3d refund", "abo"]},
+                "status": "ok",
+            }
+        )
+        self.assertEqual(str(step["kind"]), "Im Web gesucht")
+        self.assertEqual(step["what"], "shapr3d refund; abo")
+        limit = casework._step_view(
+            {
+                "index": 1,
+                "kind": "skill",
+                "skill": "web-research-round",
+                "status": "error",
+                "error_type": "web_limit",
+            }
+        )
+        self.assertIn("aufgebraucht", limit["error"])
+        user = get_user_model().objects.create_user("christian")
+        run = AgentRun.objects.create(
+            agent="case-worker", inputs={}, task_urn="jeeves:task:9", on_behalf_of=user
+        )
+        WebSource.objects.create(
+            task_urn="jeeves:task:9",
+            url="https://vendor.example/refund",
+            origin="search",
+            status="read",
+        )
+        WebSource.objects.create(
+            task_urn="jeeves:task:9", url="http://old.example/", origin="search", status="read"
+        )
+        WebSource.objects.create(
+            task_urn="jeeves:task:9", url="https://unread.example/", origin="search"
+        )
+        WebSource.objects.create(
+            task_urn="jeeves:task:8", url="https://other.example/", origin="search", status="read"
+        )
+        urls = [p.url for p in casework.case_file(run)["web_pages"]]
+        self.assertEqual(urls, ["https://vendor.example/refund"])
