@@ -79,15 +79,24 @@ def _matches(condition: dict, facts: Facts) -> bool:
     return False
 
 
-def decide(facts: Facts, *, default_category: str) -> Decision:
-    """Apply all matching rules. The most restrictive category wins; without a matching rule
-    that sets one, the skill's own category applies. Anything but ``ok`` is always C."""
+def active_rules(skill: str) -> list[Rule]:
+    """The enabled rules that apply to ``skill``, in evaluation order."""
+    return list(
+        Rule.objects.filter(enabled=True, skill__in=["*", skill]).order_by("priority", "id")
+    )
+
+
+def evaluate(rules, facts: Facts, *, default_category: str) -> Decision:
+    """Apply an explicit, ordered rule set (ADR 0118). Rules that are disabled or meant for
+    another skill are passed over, as when they are loaded. Reads nothing from the database,
+    so a candidate rule set can be evaluated without being stored or active. The most
+    restrictive category wins; without a matching rule that sets one, the skill's own category
+    applies. Anything but ``ok`` is always C."""
     decision = Decision(category=default_category, contexts=list(facts.contexts))
     categories = []
-    rules = Rule.objects.filter(enabled=True, skill__in=["*", facts.skill]).order_by(
-        "priority", "id"
-    )
     for rule in rules:
+        if not rule.enabled or rule.skill not in ("*", facts.skill):
+            continue
         if all(_matches(c, facts) for c in rule.conditions):
             decision.rule_ids.append(rule.id)
             effect = rule.effect
@@ -103,3 +112,8 @@ def decide(facts: Facts, *, default_category: str) -> Decision:
     if facts.status != "ok":
         decision.category = "C"
     return decision
+
+
+def decide(facts: Facts, *, default_category: str) -> Decision:
+    """Apply the active rules for the facts' skill (``evaluate`` over ``active_rules``)."""
+    return evaluate(active_rules(facts.skill), facts, default_category=default_category)

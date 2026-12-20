@@ -64,7 +64,7 @@
 </section>
 <section class="card" id="autonomiegrad">
   <h2>{% translate "Autonomiegrad je Skill" %}<span class="muted small" style="margin-left:auto;letter-spacing:0;text-transform:none">{% blocktranslate with d=degree.window_days %}letzte {{ d }} Tage{% endblocktranslate %}</span></h2>
-  <p class="muted small">{% blocktranslate with p=degree.month.percent|default_if_none:"–" a=degree.month.autonomous n=degree.month.total %}{{ a }} von {{ n }} Fällen liefen ohne dich ({{ p }} %). Ein Fall ist ein abgeschlossener Auftrag oder ein Vorschlag eines Abgleichs; Hinweise unter „Braucht dich“ zählen nicht.{% endblocktranslate %} <a href="{% url 'web:contribution' %}">{% translate "Beitrag je Skill-Version" %}</a></p>
+  <p class="muted small">{% blocktranslate with p=degree.month.percent|default_if_none:"–" a=degree.month.autonomous n=degree.month.total %}{{ a }} von {{ n }} Fällen liefen ohne dich ({{ p }} %). Ein Fall ist ein abgeschlossener Auftrag oder ein Vorschlag eines Abgleichs; Hinweise unter „Braucht dich“ zählen nicht.{% endblocktranslate %} <a href="{% url 'web:contribution' %}">{% translate "Beitrag je Skill-Version" %}</a> · <a href="{% url 'web:rule_simulation_start' %}">{% translate "Regeländerung simulieren" %}</a></p>
   <table>
     <tr><th>{% translate "Skill/Agent" %}</th><th>{% translate "Fälle" %}</th><th>{% translate "ohne dich" %}</th><th>{% translate "brauchten dich" %}</th><th>{% translate "Warum" %}</th><th></th></tr>
     {% for s in degree.skills %}
