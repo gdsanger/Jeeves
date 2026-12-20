@@ -1530,3 +1530,96 @@ class DayPlanPin(models.Model):
 
     def __str__(self) -> str:
         return f"{self.day} {self.todo_id}"
+
+
+class Meeting(models.Model):
+    """An appointment the person linked to a matter or to contacts (ADR 0123).
+
+    A copy of the appointment's metadata from the calendar snapshot (title, times, private),
+    so preparation and notes outlive the snapshot, which drops past appointments. The link is
+    always the person's: participants and bodies are never read (ADR 0049), contacts are only
+    what the person typed."""
+
+    source = models.CharField(_("Quelle"), max_length=64)
+    calendar = models.CharField(_("Kalender"), max_length=254)
+    external_id = models.CharField(max_length=512)
+    title = models.CharField(_("Titel"), max_length=300, blank=True)
+    starts_at = models.DateTimeField(_("Beginn"))
+    ends_at = models.DateTimeField(_("Ende"))
+    private = models.BooleanField(_("Privat"), default=False)
+    matter = models.ForeignKey(
+        "jeeves_context.Matter",
+        verbose_name=_("Vorgang"),
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="meetings",
+    )
+    contacts = models.JSONField(_("Kontakte"), default=list, blank=True)
+    notes = models.TextField(_("Notizen"), blank=True)
+    transcript_urn = models.CharField(_("Mitschrift"), max_length=200, blank=True)
+    processed_at = models.DateTimeField(null=True, blank=True)
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = _("Besprechung")
+        verbose_name_plural = _("Besprechungen")
+        ordering = ["-starts_at", "-pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["on_behalf_of", "source", "calendar", "external_id"],
+                name="meeting_once_per_event",
+            )
+        ]
+
+    def __str__(self) -> str:
+        return self.title
+
+    @property
+    def urn(self) -> URN:
+        return URN("jeeves", "meeting", str(self.pk))
+
+
+class MeetingPoint(models.Model):
+    """One point drafted by code from the notes of a meeting (ADR 0123): a decision, a task or
+    a promise. ``key`` is a hash of the point's text, unique per meeting and kind, so processing
+    the notes again never makes a second point, and a point is taken over at most once."""
+
+    class Kind(models.TextChoices):
+        DECISION = "decision", _("Entscheidung")
+        TODO = "todo", _("Aufgabe")
+        PROMISE = "promise", _("Zusage")
+
+    class Status(models.TextChoices):
+        DRAFT = "draft", _("Entwurf")
+        TAKEN = "taken", _("Übernommen")
+        DISMISSED = "dismissed", _("Verworfen")
+
+    meeting = models.ForeignKey(Meeting, on_delete=models.CASCADE, related_name="points")
+    kind = models.CharField(_("Art"), max_length=10, choices=Kind.choices)
+    key = models.CharField(max_length=64)
+    text = models.CharField(_("Text"), max_length=500)
+    who = models.CharField(_("Wer"), max_length=200, blank=True)
+    due_on = models.DateField(_("Fällig am"), null=True, blank=True)
+    direction = models.CharField(max_length=6, blank=True)
+    position = models.PositiveSmallIntegerField(default=0)
+    status = models.CharField(
+        _("Status"), max_length=10, choices=Status.choices, default=Status.DRAFT
+    )
+    target_urn = models.CharField(max_length=200, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("Besprechungspunkt")
+        verbose_name_plural = _("Besprechungspunkte")
+        ordering = ["kind", "position", "pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["meeting", "kind", "key"], name="meeting_point_once")
+        ]
+
+    def __str__(self) -> str:
+        return self.text

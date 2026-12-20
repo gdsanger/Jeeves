@@ -361,6 +361,14 @@ Contract tests that guard these rules are named after the rule
     control room, the home page keeps a compact warning and the sources that are not fresh. A
     polled refresh never replaces a card that holds the focus or changed input; folding cards is
     a per-browser choice, never stored on the server.
+  - Meetings live only in `jeeves.orchestration.meetings`: an appointment becomes a `Meeting`
+    only by the person's link to a matter and/or typed contacts; attendees and bodies are never
+    read, nothing is inferred, a private appointment without a link gets no preparation. The
+    preparation reads local rows only, each with date and link. Notes are drafted into points by
+    code from marked lines, one key per point and meeting, so processing again creates nothing
+    twice; a point becomes a todo (`todos.capture`), a promise (`commitments.create`) or a kept
+    decision only by a click, once; the follow-up mail goes only as a category C proposal of
+    `outgoing_mail` to a contact address the person picked (ADR 0123).
   - Following up on sent mail lives only in `jeeves.orchestration.follow_ups`: Sent Items are
     read from a baseline, code (never a model) decides whether a mail waits for an answer (one
     To recipient, a question or request), an answer in the same thread ends the wait, an
