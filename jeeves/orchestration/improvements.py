@@ -111,7 +111,11 @@ def review(pk, *, user, expected_revision, action, title="", brief=""):
 
 
 def evidence_basis(proposal):
-    gap = proposal.gap.merged_into or proposal.gap
+    # A proposal may have been loaded before its evidence group was merged.
+    original = CapabilityGap.objects.select_related("merged_into").get(
+        pk=proposal.gap_id, on_behalf_of_id=proposal.on_behalf_of_id
+    )
+    gap = original.merged_into or original
     assessment = proposal.assessment
     assessment_result = (
         assessment.result

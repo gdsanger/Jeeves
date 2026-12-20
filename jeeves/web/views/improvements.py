@@ -68,7 +68,7 @@ def prepare(request, pk):
 @require_http_methods(["GET", "POST"])
 def detail(request, pk):
     proposal = get_object_or_404(
-        improvements.list_for(request.user).select_related("gap__merged_into", "assessment"), pk=pk
+        improvements.list_for(request.user).select_related("assessment"), pk=pk
     )
     form = ReviewForm(initial=_initial(proposal))
     if request.method == "POST":
