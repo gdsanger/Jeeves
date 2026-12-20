@@ -1,0 +1,25 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{% translate "Personen & Firmen" %} · Jeeves{% endblock %}
+{% block content %}
+<section class="card agenda">
+  <h2>{% translate "Personen, Firmen und Projekte" %}<span class="count">{{ entities|length }}</span></h2>
+  <p class="muted small">{% translate "Wer zu wem gehört, mit Herkunft. Jeder Eintrag lebt in einem Kontext; private und geschäftliche Kontakte bleiben getrennt. Gleiche Namen führe ich nie selbst zusammen, ich schlage es nur vor." %}</p>
+  <form method="get" action="{% url 'web:entities' %}" class="btns">
+    <input type="search" name="q" value="{{ query }}" placeholder="{% translate 'Name, Mailadresse oder Kennung' %}" style="flex:1">
+    <select name="kontext" aria-label="{% translate 'Kontext' %}"><option value="">{% translate "alle Kontexte" %}</option>{% for c in contexts %}<option value="{{ c }}"{% if c == context %} selected{% endif %}>{{ c }}</option>{% endfor %}</select>
+    <select name="art" aria-label="{% translate 'Art' %}"><option value="">{% translate "alle Arten" %}</option>{% for value, label in kinds %}<option value="{{ value }}"{% if value == kind %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    <button class="btn">{% translate "Filtern" %}</button>
+  </form>
+  {% for e in entities %}<div class="a"><span class="time">{{ e.get_kind_display }}</span><span><a href="{% url 'web:entity' e.pk %}">{{ e.name }}</a> <span class="tag ctx">{{ e.context }}</span>{% if e.state == "candidate" %} <span class="tag cat-B">{% translate "zu prüfen" %}</span>{% endif %}</span></div>
+  {% empty %}<p class="muted small">{% translate "Noch kein Eintrag. Lege einen an oder lies einen Kunden aus KiGis." %}</p>{% endfor %}
+</section>
+<section class="card agenda">
+  <h2>{% translate "Kunden aus KiGis lesen" %}</h2>
+  <p class="muted small">{% translate "Liest einen Partner mit seinen aktiven Ansprechpartnern und Projekten (nur lesend). Bekanntes erkenne ich an der KiGis-ID oder Mailadresse wieder; alles Neue ist ein Vorschlag zum Prüfen." %}</p>
+  <form method="post" action="{% url 'web:entity_import' %}">{% csrf_token %}{{ import_form.as_p }}<button class="btn primary">{% translate "Aus KiGis lesen" %}</button></form>
+</section>
+<section class="card agenda">
+  <h2>{% translate "Neuer Eintrag" %}</h2>
+  <form method="post" action="{% url 'web:entity_create' %}">{% csrf_token %}{{ form.as_p }}<button class="btn ok">{% translate "Anlegen" %}</button></form>
+</section>
+{% endblock %}

@@ -375,6 +375,16 @@ Contract tests that guard these rules are named after the rule
     person: a retry returns the first item. Dates and people are inferred by code and only
     proposed; what the person sends counts. No in-app recording; files arrive by the share
     target only with `JEEVES_SHARE_FILES` (ADR 0124).
+  - People, organizations and projects (`Entity`, `EntityIdentifier`, `EntityRelation` in
+    `jeeves.context`) are written only through `jeeves.orchestration.entities`. Each entity
+    lives in one context; relations and merges across contexts are refused. Matching is by
+    stable id (`kigis:partner`, `kigis:kontakt`, `kigis:projekt`, `agira:project`) or mail
+    address, never by name: a name match only creates a `same_as` suggestion. Imports read a
+    KiGis partner (`partner_abrufen`, read) on a click and create candidates; identifiers and
+    relations are unique, so a repeated import adds nothing and a dismissed relation stays
+    dismissed. A merge only sets `merged_into` and is undone by clearing it; a split moves the
+    picked rows. The customer view is built from local rows and snapshots, mail only from
+    mailboxes of the entity's context (ADR 0125).
   - Following up on sent mail lives only in `jeeves.orchestration.follow_ups`: Sent Items are
     read from a baseline, code (never a model) decides whether a mail waits for an answer (one
     To recipient, a question or request), an answer in the same thread ends the wait, an

@@ -14,6 +14,8 @@ global search asks each area once and lists the hits grouped by area, read only:
   have no embeddings). Scored by PostgreSQL over every eligible row before the limit: a term
   in the title counts two, in any other field one, then the newest, then the highest pk.
 - **Facts** through ``jeeves.memory.search_facts``: confirmed only, by term or by meaning.
+- **People, organizations and projects** (ADR 0125) by name or identifier, shown with their
+  context label. With a context picked, entities and matters of other contexts are left out.
 
 What the query is about is decided by code (``jeeves.context.query.focus_terms``): question
 and filler words are dropped for the word legs, the vector search takes the whole sentence.
@@ -30,7 +32,7 @@ from django.db.models import Case, F, IntegerField, Q, Value, When
 
 from jeeves.context import matters as context_matters
 from jeeves.context import service as context
-from jeeves.context.models import Matter
+from jeeves.context.models import Entity, Matter
 from jeeves.context.query import focus_terms
 from jeeves.memory import service as memory
 
@@ -62,6 +64,8 @@ class Result:
     support_cases: list[Hit] = field(default_factory=list)
     researches: list[Hit] = field(default_factory=list)
     facts: list = field(default_factory=list)
+    entities: list[Hit] = field(default_factory=list)
+    context: str = ""
 
     @property
     def total(self) -> int:
@@ -72,6 +76,7 @@ class Result:
             + len(self.support_cases)
             + len(self.researches)
             + len(self.facts)
+            + len(self.entities)
         )
 
 
@@ -138,14 +143,18 @@ def _ranked(
     return hits
 
 
-def _matters(user, terms: list[str], source_hits, limit: int) -> list[Hit]:
+def _matters(user, terms: list[str], source_hits, limit: int, context: str = "") -> list[Hit]:
     qs = Matter.objects.filter(on_behalf_of=user)
+    if context:
+        qs = qs.filter(contexts__contains=[context])
     hits = _ranked(qs, "title", ["notes"], terms, limit, recency="updated_at")
     seen = {hit.obj.pk for hit in hits}
     for source_hit in source_hits:
         if len(hits) >= limit:
             break
         for matter in context_matters.matters_with(source_hit.source.urn).filter(on_behalf_of=user):
+            if context and context not in (matter.contexts or []):
+                continue
             if matter.pk in seen or len(hits) >= limit:
                 continue
             seen.add(matter.pk)
@@ -154,11 +163,33 @@ def _matters(user, terms: list[str], source_hits, limit: int) -> list[Hit]:
     return hits
 
 
-def search(query: str, *, user) -> Result:
-    """Search every area for ``query`` on behalf of ``user``."""
+def _entities(user, terms: list[str], limit: int, context: str) -> list[Hit]:
+    """Shown entities (not merged away) whose name, notes or an identifier contain a term."""
+    if not terms:
+        return []
+    qs = Entity.objects.filter(on_behalf_of=user, merged_into__isnull=True)
+    if context:
+        qs = qs.filter(context=context)
+    matching = Q()
+    for term in terms:
+        matching |= Q(identifiers__value__icontains=term)
+    by_identifier = set(qs.filter(matching).values_list("pk", flat=True))
+    hits = _ranked(qs, "name", ["notes"], terms, limit, recency="updated_at")
+    seen = {hit.obj.pk for hit in hits}
+    for entity in qs.filter(pk__in=by_identifier - seen).order_by("-updated_at")[
+        : max(limit - len(hits), 0)
+    ]:
+        hits.append(Hit(obj=entity, snippet=snippet(entity.notes, terms)))
+    return hits
+
+
+def search(query: str, *, user, context_label: str = "") -> Result:
+    """Search every area for ``query`` on behalf of ``user``; ``context_label`` keeps
+    entities and matters of other contexts out."""
     query = (query or "").strip()[:MAX_QUERY_CHARS]
     terms = focus_terms(query)
-    result = Result(query=query, terms=terms)
+    label = " ".join((context_label or "").split()).lower()[:40]
+    result = Result(query=query, terms=terms, context=label)
     if not query:
         return result
     per_area = settings.JEEVES_GLOBAL_SEARCH_PER_AREA
@@ -166,7 +197,8 @@ def search(query: str, *, user) -> Result:
     strong = [hit for hit in hits if not hit.weak]
     result.sources = strong[:SOURCES_SHOWN]
     result.weak_sources = len(hits) - len(strong)
-    result.matters = _matters(user, terms, result.sources, per_area)
+    result.matters = _matters(user, terms, result.sources, per_area, label)
+    result.entities = _entities(user, terms, per_area, label)
     result.todos = _ranked(
         Todo.objects.filter(on_behalf_of=user),
         "title",
