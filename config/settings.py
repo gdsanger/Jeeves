@@ -322,6 +322,8 @@ JEEVES_TODO_REMINDER_SKILL = env("JEEVES_TODO_REMINDER_SKILL", default="todo-rem
 # moves it to the Monday) and the skill that writes it; an empty skill switches drafting off.
 JEEVES_FOLLOW_UP_DAYS = env.int("JEEVES_FOLLOW_UP_DAYS", default=5)
 JEEVES_FOLLOW_UP_SKILL = env("JEEVES_FOLLOW_UP_SKILL", default="follow-up-mail")
+# Finds candidate promises in one mail, on a click (ADR 0120). Writes nothing.
+JEEVES_COMMITMENT_SKILL = env("JEEVES_COMMITMENT_SKILL", default="extract-commitments")
 # Support cases (ADR 0057): the skill that works out a source, and the read-only code research
 # with the Claude Agent SDK. The research uses the API key above (not a subscription) and a
 # read-only GitHub token from the connection with this slug (kind "github").

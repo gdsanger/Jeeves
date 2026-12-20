@@ -342,7 +342,12 @@ Contract tests that guard these rules are named after the rule
   - Promises ("Zusagen") live only in `jeeves.orchestration.commitments`: who owes what to
     whom, entered or confirmed by the person, every change with history; the next step stays a
     `Todo`; a promise linked to a sent mail still followed up is not in the briefing; only the
-    person's click fulfils a promise, never a reply (ADR 0119).
+    person's click fulfils a promise, never a reply (ADR 0119). Candidate promises from a mail
+    come only from `jeeves.orchestration.commitment_candidates`, on a click: the skill
+    `extract-commitments` writes nothing and names the time words, code checks the quote,
+    resolves the date against the mail's date and flags what is unclear; once per thread; a
+    candidate reminds, sends and confirms nothing until the person confirms, edits, links or
+    dismisses it (ADR 0120).
   - Following up on sent mail lives only in `jeeves.orchestration.follow_ups`: Sent Items are
     read from a baseline, code (never a model) decides whether a mail waits for an answer (one
     To recipient, a question or request), an answer in the same thread ends the wait, an

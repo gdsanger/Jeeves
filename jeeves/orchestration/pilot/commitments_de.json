@@ -1,0 +1,56 @@
+{
+  "description": "Hand-labelled German pilot set for candidate promises (ADR 0120). Each message has the labels a person expects; an empty list means no promise (or nothing new).",
+  "messages": [
+    {
+      "key": "bis-freitag",
+      "kind": "sent_mail",
+      "conversation": "conv-angebot",
+      "date": "2026-12-14T10:00:00+01:00",
+      "counterparty": "Sarah Maier <sarah@example.org>",
+      "text": "Hallo Frau Maier,\n\ndanke für das Gespräch. Das Angebot für die Website schicke ich Ihnen bis Freitag.\n\nViele Grüße\nChristian",
+      "expected": [
+        {"direction": "mine", "quote": "Das Angebot für die Website schicke ich Ihnen bis Freitag.", "due_on": "2026-12-18"}
+      ]
+    },
+    {
+      "key": "demnaechst",
+      "kind": "mail",
+      "conversation": "conv-unterlagen",
+      "date": "2026-12-14T15:30:00+01:00",
+      "sender": "huber@example.org",
+      "text": "Hallo Herr Angermeier,\n\ndie Unterlagen zur Abnahme schicke ich Ihnen demnächst.\n\nGruß\nHuber",
+      "expected": [
+        {"direction": "theirs", "quote": "die Unterlagen zur Abnahme schicke ich Ihnen demnächst.", "due_on": null, "review": ["date"]}
+      ]
+    },
+    {
+      "key": "negation",
+      "kind": "mail",
+      "conversation": "conv-freigabe",
+      "date": "2026-12-15T09:00:00+01:00",
+      "sender": "weber@example.org",
+      "text": "Hallo Christian,\n\nbis Freitag schaffe ich die Freigabe leider nicht, ich bin krank.\n\nWeber",
+      "expected": []
+    },
+    {
+      "key": "weitergeleitet",
+      "kind": "mail",
+      "conversation": "conv-teile",
+      "date": "2026-12-15T11:00:00+01:00",
+      "sender": "sarah@example.org",
+      "text": "Zur Info.\n\n---------- Weitergeleitete Nachricht ----------\nVon: Lieferant Huber <huber@example.org>\nBetreff: Teile\n\nIch liefere die Teile bis zum 15.01.2027.",
+      "expected": [
+        {"direction": "theirs", "quote": "Ich liefere die Teile bis zum 15.01.2027.", "due_on": "2027-01-15", "review": ["party", "uncertain"]}
+      ]
+    },
+    {
+      "key": "wiederholtes-zitat",
+      "kind": "mail",
+      "conversation": "conv-unterlagen",
+      "date": "2026-12-16T08:00:00+01:00",
+      "sender": "huber@example.org",
+      "text": "Kurze Ergänzung: die Rechnung kommt separat.\n\n> die Unterlagen zur Abnahme schicke ich Ihnen demnächst.",
+      "expected": []
+    }
+  ]
+}

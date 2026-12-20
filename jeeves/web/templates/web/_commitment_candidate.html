@@ -1,0 +1,24 @@
+{% load i18n %}<div class="item{% if c.needs_review %} needs{% endif %}" id="vorschlag-{{ c.pk }}">
+  <div class="t">{{ c.what }} <span class="tag">{{ c.get_direction_display }}</span>{% if c.status != "suggested" %} <span class="tag">{{ c.get_status_display }}</span>{% endif %}</div>
+  <div class="s small">„{{ c.quote }}“ · <a href="{{ c.source_path }}">{% translate "Quelle öffnen" %}</a></div>
+  <div class="s muted small">{% if c.counterparty %}{{ c.counterparty }} · {% endif %}{% if c.due_on %}{{ c.due_on|date:"D d.m.Y" }}{% if c.date_expression %} ({{ c.date_expression }}){% endif %}{% elif c.date_expression %}„{{ c.date_expression }}“{% else %}{% translate "ohne Datum" %}{% endif %}{% if c.message_at %} · {% blocktranslate with d=c.message_at|date:"d.m.Y" %}Mail vom {{ d }}{% endblocktranslate %}{% endif %}</div>
+  {% if c.needs_review %}<div class="small status-unclear">{% translate "Bitte prüfen:" %} {{ c.review_texts|join:", " }}{% if c.uncertainty %} ({{ c.uncertainty }}){% endif %}</div>{% endif %}
+  {% if c.status == "suggested" %}
+  <div class="btns">
+    <form method="post" action="{% url 'web:commitment_candidate' c.pk 'uebernehmen' %}" class="inline">{% csrf_token %}<button class="btn primary">{% translate "Übernehmen" %}</button></form>
+    <form method="post" action="{% url 'web:commitment_candidate' c.pk 'verwerfen' %}" class="inline">{% csrf_token %}<button class="btn no">{% translate "Verwerfen" %}</button></form>
+  </div>
+  <details><summary class="small">{% translate "Ändern und übernehmen / mit Zusage verknüpfen" %}</summary>
+    <form method="post" action="{% url 'web:commitment_candidate' c.pk 'aendern' %}">{% csrf_token %}
+      <label class="small"><input type="radio" name="direction" value="mine"{% if c.direction == "mine" %} checked{% endif %}> {% translate "Von mir zugesagt" %}</label>
+      <label class="small"><input type="radio" name="direction" value="theirs"{% if c.direction == "theirs" %} checked{% endif %}> {% translate "Warte auf andere" %}</label>
+      <input name="what" value="{{ c.what }}" maxlength="300" required style="width:100%">
+      <input name="counterparty" value="{{ c.counterparty }}" maxlength="200" required style="width:100%" placeholder="{% translate 'An wen / von wem?' %}">
+      <div class="btns"><label class="small">{% translate "Fällig am" %} <input type="date" name="due_on" value="{{ c.due_on|date:'Y-m-d' }}"></label><button class="btn">{% translate "Geändert übernehmen" %}</button></div>
+    </form>
+    <form method="post" action="{% url 'web:commitment_candidate' c.pk 'verknuepfen' %}" class="btns">{% csrf_token %}
+      <label class="small">{% translate "Bestehende Zusage Nr." %} <input name="commitment" type="number" min="1" size="5" required></label><button class="btn">{% translate "Verknüpfen" %}</button>
+    </form>
+  </details>
+  {% elif c.commitment_id %}<div class="small"><a href="{% url 'web:commitment' c.commitment_id %}">{% translate "Zur Zusage" %}</a></div>{% endif %}
+</div>

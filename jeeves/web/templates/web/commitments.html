@@ -6,6 +6,11 @@
   <p class="muted small">{% translate "Wer schuldet wem was. Nur du änderst den Stand: eine Antwort auf eine Mail erfüllt keine Zusage. Bestätigte Zusagen mit Datum stehen am Fälligkeitstag im Morgen-Briefing." %}</p>
   {% include "web/_commitment_form.html" with open=True csrf_token=csrf_token only %}
 </section>
+{% if candidates or pilot.judged %}<section class="card {% if candidates %}needs{% endif %}" id="vorschlaege">
+  <h2>{% translate "Vorschläge aus Mails" %}<span class="count">{{ candidates|length }}</span></h2>
+  <p class="muted small">{% translate "Nur Vorschläge: erst dein Klick macht daraus eine Zusage. Bis dahin erinnert nichts daran, und es geht keine Mail hinaus." %}{% if pilot.judged %} {% blocktranslate with a=pilot.acceptance n=pilot.judged %}Bisher {{ a }} % unverändert übernommen (von {{ n }} beurteilten).{% endblocktranslate %}{% endif %}</p>
+  {% for c in candidates %}{% include "web/_commitment_candidate.html" with c=c csrf_token=csrf_token only %}{% endfor %}
+</section>{% endif %}
 <section class="card" id="von-mir">
   <h2>{% translate "Von mir zugesagt" %}<span class="count">{{ lists.mine|length }}</span></h2>
   {% for z in lists.mine %}{% include "web/_commitment_row.html" with z=z only %}{% empty %}<p class="muted small">{% translate "Nichts offen." %}</p>{% endfor %}

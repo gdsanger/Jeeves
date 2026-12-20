@@ -57,6 +57,8 @@
   {% else %}
     <p class="muted small">{% translate "Ich schlage dir bis zu drei Möglichkeiten vor, mit dem Kontext, den ich heute habe. Es läuft nichts, bevor du klickst." %}</p>
   {% endif %}
+  {% if mail %}<form method="post" action="{% url 'web:commitment_extract' %}" class="inline">{% csrf_token %}<input type="hidden" name="source_urn" value="{{ source.urn }}"><button class="btn">{% translate "Zusagen finden" %}</button></form>
+  {% for c in promise_candidates %}{% include "web/_commitment_candidate.html" with c=c csrf_token=csrf_token only %}{% endfor %}{% endif %}
   <form method="post" action="{% url 'web:source_action' source.urn 'empfehlung' %}" class="inline">{% csrf_token %}<button class="btn">{% if advice %}{% translate "Neu empfehlen" %}{% else %}{% translate "Handlungsempfehlung" %}{% endif %}</button></form>
   {% if 'offers' in offered %}
   <form method="post" action="{% url 'web:source_action' source.urn 'skills' %}" id="aktion-offers" class="offer-skills">{% csrf_token %}

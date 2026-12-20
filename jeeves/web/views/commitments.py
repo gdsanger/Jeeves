@@ -14,8 +14,9 @@ from django.views.decorators.http import require_POST
 
 from jeeves.connections.models import SentMail
 from jeeves.context.models import Matter
+from jeeves.orchestration import commitment_candidates as candidates
 from jeeves.orchestration import commitments as service
-from jeeves.orchestration.models import Commitment
+from jeeves.orchestration.models import Commitment, CommitmentCandidate
 
 
 class CommitmentForm(forms.Form):
@@ -82,7 +83,12 @@ def commitments_page(request):
     return render(
         request,
         "web/commitments.html",
-        {"nav": "todos", "lists": service.lists(request.user)},
+        {
+            "nav": "todos",
+            "lists": service.lists(request.user),
+            "candidates": candidates.open_candidates(request.user),
+            "pilot": candidates.pilot(request.user),
+        },
     )
 
 
@@ -143,3 +149,72 @@ def commitment_action(request, pk: int, action: str):
     else:
         messages.success(request, _("Gespeichert."))
     return redirect("web:commitment", pk=pk)
+
+
+def _back(source_urn: str):
+    if source_urn.startswith("jeeves:sent_mail:"):
+        return redirect("web:follow_ups")
+    if source_urn.startswith("jeeves:mail:"):
+        return redirect("web:source", urn=source_urn)
+    return redirect("web:commitments")
+
+
+@login_required
+@require_POST
+def commitment_extract(request):
+    """A click on a mail: look for promises in it (ADR 0120). Suggestions only."""
+    source_urn = request.POST.get("source_urn", "").strip()[:200]
+    try:
+        candidates.extract(source_urn, by_user=request.user)
+    except candidates.CandidateError:
+        messages.error(request, _("In dieser Mail kann ich nicht nach Zusagen suchen."))
+    else:
+        messages.success(
+            request,
+            _("Ich suche nach Zusagen. Vorschläge erscheinen hier und unter „Zusagen“."),
+        )
+    return _back(source_urn)
+
+
+@login_required
+@require_POST
+def commitment_candidate(request, pk: int, action: str):
+    candidate = CommitmentCandidate.objects.filter(pk=pk, on_behalf_of=request.user).first()
+    if candidate is None:
+        raise Http404
+    try:
+        if action == "uebernehmen":
+            commitment = candidates.confirm(candidate, by_user=request.user)
+        elif action == "aendern":
+            form = CommitmentForm({**request.POST.dict(), "confirmed": "1"})
+            if not form.is_valid():
+                messages.error(request, _("Die Zusage ist unvollständig."))
+                return redirect("web:commitments")
+            data = form.cleaned_data
+            commitment = candidates.confirm(
+                candidate,
+                by_user=request.user,
+                what=data["what"],
+                counterparty=data["counterparty"],
+                direction=data["direction"],
+                due_on=data["due_on"],
+                due_given=True,
+            )
+        elif action == "verknuepfen":
+            target = service.get(int(request.POST.get("commitment") or 0), request.user)
+            if target is None:
+                messages.error(request, _("Diese Zusage gibt es nicht."))
+                return redirect("web:commitments")
+            candidates.link(candidate, target, by_user=request.user)
+            commitment = target
+        elif action == "verwerfen":
+            candidates.dismiss(candidate, by_user=request.user)
+            messages.success(request, _("Vorschlag verworfen."))
+            return redirect("web:commitments")
+        else:
+            raise Http404
+    except (candidates.CandidateError, ValueError):
+        messages.error(request, _("Das geht nicht mehr."))
+        return redirect("web:commitments")
+    messages.success(request, _("Zusage übernommen."))
+    return redirect("web:commitment", pk=commitment.pk)
