@@ -1,0 +1,5 @@
+{% load i18n %}<div id="capture-review" class="review">
+  <p class="muted small">{% translate "Erkannt, bitte prüfen. Was du hier änderst, gilt." %}</p>
+  <p><label for="{{ form.due_on.id_for_label }}">{{ form.due_on.label }}</label>{{ form.due_on }}</p>
+  <p><label for="{{ form.people.id_for_label }}">{{ form.people.label }}</label>{{ form.people }}</p>
+</div>

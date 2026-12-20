@@ -101,6 +101,6 @@ class TodoPageTests(TestCase):
         response = self.client.get(reverse("web:manifest"))
         self.assertEqual(response["Content-Type"], "application/manifest+json")
         data = json.loads(response.content)
-        self.assertEqual(data["share_target"]["action"], reverse("web:todos"))
-        self.assertEqual(data["shortcuts"][0]["url"], reverse("web:todos"))
+        self.assertEqual(data["share_target"]["action"], reverse("web:capture"))
+        self.assertEqual(data["shortcuts"][0]["url"], reverse("web:capture"))
         self.assertEqual(data["display"], "standalone")
