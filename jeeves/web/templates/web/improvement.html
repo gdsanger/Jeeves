@@ -1,0 +1,36 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{{ proposal.title }} · Jeeves{% endblock %}
+{% block content %}
+<p><a href="{% url 'web:improvements' %}">← {% translate "Weiterentwicklung" %}</a></p>
+<section class="card">
+  <h2>{{ proposal.title }} <span class="muted small">{{ proposal.get_status_display }}</span></h2>
+  <p>
+    <a href="{% url 'web:capability_gap' gap.pk %}">{{ gap.title }}</a> ·
+    {% blocktranslate count n=frequency.total %}{{ n }} bestätigte Quelle{% plural %}{{ n }} bestätigte Quellen{% endblocktranslate %}
+  </p>
+  {% if assessment %}
+    {% if assessment.impact.reason %}<p><strong>{% translate "Nutzen" %}</strong> · {{ assessment.impact.reason }}</p>{% endif %}
+    {% if assessment.effort.reason %}<p><strong>{% translate "Aufwand" %}</strong> · {{ assessment.effort.reason }}</p>{% endif %}
+    {% if assessment_stale %}<p class="muted">{% translate "Diese Einschätzung stammt aus einem früheren Stand der Befunde." %}</p>{% endif %}
+  {% endif %}
+  <form method="post">
+    {% csrf_token %}
+    {{ form.revision }}
+    {{ form.non_field_errors }}{{ form.revision.errors }}{{ form.action.errors }}
+    {% if reviewable %}
+      {{ form.title.errors }}{{ form.title.label_tag }}{{ form.title }}
+      {{ form.brief.errors }}{{ form.brief.label_tag }}{{ form.brief }}
+      <div class="btns">
+        <button class="btn" name="action" value="save">{% translate "Speichern" %}</button>
+        <button class="btn" name="action" value="discuss">{% translate "Zur Besprechung markieren" %}</button>
+        <button class="btn" name="action" value="defer">{% translate "Zurückstellen" %}</button>
+        <button class="btn" name="action" value="decline">{% translate "Ablehnen" %}</button>
+        <button class="btn primary" name="action" value="approve">{% translate "Für die Planung freigeben" %}</button>
+      </div>
+    {% else %}
+      {% if proposal.brief %}<div class="prose">{{ proposal.brief|linebreaksbr }}</div>{% endif %}
+      <button class="btn" name="action" value="reopen">{% translate "Wieder öffnen" %}</button>
+    {% endif %}
+  </form>
+</section>
+{% endblock %}

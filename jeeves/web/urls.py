@@ -9,6 +9,7 @@ from .views import (
     cases,
     commitments,
     contribution,
+    improvements,
     learning,
     mail,
     matters,
@@ -146,6 +147,13 @@ urlpatterns = [
     ),
     path("faelle/", cases.cases, name="cases"),
     path("faelle/<int:pk>/", cases.case, name="case"),
+    path("weiterentwicklung/", improvements.index, name="improvements"),
+    path("weiterentwicklung/<int:pk>/", improvements.detail, name="improvement"),
+    path(
+        "funktionsluecken/<int:pk>/vorschlag/",
+        improvements.prepare,
+        name="improvement_prepare",
+    ),
     path("funktionsluecken/", capability_observations.index, name="capability_gaps"),
     path("funktionsluecken/<int:pk>/", capability_observations.detail, name="capability_gap"),
     path(

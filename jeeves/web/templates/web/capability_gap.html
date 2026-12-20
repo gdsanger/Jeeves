@@ -6,6 +6,13 @@
   <h2>{{ group.title }}</h2>
   <p>{% blocktranslate count n=frequency.total %}{{ n }} Quelle{% plural %}{{ n }} Quellen{% endblocktranslate %}</p>
   {% include "web/_capability_assessment.html" %}
+  {% if improvement %}
+    <p><a href="{% url 'web:improvement' improvement.pk %}">{% translate "Verbesserungsvorschlag öffnen" %}</a> · {{ improvement.get_status_display }}</p>
+  {% else %}
+    <form method="post" action="{% url 'web:improvement_prepare' group.pk %}">
+      {% csrf_token %}<button class="btn">{% translate "Verbesserungsvorschlag vorbereiten" %}</button>
+    </form>
+  {% endif %}
   {% for row in rows %}
     <div class="item">
       {% if row.url %}<a href="{{ row.url }}">{% translate "Quelle öffnen" %} · {{ row.source }}</a>

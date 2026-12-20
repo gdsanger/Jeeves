@@ -12,6 +12,7 @@ from django.views.decorators.http import require_POST, require_safe
 
 from jeeves.orchestration import capability_assessments as assessments
 from jeeves.orchestration import capability_observations as observations
+from jeeves.orchestration import improvements
 from jeeves.orchestration.models import CapabilityGap, Task
 
 SOURCE_URLS = {"case": "web:case", "matter": "web:matter", "support": "web:support_case"}
@@ -86,6 +87,7 @@ def detail(request, pk):
         "web/capability_gap.html",
         {
             "group": group,
+            "improvement": improvements.preferred(group, request.user),
             "rows": rows,
             "page": page,
             "frequency": assessments.frequency(group),

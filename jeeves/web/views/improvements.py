@@ -1,0 +1,111 @@
+"""The person's decisions on Jeeves development proposals."""
+
+from django import forms
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.core.paginator import Paginator
+from django.http import Http404
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
+from django.views.decorators.http import require_http_methods, require_POST, require_safe
+
+from jeeves.orchestration import improvements
+from jeeves.orchestration.models import ImprovementProposal
+
+
+class ReviewForm(forms.Form):
+    revision = forms.IntegerField(min_value=1, max_value=2**31 - 1, widget=forms.HiddenInput)
+    action = forms.ChoiceField(choices=[(key, key) for key in (*improvements.ACTIONS, "reopen")])
+    title = forms.CharField(
+        max_length=improvements.TITLE_LIMIT, required=False, label=gettext_lazy("Titel")
+    )
+    brief = forms.CharField(
+        max_length=improvements.BRIEF_LIMIT,
+        required=False,
+        label=gettext_lazy("Gewünschtes Ergebnis"),
+        widget=forms.Textarea(attrs={"rows": 4}),
+    )
+
+
+def _initial(proposal):
+    return {"revision": proposal.revision, "title": proposal.title, "brief": proposal.brief}
+
+
+@login_required
+@require_safe
+def index(request):
+    qs = improvements.list_for(request.user)
+    selected = request.GET.get("status", "")
+    if selected in ImprovementProposal.Status.values:
+        qs = qs.filter(status=selected)
+    return render(
+        request,
+        "web/improvements.html",
+        {
+            "nav": "improvements",
+            "page": Paginator(qs, 30).get_page(request.GET.get("seite")),
+            "selected": selected,
+            "statuses": ImprovementProposal.Status.choices,
+        },
+    )
+
+
+@login_required
+@require_POST
+def prepare(request, pk):
+    try:
+        proposal = improvements.prepare(pk, user=request.user)
+    except improvements.ReviewError as exc:
+        if str(exc) == "unknown":
+            raise Http404 from exc
+        messages.error(request, _("Für einen Vorschlag fehlt ein bestätigter Befund."))
+        return redirect("web:capability_gap", pk=pk)
+    return redirect("web:improvement", pk=proposal.pk)
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def detail(request, pk):
+    proposal = get_object_or_404(
+        improvements.list_for(request.user).select_related("assessment"), pk=pk
+    )
+    form = ReviewForm(initial=_initial(proposal))
+    if request.method == "POST":
+        form = ReviewForm(request.POST, initial=_initial(proposal))
+        if form.is_valid():
+            data = form.cleaned_data
+            try:
+                improvements.review(
+                    pk,
+                    user=request.user,
+                    expected_revision=data["revision"],
+                    action=data["action"],
+                    title=data["title"],
+                    brief=data["brief"],
+                )
+            except improvements.ReviewError as exc:
+                if str(exc) == "missing_brief":
+                    form.add_error("brief", _("Beschreibe zuerst das gewünschte Ergebnis."))
+                elif str(exc) == "invalid":
+                    form.add_error("title", _("Gib einen Titel ein."))
+                else:
+                    messages.error(
+                        request, _("Der Vorschlag hat sich geändert. Prüfe den neuen Stand.")
+                    )
+                    return redirect("web:improvement", pk=pk)
+            else:
+                return redirect("web:improvement", pk=pk)
+    basis = improvements.evidence_basis(proposal)
+    return render(
+        request,
+        "web/improvement.html",
+        {
+            "nav": "improvements",
+            "proposal": proposal,
+            "form": form,
+            "reviewable": proposal.status in ImprovementProposal.REVIEWABLE,
+            **basis,
+        },
+        status=400 if form.errors else 200,
+    )

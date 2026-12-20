@@ -1,7 +1,8 @@
 """The home page as a daily workspace (ADR 0122)."""
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -14,6 +15,7 @@ from jeeves.orchestration import workspace
 from jeeves.orchestration.models import Autonomy, Commitment, Notice, Todo
 
 ACTION = {"name": "a", "connection": "agira", "tool": "t", "arguments": {"x": 1}, "target_args": []}
+MIDDAY = datetime(2026, 12, 20, 11, 0, tzinfo=UTC)
 STATIC = Path(__file__).resolve().parents[1] / "web" / "static" / "jeeves"
 
 
@@ -45,7 +47,8 @@ class WorkspaceTests(TestCase):
             last_seen_at=timezone.now(),
         )
 
-    def test_expiring_approvals_and_failures_come_first(self):
+    @patch("django.utils.timezone.now", return_value=MIDDAY)
+    def test_expiring_approvals_and_failures_come_first(self, _now):
         self.notice("agira-attention", "1", "Agira wartet")
         self.proposal("Alt")
         self.notice("health", "worker", "Worker steht")
@@ -55,7 +58,8 @@ class WorkspaceTests(TestCase):
         self.assertEqual(titles, ["Läuft ab", "Worker steht", "Alt", later.title, "Agira wartet"])
         self.assertEqual(workspace.decisions(self.user)["first"]["proposal"], expiring)
 
-    def test_highest_priority_decision_is_one_click_away_and_back_keeps_the_way(self):
+    @patch("django.utils.timezone.now", return_value=MIDDAY)
+    def test_highest_priority_decision_is_one_click_away_and_back_keeps_the_way(self, _now):
         self.proposal("Alt")
         top = self.proposal("Dringend", expires_in=timedelta(hours=1))
         home = self.client.get(reverse("web:home"))

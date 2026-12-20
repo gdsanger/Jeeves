@@ -78,14 +78,13 @@ def _revision(group):
     return [values["count"], values["latest"]]
 
 
-def latest(group, user):
-    return (
-        Task.objects.filter(
-            kind=Task.Kind.CAPABILITY, name=NAME, origin_urn=_origin(group), on_behalf_of=user
-        )
-        .order_by("-pk")
-        .first()
+def latest(group, user, *, completed=False):
+    tasks = Task.objects.filter(
+        kind=Task.Kind.CAPABILITY, name=NAME, origin_urn=_origin(group), on_behalf_of=user
     )
+    if completed:
+        tasks = tasks.filter(status=Task.Status.DONE)
+    return tasks.order_by("-pk").first()
 
 
 def is_stale(group, result):
