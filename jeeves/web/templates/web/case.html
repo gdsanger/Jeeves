@@ -2,6 +2,7 @@
 {% block title %}{{ brief.title }} · Jeeves{% endblock %}
 {% block content %}
 <p><a href="{% url 'web:cases' %}" class="muted">← {% translate "Fälle" %}</a></p>
+<p><a class="btn" href="{% url 'web:capability_check' 'case' brief.pk %}">{% translate "Fähigkeit prüfen" %}</a></p>
 <section class="card">
   <h2>{{ brief.title }}</h2>
   <div class="field"><span class="label">{% translate "Gestartet" %}</span> <span class="value">{{ brief.created_at|date:"d.m.Y H:i" }}{% if running %} · {% translate "läuft" %}{% endif %}</span></div>

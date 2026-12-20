@@ -1,0 +1,38 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{% translate "Fähigkeitsprüfung" %} · Jeeves{% endblock %}
+{% block content %}
+<p><a href="{{ source_url }}">← {% translate "Zurück" %} · {{ source }}</a></p>
+<section class="card">
+  <h2>{% translate "Fähigkeitsprüfung" %}</h2>
+  {% if running %}
+    <p>{% translate "Jeeves prüft den Fall." %} <a href="">{% translate "Stand aktualisieren" %}</a></p>
+  {% else %}
+    {% if result.status == "available" %}
+      <p class="status-ok">{% translate "Passende Fähigkeit im Verzeichnis gefunden." %} {{ result.label }}</p>
+    {% elif result.status == "setup" %}
+      <p>{% translate "Passende Fähigkeit gefunden. Voraussetzungen fehlen." %} {{ result.label }}</p>
+      <ul>{% for item in result.unmet %}
+        {% if item.type == "tools" %}
+          {% for name, mode in item.requires.items %}<li>{{ item.connection.slug|default:item.connection.kind }} · {{ name }} ({{ mode }})</li>{% endfor %}
+        {% else %}
+          <li>{{ item.id }}</li>
+        {% endif %}
+      {% endfor %}</ul>
+    {% elif result.status == "gap" %}
+      <p><strong>{% translate "Mögliche Funktionslücke" %}</strong></p>
+    {% elif result.status == "unclear" %}
+      <p>{% translate "Aus den vorliegenden Angaben lässt sich keine Funktionslücke ableiten." %}</p>
+    {% elif task %}
+      <p class="status-error">{% translate "Die Prüfung konnte nicht abgeschlossen werden." %}</p>
+    {% endif %}
+    {% if result.explanation %}<p>{{ result.explanation }}</p>{% endif %}
+    {% if result.evidence %}<blockquote>{{ result.evidence }}</blockquote>{% endif %}
+    <form method="post">
+      {% csrf_token %}
+      <label for="capability-hint">{% translate "Wo bist du nicht weitergekommen? (optional)" %}</label>
+      <textarea id="capability-hint" name="hint" rows="3" maxlength="{{ hint_limit }}"></textarea>
+      <button class="btn primary">{% translate "Fähigkeit prüfen" %}</button>
+    </form>
+  {% endif %}
+</section>
+{% endblock %}

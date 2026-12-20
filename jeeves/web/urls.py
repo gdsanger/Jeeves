@@ -4,6 +4,7 @@ from . import views
 from .views import (
     brands,
     business_review,
+    capability_checks,
     cases,
     commitments,
     contribution,
@@ -144,6 +145,11 @@ urlpatterns = [
     ),
     path("faelle/", cases.cases, name="cases"),
     path("faelle/<int:pk>/", cases.case, name="case"),
+    path(
+        "faehigkeitspruefung/<slug:kind>/<int:pk>/",
+        capability_checks.check,
+        name="capability_check",
+    ),
     path("recherchen/", research.research_list, name="researches"),
     path("recherchen/<int:pk>/word/", brands.research_word, name="research_word"),
     path("erscheinungsbild/", brands.brands, name="brands"),

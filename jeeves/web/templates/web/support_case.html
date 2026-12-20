@@ -2,6 +2,7 @@
 {% block title %}{{ case }} · Jeeves{% endblock %}
 {% block content %}
 <p><a href="{% url 'web:support_cases' %}" class="muted">← {% translate "Support" %}</a></p>
+<p><a class="btn" href="{% url 'web:capability_check' 'support' case.pk %}">{% translate "Fähigkeit prüfen" %}</a></p>
 <section class="card{% if case.status == 'failed' %} needs{% endif %}">
   <h2>{% translate "Support-Fall" %} · {{ case.get_status_display }}{% if case.status == "analysing" %} …{% endif %}</h2>
   <div class="big serif">{{ case.issue_title|default:case.source_title }}</div>

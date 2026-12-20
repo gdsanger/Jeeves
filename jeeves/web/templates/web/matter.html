@@ -3,6 +3,7 @@
 {% block content %}
 <p><a href="{% url 'web:matters' %}" class="muted">← {% translate "Vorgänge" %}</a></p>
 
+<p><a class="btn" href="{% url 'web:capability_check' 'matter' matter.pk %}">{% translate "Fähigkeit prüfen" %}</a></p>
 <section class="card matter-head" id="status">
   <h2>{% translate "Vorgang" %} · {{ matter.get_status_display }}<span class="count quiet">{% blocktranslate count n=items|length %}{{ n }} Element{% plural %}{{ n }} Elemente{% endblocktranslate %}</span></h2>
   <div class="big serif">{{ matter.title }}</div>
