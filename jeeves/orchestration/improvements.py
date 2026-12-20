@@ -8,6 +8,7 @@ from jeeves.audit import service as audit
 
 from . import capability_assessments as assessments
 from . import capability_observations as observations
+from . import improvement_issues
 from .models import CapabilityGap, ImprovementProposal, Task
 
 Status = ImprovementProposal.Status
@@ -88,6 +89,8 @@ def review(pk, *, user, expected_revision, action, title="", brief=""):
         raise ReviewError("stale")
     previous = proposal.status
     if action == "reopen" and previous not in ImprovementProposal.REVIEWABLE:
+        if improvement_issues.state(proposal)["status"] in improvement_issues.BLOCKING:
+            raise ReviewError("issue_active")
         proposal.status = Status.DRAFT
         proposal.decided_at = None
     elif action in ACTIONS and previous in ImprovementProposal.REVIEWABLE:

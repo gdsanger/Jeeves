@@ -148,6 +148,11 @@ urlpatterns = [
     path("faelle/", cases.cases, name="cases"),
     path("faelle/<int:pk>/", cases.case, name="case"),
     path("weiterentwicklung/", improvements.index, name="improvements"),
+    path(
+        "weiterentwicklung/<int:pk>/github/",
+        improvements.prepare_issue,
+        name="improvement_issue_prepare",
+    ),
     path("weiterentwicklung/<int:pk>/", improvements.detail, name="improvement"),
     path(
         "funktionsluecken/<int:pk>/vorschlag/",

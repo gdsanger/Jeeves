@@ -29,8 +29,30 @@
       </div>
     {% else %}
       {% if proposal.brief %}<div class="prose">{{ proposal.brief|linebreaksbr }}</div>{% endif %}
-      <button class="btn" name="action" value="reopen">{% translate "Wieder öffnen" %}</button>
+      {% if can_reopen %}<button class="btn" name="action" value="reopen">{% translate "Wieder öffnen" %}</button>{% endif %}
     {% endif %}
   </form>
 </section>
+{% if issue_approved %}
+<section class="card">
+  <h2>{% translate "GitHub-Issue" %}</h2>
+  {% if issue.issue %}
+    <p><a href="{{ issue.issue.url }}">{{ issue.issue.ref }}</a></p>
+  {% elif issue.status == "pending" or issue.status == "sending" %}
+    <p><a href="{% url 'web:proposal' issue.approval.pk %}">{% translate "GitHub-Freigabe öffnen" %}</a> · {{ issue.approval.get_status_display }}</p>
+  {% elif issue.status == "uncertain" %}
+    <p class="status-error">{% translate "Jeeves konnte nicht bestätigen, ob das Issue erstellt wurde. Prüfe das Repository anhand der letzten Freigabe." %}</p>
+    <p><a href="{% url 'web:proposal' issue.approval.pk %}">{% translate "Letzte GitHub-Freigabe öffnen" %}</a></p>
+  {% elif issue_repo %}
+    <p><strong>{% translate "Zielrepository" %}</strong> · {{ issue_repo }}</p>
+    <form method="post" action="{% url 'web:improvement_issue_prepare' proposal.pk %}">
+      {% csrf_token %}
+      <input type="hidden" name="revision" value="{{ proposal.revision }}">
+      <button class="btn primary">{% translate "GitHub-Issue zur Freigabe vorbereiten" %}</button>
+    </form>
+  {% else %}
+    <p>{% translate "Für die Weiterentwicklung ist noch kein GitHub-Repository eingerichtet." %}</p>
+  {% endif %}
+</section>
+{% endif %}
 {% endblock %}
