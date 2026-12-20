@@ -19,12 +19,13 @@
     </div>
   </details>
   <details class="nav-group" data-nav-group>
-    <summary class="{% if nav == 'control' or nav == 'memory' or nav == 'connections' or nav == 'studio' or nav == 'brands' %}on{% endif %}">{% translate "Einstellungen" %}</summary>
+    <summary class="{% if nav == 'control' or nav == 'memory' or nav == 'connections' or nav == 'studio' or nav == 'brands' or nav == 'improvements' %}on{% endif %}">{% translate "Einstellungen" %}</summary>
     <div class="nav-menu">
       <a href="{% url 'web:control_room' %}" class="{% if nav == 'control' %}on{% endif %}">{% translate "Leitstand" %}<small>{% translate "Autonomie, Gesundheit, Regeln" %}</small></a>
       <a href="{% url 'web:memory' %}" class="{% if nav == 'memory' %}on{% endif %}">{% translate "Gedächtnis" %}<small>{% translate "Fakten und Erfahrung" %}</small></a>
       <a href="{% url 'web:connections' %}" class="{% if nav == 'connections' %}on{% endif %}">{% translate "Verbindungen" %}<small>{% translate "Dienste und Werkzeuge" %}</small></a>
       <a href="{% url 'web:studio' %}" class="{% if nav == 'studio' %}on{% endif %}">{% translate "Studio" %}<small>{% translate "Skills und Agenten" %}</small></a>
+      <a href="{% url 'web:improvements' %}" class="{% if nav == 'improvements' %}on{% endif %}">{% translate "Weiterentwicklung" %}<small>{% translate "Verbesserungsvorschläge" %}</small></a>
       <a href="{% url 'web:brands' %}" class="{% if nav == 'brands' %}on{% endif %}">{% translate "Erscheinungsbild" %}<small>{% translate "Farben, Logo, Schrift je Kontext" %}</small></a>
     </div>
   </details>

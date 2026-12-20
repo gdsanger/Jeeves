@@ -1852,3 +1852,41 @@ class CapabilityObservation(models.Model):
 
     def __str__(self):
         return f"{self.gap_id}/{self.task_id}"
+
+
+class ImprovementProposal(models.Model):
+    """A proposal for Jeeves itself, grounded in confirmed gap observations (ADR 0132)."""
+
+    class Status(models.TextChoices):
+        DRAFT = "draft", _("Entwurf")
+        DISCUSS = "discuss", _("In Besprechung")
+        DEFERRED = "deferred", _("Zurückgestellt")
+        DECLINED = "declined", _("Abgelehnt")
+        APPROVED = "approved", _("Für die Planung freigegeben")
+
+    REVIEWABLE = (Status.DRAFT, Status.DISCUSS)
+
+    gap = models.OneToOneField(CapabilityGap, on_delete=models.PROTECT, related_name="improvement")
+    assessment = models.ForeignKey(Task, on_delete=models.PROTECT, null=True, blank=True)
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    title = models.CharField(_("Titel"), max_length=160)
+    brief = models.TextField(_("Gewünschtes Ergebnis"), max_length=3000, blank=True)
+    status = models.CharField(
+        _("Status"), max_length=12, choices=Status.choices, default=Status.DRAFT
+    )
+    revision = models.PositiveIntegerField(default=1)
+    decided_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-updated_at", "-pk"]
+
+    def __str__(self):
+        return self.title
+
+    @property
+    def urn(self):
+        return URN("jeeves", "improvement", str(self.pk))

@@ -1,0 +1,29 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{% translate "Weiterentwicklung" %} · Jeeves{% endblock %}
+{% block content %}
+<p><a href="{% url 'web:capability_gaps' %}">{% translate "Gesammelte Funktionslücken" %}</a></p>
+<section class="card">
+  <h2>{% translate "Verbesserungsvorschläge" %}</h2>
+  <form method="get" class="btns">
+    <label for="improvement-status">{% translate "Status" %}</label>
+    <select name="status" id="improvement-status">
+      <option value="">{% translate "Alle" %}</option>
+      {% for value, label in statuses %}<option value="{{ value }}"{% if value == selected %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <button class="btn">{% translate "Filtern" %}</button>
+  </form>
+  {% for proposal in page %}
+    <div class="item"><a href="{% url 'web:improvement' proposal.pk %}">{{ proposal.title }}</a>
+      <span class="muted small">{{ proposal.get_status_display }}</span>
+    </div>
+  {% empty %}
+    <p>{% translate "Hier erscheinen Vorschläge, die du aus bestätigten Funktionslücken vorbereitest." %}</p>
+  {% endfor %}
+  {% if page.has_other_pages %}
+    <nav aria-label="{% translate 'Seiten' %}">
+      {% if page.has_previous %}<a href="?status={{ selected|urlencode }}&amp;seite={{ page.previous_page_number }}">{% translate "Zurück" %}</a>{% endif %}
+      {% if page.has_next %}<a href="?status={{ selected|urlencode }}&amp;seite={{ page.next_page_number }}">{% translate "Weiter" %}</a>{% endif %}
+    </nav>
+  {% endif %}
+</section>
+{% endblock %}

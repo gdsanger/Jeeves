@@ -42,7 +42,7 @@ def _title(value):
     return title, key
 
 
-def _lock_owner(user):
+def lock_owner(user):
     # Serialize confirmation and grouping for this owner. There is no network I/O in this lock.
     get_user_model().objects.select_for_update().get(pk=user.pk)
 
@@ -79,7 +79,7 @@ def recorded(task, user):
 @transaction.atomic
 def confirm(task_id, *, user, title="", group_id=None):
     """Keep one observation per confirmed check, even on repeated submissions."""
-    _lock_owner(user)
+    lock_owner(user)
     task = Task.objects.filter(
         pk=task_id,
         on_behalf_of=user,
@@ -123,7 +123,7 @@ def confirm(task_id, *, user, title="", group_id=None):
 @transaction.atomic
 def merge(source_id, target_id, *, user):
     """Move observations and keep old group URLs and titles as aliases."""
-    _lock_owner(user)
+    lock_owner(user)
     source = CapabilityGap.objects.filter(on_behalf_of=user, pk=source_id).first()
     if source is None:
         raise ObservationError("unknown_group")
