@@ -33,7 +33,10 @@ page. They need two read calls each, so they collect by code (``Watch.collect`` 
 
 A watch is skipped silently while its connection is missing or disabled or its tool is not
 classified as read, so an unconfigured watch costs nothing and leaves no audit noise. A failed
-call keeps the existing notices: only a successful answer may resolve one.
+call keeps the existing notices: only a successful answer may resolve one, and only a complete
+one (no next page). Every attempt of a configured watch is recorded per watch in
+``freshness`` (last attempt, last complete success, count, completeness, a safe error code),
+so the tiles can say how old their data is (ADR 0113).
 """
 
 from __future__ import annotations
@@ -58,7 +61,8 @@ from jeeves.connections.tools import ToolRefused, call_tool
 from jeeves.core.principal import principal
 from jeeves.skills.models import SkillRun
 
-from .models import Notice, Task
+from . import freshness
+from .models import Notice, SourceSync, Task
 
 logger = logging.getLogger(__name__)
 
@@ -691,6 +695,11 @@ def source_label(source: str) -> str:
 
 
 def entries(result: ToolResult, list_key: str = "") -> list:
+    """Consumers that only iterate items treat unreadable results as no items."""
+    return _read_entries(result, list_key) or []
+
+
+def _read_entries(result: ToolResult, list_key: str) -> list | None:
     """The list a tool returned: structured ``result`` first, else JSON text blocks.
 
     With ``list_key``, an object that holds the list under that key is unwrapped
@@ -706,19 +715,22 @@ def entries(result: ToolResult, list_key: str = "") -> list:
         if list_key and isinstance(inner, dict) and isinstance(inner.get(list_key), list):
             return inner[list_key]
     items: list = []
+    readable = False
     for text in result.texts:
         try:
             value = json.loads(text)
         except ValueError:
             continue
         if isinstance(value, list):
+            readable = True
             items.extend(value)
         elif isinstance(value, dict):
+            readable = True
             if list_key and isinstance(value.get(list_key), list):
                 items.extend(value[list_key])
             else:
                 items.append(value)
-    return items
+    return items if readable else None
 
 
 def has_more(result: ToolResult, cursor_key: str) -> bool:
@@ -803,6 +815,7 @@ def poll_watch(watch: Watch, *, on_behalf_of) -> tuple[int, int] | None:
     if watch.collect is not None:
         collected = watch.collect(connection, on_behalf_of)
         if collected is None:
+            _failed(watch, "collect_failed")
             return None
         found, complete = collected
         return _store(watch, connection, found, complete, on_behalf_of)
@@ -810,25 +823,44 @@ def poll_watch(watch: Watch, *, on_behalf_of) -> tuple[int, int] | None:
         result = call_tool(
             connection, watch.tool, watch.arguments(connection), on_behalf_of=on_behalf_of
         )
-    except (McpError, ToolRefused) as exc:
+    except ToolRefused as exc:
         logger.warning("Notice watch %s failed: %s", watch.source, type(exc).__name__)
+        _failed(watch, f"refused_{exc.reason}")
+        return None
+    except McpError as exc:
+        logger.warning("Notice watch %s failed: %s", watch.source, type(exc).__name__)
+        _failed(watch, exc.error_type or "mcp_error")
         return None
     if result.is_error:
+        _failed(watch, "tool_error")
         return None
-    raw = entries(result, watch.list_key)
+    raw = _read_entries(result, watch.list_key)
+    if raw is None:
+        # Only an explicit empty list can clear a snapshot.
+        _failed(watch, "unreadable")
+        return None
     found = [
         data for data in (watch.parse(e, connection) for e in raw if isinstance(e, dict)) if data
     ]
     if raw and not found:
         # Nothing readable in a non-empty answer: a changed format, not "all done".
         logger.warning("Notice watch %s: no readable entry in %d", watch.source, len(raw))
+        _failed(watch, "unreadable")
         return None
     complete = not has_more(result, watch.cursor_key)
     return _store(watch, connection, found, complete, on_behalf_of)
 
 
+def _failed(watch: Watch, code: str) -> None:
+    """Note a failed attempt; the notices stay as they were (ADR 0113)."""
+    freshness.record(SourceSync.Kind.WATCH, watch.source, watch.label, error=code)
+
+
 def _store(watch: Watch, connection: Connection, found, complete: bool, on_behalf_of):
     opened, resolved = apply(watch, found, on_behalf_of=on_behalf_of, complete=complete)
+    freshness.record(
+        SourceSync.Kind.WATCH, watch.source, watch.label, count=len(found), complete=complete
+    )
     if opened or resolved:
         audit.record(
             action="orchestration.notices_synced",

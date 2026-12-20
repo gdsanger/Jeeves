@@ -145,8 +145,7 @@ def _kwh(value: Decimal) -> str:
     return formats.number_format(value, decimal_pos=0, use_l10n=True, force_grouping=True)
 
 
-def _kigis(user) -> dict | None:
-    board = dashboard.kigis(user)
+def _kigis(board) -> dict | None:
     if not board["configured"]:
         return None
     # Per currency, never added across currencies (ADR 0112). Briefings stored before that
@@ -194,8 +193,7 @@ def kigis_amounts(kigis: dict, *, overdue: bool = False) -> str:
     return " + ".join(parts)
 
 
-def _agira(user) -> dict | None:
-    board = dashboard.agira(user)
+def _agira(board) -> dict | None:
     if not board["configured"]:
         return None
     return {
@@ -204,6 +202,22 @@ def _agira(user) -> dict | None:
         "attention": board["attention"],
         "active": board["active_count"],
     }
+
+
+def _freshness(*boards) -> list[dict]:
+    """How fresh each source is, one row per KiGis watch, Agira watch and calendar (ADR 0113),
+    judged now from the stored read state. Briefings stored before have no such list."""
+    return [
+        {
+            "label": r["label"],
+            "state": r["state"],
+            "message": r["message"],
+            "warn": r["warn"],
+            "path": r["path"],
+        }
+        for board in boards
+        for r in board["freshness"]
+    ]
 
 
 def _house(user) -> dict | None:
@@ -286,6 +300,7 @@ def compose(user, *, today: date | None = None) -> dict:
     agenda = dashboard.agenda(user, days=1)
     day = agenda["days"][0]
     board = info.board(user)
+    kigis, agira = dashboard.kigis(user), dashboard.agira(user)
     content = {
         "day": today.isoformat(),
         "events": _events(day),
@@ -294,9 +309,10 @@ def compose(user, *, today: date | None = None) -> dict:
         "needs": _needs(user),
         "expiring": _expiring(day),
         "info": {"count": board["count"], "hints": board["hints"]},
-        "kigis": _kigis(user),
-        "agira": _agira(user),
+        "kigis": _kigis(kigis),
+        "agira": _agira(agira),
         "house": _house(user),
+        "freshness": _freshness(kigis, agira, agenda),
         "health": health_lines(),
         "paused": Autonomy.current().paused,
     }
@@ -472,6 +488,13 @@ def text(content: dict) -> str:
                 line += ", " + _("Saldo %(sum)s €") % {"sum": energy["balance"]}
             rows.append(f"{line}  {_link(energy['path'])}")
         section(_("Haus"), rows, more)
+    section(
+        _("Stand der Daten"),
+        [
+            f"{row['label']}: {row['message']}" + (f"  {_link(row['path'])}" if row["path"] else "")
+            for row in content.get("freshness") or []
+        ],
+    )
     section(_("Jeeves selbst"), content["health"])
     lines.append(_("Im Dashboard: %(url)s") % {"url": _link(reverse("web:briefing"))})
     return "\n".join(lines).strip() + "\n"

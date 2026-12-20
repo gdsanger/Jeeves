@@ -424,6 +424,10 @@ JEEVES_CASE_WEB_ROUNDS = env.int("JEEVES_CASE_WEB_ROUNDS", default=2)
 
 # Microsoft Graph / MCP HTTP timeout in seconds.
 JEEVES_CONNECTION_HTTP_TIMEOUT = 60
+# Polling intervals in minutes of ``jeeves:notices`` and ``jeeves:calendar``; the freshness of a
+# tile is judged against them (ADR 0113): two missed intervals make a source stale.
+JEEVES_NOTICES_INTERVAL_MINUTES = 5
+JEEVES_CALENDAR_INTERVAL_MINUTES = 5
 # Calendar sync (ADR 0049), schedule ``jeeves:calendar``. One calendar read is a token request
 # plus at most ``m365.EVENT_PAGES_MAX`` pages, each within this HTTP timeout; no new read starts
 # once the budget is spent. Budget plus one read stays below the cluster timeout (contract test).

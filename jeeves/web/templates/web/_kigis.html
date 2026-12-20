@@ -26,6 +26,7 @@
     {% if row.overdue %}<span class="tag late">{% translate "überfällig" %}</span>{% endif %}{% if n.data.status == "in_arbeit" %}<span class="tag">{% translate "in Arbeit" %}</span>{% elif n.data.status == "wartet" %}<span class="tag">{% translate "wartet" %}</span>{% endif %}
   </div>
   {% endwith %}{% empty %}<p class="muted small">{% translate "Nichts offen in KiGis." %}</p>{% endfor %}
-  <p class="muted small">{% translate "Nur gelesen, alle 5 Minuten." %}{% if kigis.as_of %} {% translate "Stand" %} {{ kigis.as_of|date:"d.m. H:i" }}.{% endif %}</p>
+  <p class="muted small">{% translate "Nur gelesen, alle 5 Minuten." %}</p>
+  {% include "web/_freshness.html" with rows=kigis.freshness %}
   {% endif %}
 </div>

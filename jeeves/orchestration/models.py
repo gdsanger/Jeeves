@@ -445,6 +445,39 @@ class CalendarEvent(models.Model):
         return f"{self.starts_at:%Y-%m-%d %H:%M} {self.title or self.show_as}"
 
 
+class SourceSync(models.Model):
+    """How the last reads of one source went: a notice watch or one calendar (ADR 0113).
+
+    Written only by ``jeeves.orchestration.freshness.record`` after each attempt of a polling
+    job, never by a model and never by a page view. ``last_success_at`` moves only on a complete
+    read (an empty answer counts); a failed or partial attempt leaves it and the snapshot alone.
+    ``error_code`` is a short code of ``a-z 0-9 _``, never a message of the remote system.
+    """
+
+    class Kind(models.TextChoices):
+        WATCH = "watch", _("Beobachtung")
+        CALENDAR = "calendar", _("Kalender")
+
+    kind = models.CharField(max_length=16, choices=Kind.choices)
+    key = models.CharField(max_length=320)
+    label = models.CharField(_("Name"), max_length=200, blank=True)
+    last_attempt_at = models.DateTimeField()
+    last_success_at = models.DateTimeField(null=True, blank=True)
+    last_result_count = models.PositiveIntegerField(null=True, blank=True)
+    complete = models.BooleanField(default=True)
+    error_code = models.CharField(max_length=40, blank=True)
+    # Attempts in a row without a complete read.
+    failures = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        verbose_name = _("Lesestand")
+        verbose_name_plural = _("Lesestände")
+        constraints = [models.UniqueConstraint(fields=["kind", "key"], name="source_sync_once")]
+
+    def __str__(self) -> str:
+        return f"{self.kind}:{self.key}"
+
+
 # Agira's item statuses as the support case shows them (ADR 0097).
 AGIRA_STATUS_LABELS = {
     "Inbox": _("Inbox"),

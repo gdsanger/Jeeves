@@ -507,9 +507,11 @@ class M365Tools:
             events = m365.list_events(self.connection, calendar.lower(), start, end, client=graph)
         except m365.GraphError as exc:
             return _error(f"Graph error {exc.status or exc.code}.")
+        extra = {"truncated": True} if getattr(events, "truncated", False) else {}
         return _ok(
             {
                 "calendar": calendar.lower(),
+                **extra,
                 "events": [
                     {
                         "id": e.graph_id,

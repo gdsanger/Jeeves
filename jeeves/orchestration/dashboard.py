@@ -15,8 +15,8 @@ from jeeves.ai import gateway
 from jeeves.approvals.models import Proposal
 from jeeves.connections.health import overview
 
-from . import backup, calendar, follow_ups, health
-from .models import Autonomy, CalendarEvent, Notice, Task, Todo
+from . import backup, calendar, follow_ups, freshness, health
+from .models import Autonomy, CalendarEvent, Notice, SourceSync, Task, Todo
 from .notices import (
     WATCHES,
     board_notices,
@@ -142,6 +142,23 @@ def invoice_totals(rows: list[dict]) -> list[dict]:
     )
 
 
+def watch_freshness(watches, ready) -> list[dict]:
+    """Include a disabled watch while its last snapshot may still be visible."""
+    return freshness.statuses(
+        SourceSync.Kind.WATCH, {w.source: w.label for w in watches}, ready=ready
+    )
+
+
+def calendar_freshness() -> list[dict]:
+    return freshness.statuses(
+        SourceSync.Kind.CALENDAR,
+        {calendar.freshness_key(s): calendar.freshness_label(s) for s in calendar.sources()},
+    )
+
+
+KIGIS_BOARD_SOURCES = ("kigis-invoices", "kigis-tasks")
+
+
 def kigis(user, limit: int = 6) -> dict:
     """The KiGis tile (ADR 0046): open outgoing invoices and the person's open KiGis tasks,
     as last read by the board watches. Read only; nothing here calls KiGis."""
@@ -150,9 +167,9 @@ def kigis(user, limit: int = 6) -> dict:
     invoices = _rows(board_notices(user, "kigis-invoices"), today)
     tasks = _rows(board_notices(user, "kigis-tasks"), today)
     totals = invoice_totals(invoices)
-    seen = [r["notice"].last_seen_at for r in (*invoices, *tasks)]
+    ready = {w.source for w in watches.values() if watch_ready(w)}
     return {
-        "configured": any(watch_ready(w) for w in watches.values()),
+        "configured": bool(ready),
         "invoices": invoices[:limit],
         "invoice_count": len(invoices),
         "invoice_overdue": sum(r["overdue"] for r in invoices),
@@ -162,7 +179,7 @@ def kigis(user, limit: int = 6) -> dict:
         "tasks": tasks[:limit],
         "task_count": len(tasks),
         "task_overdue": sum(r["overdue"] for r in tasks),
-        "as_of": max(seen) if seen else None,
+        "freshness": watch_freshness([watches[key] for key in KIGIS_BOARD_SOURCES], ready),
     }
 
 
@@ -227,7 +244,8 @@ def agira(user, limit: int = 8, closed_limit: int = 5) -> dict:
     # Only the tile's own watches decide whether it is set up; ``agira-queue`` is a "Braucht
     # dich" watch and being ready says nothing about the tile's tools.
     watches = [w for w in WATCHES if w.source in AGIRA_BOARD_SOURCES]
-    missing = sorted({w.tool for w in watches if not watch_ready(w)})
+    ready = {w.source for w in watches if watch_ready(w)}
+    missing = sorted({w.tool for w in watches if w.source not in ready})
     jobs = [_agira_job_row(n) for n in board_notices(user, "agira-jobs")]
     jobs.sort(key=lambda r: (not r["running"], r["since"] or timezone.now(), r["notice"].key))
     items = [_agira_item_row(n) for n in board_notices(user, "agira-items")]
@@ -250,7 +268,6 @@ def agira(user, limit: int = 8, closed_limit: int = 5) -> dict:
         resolved_at__isnull=True,
         dismissed_at__isnull=True,
     ).count()
-    seen = [r["notice"].last_seen_at for r in (*jobs, *items, *closed)]
     return {
         "configured": not missing,
         "missing_tools": missing,
@@ -268,7 +285,7 @@ def agira(user, limit: int = 8, closed_limit: int = 5) -> dict:
         ],
         "closed": closed[:closed_limit],
         "closed_count": len(closed),
-        "as_of": max(seen) if seen else None,
+        "freshness": watch_freshness(watches, ready),
     }
 
 
@@ -375,9 +392,9 @@ def agenda(user, days: int = 2) -> dict:
                 "empty": not (rows or day_todos or day_follow_ups or day_proposals),
             }
         )
-    seen = [e.last_seen_at for e in events]
+    sources = calendar_freshness()
     return {
         "days": result,
-        "calendars": bool(list(calendar.sources())),
-        "as_of": max(seen) if seen else None,
+        "calendars": bool(sources),
+        "freshness": sources,
     }
