@@ -414,6 +414,9 @@ JEEVES_CASE_READ_MAX_CHARS = 8000
 JEEVES_CASE_TOOL_EXCLUDE = env.list("JEEVES_CASE_TOOL_EXCLUDE", default=[])
 # Code researches a case worker may start itself, per case (ADR 0102). 0 switches it off.
 JEEVES_CASE_CODE_RESEARCH_MAX = env.int("JEEVES_CASE_CODE_RESEARCH_MAX", default=1)
+# Web research rounds (skill web-research-round) a case worker may run per case (ADR 0109).
+# Each round is also one attempt. 0 switches web search off for cases.
+JEEVES_CASE_WEB_ROUNDS = env.int("JEEVES_CASE_WEB_ROUNDS", default=2)
 
 # Microsoft Graph / MCP HTTP timeout in seconds.
 JEEVES_CONNECTION_HTTP_TIMEOUT = 60

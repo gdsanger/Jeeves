@@ -400,7 +400,10 @@ Contract tests that guard these rules are named after the rule
   (`todo-mail`, ADR 0104). Besides its skills it may only read: `search_context`, `read_source` through
   `jeeves.context`, and `call_tool` with a tool classified *read* of an enabled MCP connection
   not in `JEEVES_CASE_TOOL_EXCLUDE` (never M365 or web), through `call_tool` with the run's
-  principal, arguments checked against the tool's schema, results as data; and one code
+  principal, arguments checked against the tool's schema, results as data; the web only through
+  the skill `web-research-round` (pages stay in the round, the case sees its findings; pages only
+  from the case task's ledger or https URLs in the person's hint, never a link of the mail;
+  `JEEVES_CASE_WEB_ROUNDS` per case, ADR 0109); and one code
   research per case without approval (`JEEVES_CASE_CODE_RESEARCH_MAX`), repository only from a
   support rule for the product, never run again when interrupted (ADR 0102).
   Hypotheses, findings and outcome are merged and capped by code; attempts

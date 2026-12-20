@@ -17,6 +17,11 @@ The research settings come from the **task's own inputs** (``trusted_inputs``: w
 entered, built by code), never from the model's inputs: URLs the person gave, allowed and
 blocked domains, number of rounds and pages per round.
 
+A case worker (ADR 0109) runs the same rounds inside its case task. Its task has no research
+settings; code recognises it by ``subject_urn`` and caps its rounds at
+``JEEVES_CASE_WEB_ROUNDS``. The only URLs the person gave there are the https addresses in their
+``hint``; a link in the mail or file of the case is never one of them.
+
 Rules enforced here, not in a prompt:
 
 - **Only known URLs are fetched.** A page is read only if it is in this task's ``WebSource``
@@ -33,6 +38,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 
 from django.conf import settings
@@ -114,9 +120,26 @@ def _domains(value) -> list[str]:
     return domains
 
 
+URL_IN_TEXT = re.compile(r"https://[^\s<>\"'()\[\]{}]+")
+
+
+def _hint_urls(trusted: dict) -> list[str]:
+    """https addresses the person typed into a case's hint (ADR 0109)."""
+    hint = trusted.get("hint")
+    if not isinstance(hint, str):
+        return []
+    return [m.group(0).rstrip(".,;:!?") for m in URL_IN_TEXT.finditer(hint)]
+
+
+def is_case(trusted: dict) -> bool:
+    """A case worker's task (ADR 0101) rather than a web research of its own."""
+    return isinstance(trusted, dict) and bool(trusted.get("subject_urn"))
+
+
 def research_settings(trusted: dict) -> dict:
     """The person's settings of a research, from the task's own inputs."""
     trusted = trusted if isinstance(trusted, dict) else {}
+    case = is_case(trusted)
 
     def number(key, default, ceiling):
         value = trusted.get(key)
@@ -124,8 +147,9 @@ def research_settings(trusted: dict) -> dict:
             return min(value, ceiling)
         return default
 
+    given = _hint_urls(trusted) if case else trusted.get("urls")
     urls = []
-    for url in _strings(trusted.get("urls"), limit=URLS_MAX, length=2000):
+    for url in _strings(given, limit=URLS_MAX, length=2000):
         try:
             urls.append(normalize(url))
         except Refused:
@@ -134,7 +158,11 @@ def research_settings(trusted: dict) -> dict:
         "urls": urls,
         "allowed": _domains(trusted.get("allowed_domains")),
         "blocked": _domains(trusted.get("blocked_domains")),
-        "max_rounds": number("max_rounds", 4, settings.JEEVES_WEB_ROUNDS_MAX),
+        "max_rounds": (
+            max(0, min(int(settings.JEEVES_CASE_WEB_ROUNDS), settings.JEEVES_WEB_ROUNDS_MAX))
+            if case
+            else number("max_rounds", 4, settings.JEEVES_WEB_ROUNDS_MAX)
+        ),
         "pages": number(
             "pages_per_round",
             settings.JEEVES_WEB_PAGES_PER_ROUND,

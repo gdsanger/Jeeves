@@ -2,7 +2,8 @@ runtime: jeeves
 model: {provider: anthropic, model: claude-sonnet-5-5, effort: medium}
 max_tokens: 4096
 # Works a case to its end (ADR 0101): hypotheses, its own context reads, a case file.
-# A todo can be the case too (ADR 0104).
+# A todo can be the case too (ADR 0104). It may research the web through web-research-round
+# (ADR 0109): the round reads the pages, the case worker only sees the round's findings.
 case_file: true
 skills:
   [
@@ -18,6 +19,7 @@ skills:
     archive-private,
     todo-mail,
     todo-to-agira-issue,
+    web-research-round,
   ]
 limits:
   # Attempts come from JEEVES_CASE_MAX_ATTEMPTS (5..10); this is the fallback.

@@ -452,3 +452,53 @@ class CaseResearchTests(CaseBase):
             (run.steps[0]["state"], run.steps[0]["error_type"]), ("done", "interrupted")
         )
         self.assertEqual(run.phase, AgentRun.Phase.DECIDE)
+
+
+@override_settings(
+    JEEVES_ENCRYPTION_KEYS=[Fernet.generate_key().decode()],
+    JEEVES_CASE_MAX_ATTEMPTS=5,
+    JEEVES_WEB_RESEARCH_ROUND_SKILL="triage",
+)
+class CaseWebTests(CaseBase):
+    """The case worker searches the web only through research rounds, capped (ADR 0109)."""
+
+    def round(self, text, **fields):
+        return decision(
+            "run_skill", skill="triage", inputs_json=json.dumps({"text": text}), **fields
+        )
+
+    @override_settings(JEEVES_CASE_WEB_ROUNDS=1)
+    def test_web_rounds_are_capped_without_a_model_call(self):
+        run, fake = self.drive(
+            [
+                self.round("Erstattung Jahresabo"),
+                envelope(),
+                self.round("Rückerstattung Bedingungen", last_step_useful="yes", finding="x"),
+                done(),
+            ]
+        )
+        self.assertEqual(run.steps[0]["status"], "ok")
+        self.assertEqual(run.steps[1]["error_type"], "web_limit")
+        self.assertEqual(SkillRun.objects.count(), 1)
+        self.assertEqual(len(fake.requests), 4)
+        self.assertFalse(casework.web_allowed(run.steps))
+
+    @override_settings(JEEVES_CASE_WEB_ROUNDS=0)
+    def test_web_can_be_switched_off(self):
+        run, _ = self.drive([self.round("Erstattung"), done()])
+        self.assertEqual(run.steps[0]["error_type"], "web_limit")
+        self.assertFalse(SkillRun.objects.exists())
+
+    def test_other_skills_are_not_counted_as_web_rounds(self):
+        with override_settings(JEEVES_WEB_RESEARCH_ROUND_SKILL="web-research-round"):
+            self.assertFalse(casework.is_web_round({"kind": "skill", "skill": "triage"}))
+            self.assertFalse(casework.is_web_round({"kind": "search", "query": "x"}))
+            self.assertTrue(casework.is_web_round({"kind": "skill", "skill": "web-research-round"}))
+
+
+class RepositoryCaseWorkerTests(TestCase):
+    def test_case_worker_has_the_web_round_but_no_web_tools(self):
+        agent = load("case-worker")
+        self.assertIn("web-research-round", agent.skills)
+        self.assertNotIn("research-report", agent.skills)
+        self.assertFalse(casework.read_tools().filter(connection__kind="web").exists())

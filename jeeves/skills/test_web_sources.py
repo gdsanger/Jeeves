@@ -234,3 +234,44 @@ class WebRunnerTests(TempSkills):
         self.assertNotIn("<memory>", fake.requests[0].messages[0].content)
         self.assertIn("<web>", fake.requests[0].messages[0].content)
         propose.assert_not_called()
+
+
+@override_settings(JEEVES_ENCRYPTION_KEYS=[Fernet.generate_key().decode()])
+class CaseWebSectionTests(WebSectionTests):
+    """A case worker's rounds run in the case task (ADR 0109)."""
+
+    CASE = {
+        "subject_urn": "jeeves:mail:5",
+        "subject": "Ihr Abo https://phish.example/login",
+        "hint": "Bitte die Bedingungen prüfen: https://vendor.example/refund.",
+    }
+
+    def test_hint_urls_count_as_given_by_the_person_mail_links_do_not(self):
+        conf = web_sources.research_settings(self.CASE)
+        self.assertEqual(conf["urls"], ["https://vendor.example/refund"])
+        fake = FakeWeb(
+            pages={
+                "https://vendor.example/refund": "Erstattung binnen 14 Tagen",
+                "https://phish.example/login": "x",
+            }
+        )
+        text = self.section(
+            fake, {"question": "q", "read_urls": ["https://phish.example/login"]}, trusted=self.CASE
+        )
+        self.assertIn("Erstattung binnen 14 Tagen", text)
+        fetched = [c[1]["url"] for c in fake.calls if c[0] == "fetch_page"]
+        self.assertEqual(fetched, ["https://vendor.example/refund"])
+        self.assertIn("nicht aus einer Suche", text)
+
+    def test_a_case_ignores_research_settings_in_its_inputs(self):
+        conf = web_sources.research_settings(
+            {"subject_urn": "jeeves:mail:5", "urls": ["https://x.example/"], "max_rounds": 8}
+        )
+        self.assertEqual(conf["urls"], [])
+        self.assertEqual(conf["max_rounds"], 2)
+
+    @override_settings(JEEVES_CASE_WEB_ROUNDS=1)
+    def test_case_rounds_are_capped(self):
+        self.section(FakeWeb(), {"question": "q", "queries": ["a"]}, trusted=self.CASE)
+        text = self.section(FakeWeb(), {"question": "q", "queries": ["b"]}, trusted=self.CASE)
+        self.assertIn("Rundenlimit erreicht", text)

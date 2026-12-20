@@ -11,6 +11,11 @@ read one source). Code keeps the case file and the limits:
 - **Reads** go through ``jeeves.context`` (search, text of one source) or through a tool that
   a person classified *read*, called via ``jeeves.connections.tools.call_tool`` (ADR 0102).
   They write nothing, so they need no approval and are safe to repeat after a crash.
+- **Web search** (ADR 0109): only through the skill ``web-research-round``, at most
+  ``JEEVES_CASE_WEB_ROUNDS`` per case. The round reads the pages; the case worker sees only
+  the round's findings with their sources, never a page. Pages are fetched only from the case
+  task's own ledger (its own search hits, URLs Christian typed into the hint), never a link from
+  the mail or file of the case.
 - **Code research** (ADR 0102): at most ``JEEVES_CASE_CODE_RESEARCH_MAX`` per case, only in
   the repository a support rule names for the product (``github_repo``), read only like every
   code research (ADR 0057). It costs, so an interrupted one is never run again.
@@ -310,7 +315,8 @@ def is_repeat(steps: list, step: dict) -> bool:
 def read_tools():
     """The tools a case worker may call itself: classified *read* by a person, of an enabled
     MCP connection not excluded by ``JEEVES_CASE_TOOL_EXCLUDE``. Built-in Microsoft 365 and web
-    tools are not among them (their own rules apply, ADR 0049, ADR 0087)."""
+    tools are not among them (their own rules apply, ADR 0049, ADR 0087); the web is reached
+    only through the skill ``web-research-round`` (ADR 0109)."""
     return (
         Tool.objects.filter(
             classification=Tool.Classification.READ,
@@ -394,6 +400,23 @@ def research_limit() -> int:
 def research_allowed(steps: list) -> bool:
     done = [s for s in steps if s.get("kind") == "research" and s.get("status") != "skipped"]
     return len(done) < research_limit()
+
+
+def is_web_round(step: dict) -> bool:
+    return step.get("kind", "skill") == "skill" and step.get("skill") == (
+        settings.JEEVES_WEB_RESEARCH_ROUND_SKILL
+    )
+
+
+def web_allowed(steps: list) -> bool:
+    """Whether one more web research round fits the case (ADR 0109). Rounds refused by this
+    limit or skipped as repeats do not count."""
+    done = [
+        s
+        for s in steps
+        if is_web_round(s) and s.get("status") != "skipped" and s.get("error_type") != "web_limit"
+    ]
+    return len(done) < max(0, int(getattr(settings, "JEEVES_CASE_WEB_ROUNDS", 2)))
 
 
 def research_target(product: str) -> tuple[str, str]:

@@ -365,6 +365,12 @@ def decide(run: AgentRun) -> AgentRun:
             run.steps = [*run.steps, step]
             run.save(update_fields=["steps", "updated_at"])
             return run
+        if case and casework.is_web_round(step) and not casework.web_allowed(run.steps):
+            # Web rounds per case are capped by code (ADR 0109); the model is not asked.
+            step.update(state="done", status="error", error_type="web_limit", useful=False)
+            run.steps = [*run.steps, step]
+            run.save(update_fields=["steps", "updated_at"])
+            return run
     if case and casework.is_repeat(run.steps, step):
         # The same attempt again: not run, and it counts as a step without a finding.
         step.update(state="done", status="skipped", reasoning="repeated", useful=False)

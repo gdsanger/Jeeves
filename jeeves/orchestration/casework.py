@@ -46,7 +46,7 @@ from jeeves.approvals.models import Proposal
 from jeeves.connections.models import Mailbox, MailMessage, SentMail
 from jeeves.context import matters as context_matters
 from jeeves.core.urn import URN, InvalidURN
-from jeeves.skills.models import SkillRun
+from jeeves.skills.models import SkillRun, WebSource
 from jeeves.storage.models import Upload
 
 from . import sentry, todos, unclear
@@ -426,6 +426,7 @@ STEP_KINDS = {
     "skill": _("Skill ausgeführt"),
     "tool": _("Nachgeschlagen"),
     "research": _("Code durchsucht"),
+    "web": _("Im Web gesucht"),
 }
 STEP_ERRORS = {
     "missing_rule_target": _(
@@ -444,6 +445,7 @@ STEP_ERRORS = {
     ),
     "research_not_configured": _("Code-Recherche ist nicht eingerichtet."),
     "research_limit": _("Nur eine Code-Recherche je Fall."),
+    "web_limit": _("Die Websuchen für diesen Fall sind aufgebraucht."),
     "interrupted": _("Abgebrochen, wird nicht wiederholt."),
     "timeout": _("Zeitüberschreitung."),
 }
@@ -490,6 +492,11 @@ def _step_view(step: dict) -> dict:
     elif kind == "tool":
         arguments = json.dumps(step.get("arguments") or {}, ensure_ascii=False)
         what = f"{step.get('tool', '')} {arguments}"
+    elif agent_casework.is_web_round(step):
+        kind = "web"
+        inputs = step.get("inputs") if isinstance(step.get("inputs"), dict) else {}
+        queries = [q for q in inputs.get("queries") or [] if isinstance(q, str)]
+        what = "; ".join(queries) or str(inputs.get("question", ""))[:300]
     else:
         what = step.get("skill", "")
     return {
@@ -532,4 +539,18 @@ def case_file(run: AgentRun | None) -> dict | None:
         "steps": [_step_view(s) for s in run.steps or [] if isinstance(s, dict)],
         "attempts": len(run.steps or []),
         "limit": agent_casework.attempt_limit(agent_casework.ATTEMPTS_MAX),
+        "web_pages": web_pages(run),
     }
+
+
+def web_pages(run: AgentRun) -> list[WebSource]:
+    """The web pages the case's own research rounds read (ADR 0109), from the task's ledger:
+    the person sees where a finding came from. Only https addresses become links."""
+    if not run.task_urn:
+        return []
+    pages = WebSource.objects.filter(task_urn=run.task_urn, status=WebSource.Status.READ)
+    return [
+        page
+        for page in pages.order_by("read_round", "round", "rank", "pk")
+        if page.url.startswith("https://")
+    ]
