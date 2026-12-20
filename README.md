@@ -90,6 +90,9 @@ Dependencies are pinned in `uv.lock`; CI and the image install only from it and 
 does not match `pyproject.toml`. Adding, updating and rolling back dependencies:
 [docs/dependencies.md](docs/dependencies.md).
 
+Inspect the machine-readable product catalogue with `python manage.py list_capabilities`.
+See [ADR 0128](docs/adr/0128-capability-catalogue.md) for what the exported status covers.
+
 ## Deployment
 
 Docker Compose on the Linux box, deployed automatically after every merge to `main`:

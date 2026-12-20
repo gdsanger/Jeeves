@@ -1,0 +1,72 @@
+schema_version: 1
+capabilities:
+  - id: search-work
+    label: Search work and context
+    description: Find matching matters, tasks, support cases, research and indexed sources.
+    implementation: [jeeves/orchestration/search.py]
+  - id: summarize-matter
+    label: Summarize a matter
+    description: Build a summary from the items attached to one matter.
+    implementation: [jeeves/orchestration/matters.py]
+    skills: [matter-summary]
+  - id: analyze-matter-conversation
+    label: Analyze conversation notes
+    description: Summarize an attached conversation and identify decisions and follow-up work.
+    implementation: [jeeves/orchestration/matter_points.py]
+    skills: [matter-conversation]
+  - id: prepare-matter-letter
+    label: Prepare a letter from a matter
+    description: Draft a letter using the selected matter as context.
+    implementation: [jeeves/orchestration/matter_writing.py]
+    skills: [matter-letter]
+  - id: prepare-mail-reply
+    label: Prepare a reply to an incoming message
+    description: Draft a reply for the user to review and open in their mailbox.
+    implementation: [jeeves/orchestration/outgoing_mail.py]
+    skills: [mail-reply-draft]
+    tools:
+      - connection: {kind: m365}
+        requires: {draft_reply: write}
+  - id: track-commitments
+    label: Track commitments
+    description: Record and track explicit promises, due dates and their original sources.
+    implementation: [jeeves/orchestration/commitments.py]
+  - id: suggest-commitments-from-mail
+    label: Find candidate commitments in mail
+    description: Suggest promises from a selected message for confirmation.
+    implementation: [jeeves/orchestration/commitment_candidates.py]
+    skills: [extract-commitments]
+  - id: plan-day
+    label: Plan the day
+    description: Suggest priorities and allocate time around known availability.
+    implementation: [jeeves/orchestration/day_plan.py]
+  - id: prepare-meeting
+    label: Prepare a meeting
+    description: Collect related communication and outstanding work from a linked matter.
+    implementation: [jeeves/orchestration/meetings.py]
+  - id: resolve-unclear-case
+    label: Work through an unclear case
+    description: Read available evidence, explain what is missing and propose a next step.
+    implementation: [jeeves/orchestration/casework.py]
+    agents: [case-worker]
+  - id: research-web
+    label: Research on the web
+    description: Search for sources, read relevant pages and compile findings with references.
+    implementation: [jeeves/orchestration/web_research.py]
+    agents: [web-research]
+    skills: [web-research-round]
+    tools:
+      - connection: {kind: web, slug_setting: JEEVES_WEB_CONNECTION}
+        requires: {web_search: read, fetch_page: read}
+  - id: propose-kigis-incoming-invoice
+    label: Prepare an incoming invoice for KiGis
+    description: Extract invoice data and prepare a document upload and invoice entry for approval.
+    implementation: [jeeves/orchestration/mail.py]
+    skills: [mail-to-kigis-invoice]
+    tools:
+      - connection: {slug: kigis}
+        requires: {dokument_hochladen: write, eingangsbeleg_erfassen: write}
+  - id: review-business-week
+    label: Review the business week
+    description: Summarize project and customer activity using stored data.
+    implementation: [jeeves/orchestration/weekly_review.py]
