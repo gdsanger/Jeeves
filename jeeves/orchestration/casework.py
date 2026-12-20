@@ -572,7 +572,11 @@ STEP_KINDS = {
     "tool": _("Nachgeschlagen"),
     "research": _("Code durchsucht"),
     "web": _("Im Web gesucht"),
+    "text": _("Text entworfen"),
 }
+# The skill whose text the case file offers to copy (ADR 0111).
+TEXT_SKILL = "draft-text"
+TEXT_MAX = 10_000
 STEP_ERRORS = {
     "missing_rule_target": _(
         "Keine Regel legt das Ziel fest (z. B. das Agira-Projekt für dieses Produkt). "
@@ -637,6 +641,10 @@ def _step_view(step: dict) -> dict:
     elif kind == "tool":
         arguments = json.dumps(step.get("arguments") or {}, ensure_ascii=False)
         what = f"{step.get('tool', '')} {arguments}"
+    elif kind == "skill" and step.get("skill") == TEXT_SKILL:
+        kind = "text"
+        inputs = step.get("inputs") if isinstance(step.get("inputs"), dict) else {}
+        what = str(inputs.get("purpose", ""))[:300]
     elif agent_casework.is_web_round(step):
         kind = "web"
         inputs = step.get("inputs") if isinstance(step.get("inputs"), dict) else {}
@@ -685,7 +693,33 @@ def case_file(run: AgentRun | None) -> dict | None:
         "attempts": len(run.steps or []),
         "limit": agent_casework.attempt_limit(agent_casework.ATTEMPTS_MAX),
         "web_pages": web_pages(run),
+        "texts": texts(run),
     }
+
+
+def texts(run: AgentRun) -> list[dict]:
+    """Texts the case wrote for the person to copy (``draft-text``, ADR 0111), newest first.
+    Model text: the template shows it escaped, in a read-only field."""
+    found = []
+    for step in run.steps or []:
+        if not isinstance(step, dict) or step.get("skill") != TEXT_SKILL:
+            continue
+        result = step.get("result")
+        if step.get("status") != "ok" or not isinstance(result, dict):
+            continue
+        text = str(result.get("text") or "")[:TEXT_MAX]
+        if not text.strip():
+            continue
+        found.append(
+            {
+                "number": int(step.get("index", 0)) + 1,
+                "title": str(result.get("title") or "")[:200],
+                "where": str(result.get("where") or "")[:300],
+                "subject": str(result.get("subject") or "")[:255],
+                "text": text,
+            }
+        )
+    return list(reversed(found))
 
 
 def web_pages(run: AgentRun) -> list[WebSource]:

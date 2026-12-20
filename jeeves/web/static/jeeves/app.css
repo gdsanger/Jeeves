@@ -300,3 +300,8 @@ label.pick .s{display:block;margin-top:2px}
 .modal[popover]{width:min(640px,calc(100vw - 32px));max-height:calc(100vh - 48px);overflow:auto;margin:auto;padding:20px;color:inherit}
 .modal[popover]::backdrop{background:rgba(5,7,12,.7)}
 .modal[popover] textarea{width:100%}
+
+/* Texts to copy in the case file (ADR 0111). */
+.case-text textarea{width:100%;font:inherit}
+.case-text .copy-row{display:flex;gap:8px;align-items:center}
+.case-text .copy-row input{flex:1}

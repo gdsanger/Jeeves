@@ -18,7 +18,8 @@ and every call is booked in the tool ledger.
   * No cookies, no login, no JavaScript; at most ``JEEVES_WEB_MAX_REDIRECTS`` redirects, each
     checked like the first URL; at most ``JEEVES_WEB_PAGE_MAX_BYTES``; HTML, plain text and PDF.
   * Text is extracted by code (navigation, scripts and forms dropped; PDF through ``pypdf``) and
-    cut to ``JEEVES_WEB_PAGE_MAX_CHARS`` with a note.
+    cut to ``JEEVES_WEB_PAGE_MAX_CHARS`` with a note. That limit is generous (whole terms of
+    service fit); how much of a page reaches a prompt is the caller's choice (ADR 0111).
 
 Which URLs may be fetched at all (only hits of the same research or URLs the person gave) is
 decided by the caller (``jeeves.skills.sources``); this module only knows a single request.

@@ -270,7 +270,9 @@ Contract tests that guard these rules are named after the rule
     Agira issue with project/type picked from Agira, todo, archive) live only in
     `jeeves.orchestration.web_research` and start by a click (ADR 0087). Background a person
     gives a research (text, own matter, context sources) reaches only the report through
-    `research_background`; it never shares a prompt with raw web pages (ADR 0088).
+    `research_background`; it never shares a prompt with raw web pages (ADR 0088). A page is
+    read whole; a long one reaches the prompt as excerpts code picks around the round's search
+    terms (`JEEVES_WEB_PAGE_PROMPT_CHARS`), and a page is read once per task (ADR 0111).
   - Office files are built only in `jeeves.documents` from its document model; a model delivers at
     most that structure, colours, fonts, logo, header and footer come by code from a `Brand`. The
     brand is chosen by code from the context labels (exactly one fits) or by the person, never by a
@@ -406,7 +408,8 @@ Contract tests that guard these rules are named after the rule
   principal, arguments checked against the tool's schema, results as data; the web only through
   the skill `web-research-round` (pages stay in the round, the case sees its findings; pages only
   from the case task's ledger or https URLs in the person's hint, never a link of the mail;
-  `JEEVES_CASE_WEB_ROUNDS` per case, ADR 0109); and one code
+  `JEEVES_CASE_WEB_ROUNDS` per case, ADR 0109); texts Christian pastes himself through
+  `draft-text` (no actions, shown for copying, ADR 0111); and one code
   research per case without approval (`JEEVES_CASE_CODE_RESEARCH_MAX`), repository only from a
   support rule for the product, never run again when interrupted (ADR 0102).
   Hypotheses, findings and outcome are merged and capped by code; attempts

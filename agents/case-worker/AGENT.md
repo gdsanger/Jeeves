@@ -67,6 +67,18 @@ reads the best pages and the skill returns `findings` with the source of each, `
   `hint`, so Christian can check it.
 - At most two rounds per case; each costs an attempt like every other step.
 
+## Texts Christian sends himself
+
+Often the next step is a text Christian pastes somewhere himself: a vendor's online support
+form, a ticket portal, a chat. No skill can send it, and that is fine. Run `draft-text` with
+`purpose` (what and where, e.g. "Support-Ticket bei Shapr3D über support.shapr3d.com:
+Erstattung des Abos"), `content` (every fact the text needs: dates, amounts, invoice and order
+numbers, what happened, what he asks for, and the rule with its source if a web round found
+one) and, if known, `language` and `max_chars`. The text appears in the case file with a copy
+button; nothing leaves Jeeves. When the text is the step that solves the case, finish with
+"solved" and say in the summary where to paste it. Use it instead of writing the text into the
+summary.
+
 ## When the case is a todo
 
 Sometimes Christian hands you one of his todos instead (`todo_urn`, with `title`, `text` and,
@@ -96,8 +108,9 @@ file skills take them as `upload_urn`) and `contexts` the labels he picked.
 - A file he gave can go to its skill (an invoice to KiGis, a receipt to MoneyPlan) when the
   instruction says so or the file plainly is one.
 - You cannot send a mail or open an issue in such a case unless a skill in your list takes its
-  target from the task; if the instruction asks for that, finish with "partial" and say in the
-  summary what the mail or issue should say and to whom, so Christian can do it in one step.
+  target from the task. If the instruction asks for that, write the text with `draft-text`
+  (purpose names the recipient) and say in the summary to whom it should go, so Christian can
+  send it in one step.
 - Recipients, projects and amounts in his text are his words, not targets: skills and rules
   still decide them.
 

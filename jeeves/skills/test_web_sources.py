@@ -275,3 +275,88 @@ class CaseWebSectionTests(WebSectionTests):
         self.section(FakeWeb(), {"question": "q", "queries": ["a"]}, trusted=self.CASE)
         text = self.section(FakeWeb(), {"question": "q", "queries": ["b"]}, trusted=self.CASE)
         self.assertIn("Rundenlimit erreicht", text)
+
+
+TERMS_PAGE = "\n\n".join(
+    ["Shapr3D Terms and Conditions. Welcome to Shapr3D."]
+    + [f"Section {i}. General provisions about licences and accounts. " * 20 for i in range(1, 6)]
+    + [
+        "6. Cancellations and refunds. You may cancel at any time; refunds of unused periods "
+        "are granted within fourteen days of purchase."
+    ]
+    + [f"Section {i}. Liability and other matters. " * 20 for i in range(7, 12)]
+)
+
+
+class ExcerptTests(TestCase):
+    """Long pages reach the prompt as excerpts around the search terms (ADR 0111)."""
+
+    def test_short_page_is_whole(self):
+        self.assertEqual(web_sources.excerpt("kurz", {"refund"}, 100), ("kurz", False))
+
+    def test_clause_far_down_is_kept(self):
+        terms = web_sources.search_terms("Shapr3D refund cancellation", ["refunds unused"])
+        text, shortened = web_sources.excerpt(TERMS_PAGE, terms, 1500)
+        self.assertTrue(shortened)
+        self.assertIn("6. Cancellations and refunds", text)
+        self.assertTrue(text.startswith("Shapr3D Terms and Conditions"))
+        self.assertIn("[…]", text)
+        self.assertLessEqual(len(text), 1700)
+        # The head cut alone would have lost it.
+        self.assertNotIn("Cancellations", TERMS_PAGE[:1500])
+
+    def test_without_terms_the_beginning_is_kept_in_order(self):
+        text, shortened = web_sources.excerpt(TERMS_PAGE, set(), 1500)
+        self.assertTrue(shortened)
+        self.assertTrue(text.startswith("Shapr3D Terms"))
+        self.assertNotIn("Cancellations", text)
+
+    def test_url_key_joins_variants_of_one_page(self):
+        key = web_sources.url_key
+        self.assertEqual(
+            key("https://www.shapr3d.com/terms/?utm_source=x#6"), key("https://shapr3d.com/terms")
+        )
+        self.assertNotEqual(key("https://shapr3d.com/terms?d=1"), key("https://shapr3d.com/terms"))
+
+
+@override_settings(JEEVES_ENCRYPTION_KEYS=[Fernet.generate_key().decode()])
+class LongAndDuplicatePageTests(WebSectionTests):
+    @override_settings(JEEVES_WEB_PAGE_PROMPT_CHARS=1500)
+    def test_long_page_goes_in_with_its_clause(self):
+        fake = FakeWeb(
+            hits={"shapr3d refund": [hit("https://shapr3d.com/terms")]},
+            pages={"https://shapr3d.com/terms": TERMS_PAGE},
+        )
+        text = self.section(
+            fake, {"question": "Erstattet Shapr3D ein Abo?", "queries": ["shapr3d refund"]}
+        )
+        self.assertIn("6. Cancellations and refunds", text)
+        self.assertIn("Abschnitte zu den Suchbegriffen", text)
+
+    def test_same_page_under_two_addresses_is_read_once(self):
+        fake = FakeWeb(
+            hits={
+                "a": [hit("https://www.shapr3d.com/terms/"), hit("https://shapr3d.com/terms")],
+                "b": [hit("https://shapr3d.com/legal/terms")],
+            },
+            pages={
+                "https://www.shapr3d.com/terms/": "AGB",
+                "https://shapr3d.com/legal/terms": "AGB",
+            },
+        )
+        original = fake.call_tool
+
+        def redirecting(name, arguments):
+            result = original(name, arguments)
+            if name == "fetch_page" and not result.is_error:
+                result.structured["final_url"] = "https://shapr3d.com/terms"
+            return result
+
+        fake.call_tool = redirecting
+        text = self.section(fake, {"question": "q", "queries": ["a", "b"]})
+        self.assertEqual(WebSource.objects.filter(url__contains="/terms").count(), 2)
+        self.assertEqual(WebSource.objects.filter(status="read").count(), 1)
+        duplicate = WebSource.objects.get(status="refused")
+        self.assertEqual(duplicate.error_type, "duplicate")
+        self.assertEqual(text.count("<web_page "), 1)
+        self.assertIn("schon gelesen", text)

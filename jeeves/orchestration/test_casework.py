@@ -338,3 +338,39 @@ class CaseFileViewTests(TestCase):
         )
         urls = [p.url for p in casework.case_file(run)["web_pages"]]
         self.assertEqual(urls, ["https://vendor.example/refund"])
+
+    def test_texts_to_copy_are_shown_escaped(self):
+        user = get_user_model().objects.create_user("christian2")
+        run = AgentRun.objects.create(
+            agent="case-worker",
+            inputs={},
+            task_urn="jeeves:task:10",
+            on_behalf_of=user,
+            steps=[
+                {
+                    "index": 0,
+                    "kind": "skill",
+                    "skill": "draft-text",
+                    "inputs": {"purpose": "Support-Ticket bei Shapr3D", "content": "x"},
+                    "status": "ok",
+                    "result": {
+                        "title": "Erstattungsantrag",
+                        "where": "support.shapr3d.com",
+                        "subject": "Refund request",
+                        "text": "Hello <b>team</b>,\nplease refund.",
+                    },
+                },
+                {"index": 1, "kind": "skill", "skill": "draft-text", "status": "unclear"},
+            ],
+        )
+        view = casework.case_file(run)
+        self.assertEqual(len(view["texts"]), 1)
+        self.assertEqual(str(view["steps"][0]["kind"]), "Text entworfen")
+        self.assertEqual(view["steps"][0]["what"], "Support-Ticket bei Shapr3D")
+        from django.template.loader import render_to_string
+
+        html = render_to_string("web/_case_file.html", {"case_file": view})
+        self.assertIn("Texte zum Kopieren", html)
+        self.assertIn("Hello &lt;b&gt;team&lt;/b&gt;", html)
+        self.assertIn('data-copy="case-text-1"', html)
+        self.assertIn('value="Refund request"', html)

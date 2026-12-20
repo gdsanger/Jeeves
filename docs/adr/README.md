@@ -81,6 +81,7 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0090](0090-letters-and-uploads-as-word.md) | Letters and uploads as Word in the sender's brand | Proposed |
 | [0099](0099-context-labels-set-by-a-person.md) | A person sets a source's context labels, and they stay | Accepted |
 | [0098](0098-files-attached-to-a-mail-before-approval.md) | Files are attached to a mail before approval, by a person | Proposed |
+| [0111](0111-long-pages-and-texts-to-copy.md) | Long web pages reach prompts as excerpts; the case worker drafts texts to copy | Proposed |
 | [0110](0110-new-case-without-a-subject.md) | Christian starts a case himself ("Neuer Fall"), with instruction, files and labels | Proposed |
 | [0109](0109-case-worker-searches-the-web.md) | The case worker searches the web through research rounds; pages never reach it | Proposed |
 | [0108](0108-writing-from-a-matter.md) | Mails and letters are written right on a matter; a mail is sent after approval | Proposed |
