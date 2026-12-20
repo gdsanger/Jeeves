@@ -308,6 +308,12 @@ def sync_calendars() -> None:
     calendar.sync_calendars()
 
 
+def weekly_review() -> None:
+    from . import weekly_review as review
+
+    review.run_scheduled()
+
+
 def run_briefing() -> None:
     briefing.run_briefing()
 

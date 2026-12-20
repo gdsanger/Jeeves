@@ -3,6 +3,7 @@ from django.urls import path
 from . import views
 from .views import (
     brands,
+    business_review,
     cases,
     commitments,
     contribution,
@@ -59,6 +60,19 @@ urlpatterns = [
         name="entity_relation",
     ),
     path("personen/<int:pk>/<str:action>/", people.entity_action, name="entity_action"),
+    path("wochenbericht/", business_review.reviews_page, name="weekly_reviews"),
+    path("wochenbericht/erzeugen/", business_review.review_generate, name="weekly_review_new"),
+    path(
+        "wochenbericht/einstellungen/",
+        business_review.review_settings,
+        name="weekly_review_settings",
+    ),
+    path("wochenbericht/<int:pk>/", business_review.review_detail, name="weekly_review"),
+    path(
+        "wochenbericht/<int:pk>/durchgesehen/",
+        business_review.review_mark,
+        name="weekly_review_mark",
+    ),
     path("termine/", meeting_prep.meetings_page, name="meetings"),
     path("termine/termin/<int:event_pk>/", meeting_prep.meeting_link, name="meeting_link"),
     path("termine/<int:pk>/", meeting_prep.meeting_detail, name="meeting"),

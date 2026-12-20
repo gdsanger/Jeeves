@@ -385,6 +385,13 @@ Contract tests that guard these rules are named after the rule
     dismissed. A merge only sets `merged_into` and is undone by clearing it; a split moves the
     picked rows. The customer view is built from local rows and snapshots, mail only from
     mailboxes of the entity's context (ADR 0125).
+  - The weekly business review is built only by `jeeves.orchestration.weekly_review`, by code
+    from stored rows and snapshots, no model, nothing sent. Figures are judged at the end of
+    the reporting week from timestamps that do not change afterwards, so a re-run gives the same
+    totals; one Agira issue or Sentry error counts once; invoices per currency. A business
+    source not read completely after the week's end is unavailable, never estimated. Findings
+    group by confirmed customer or project. The schedule `jeeves:weekly-review` (in the app
+    only) can be switched on only after two reviewed reports (ADR 0126).
   - Following up on sent mail lives only in `jeeves.orchestration.follow_ups`: Sent Items are
     read from a baseline, code (never a model) decides whether a mail waits for an answer (one
     To recipient, a question or request), an answer in the same thread ends the wait, an
