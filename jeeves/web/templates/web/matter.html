@@ -49,7 +49,7 @@
 
   <section class="card" id="was-tun">
     <h2>{% translate "Was tun?" %}</h2>
-    <p class="muted small">{% translate "Die Skills lesen alles, was am Vorgang hängt, und deine Notizen. Ergebnisse bleiben hier am Vorgang; was nach außen geht, liegt erst im Eingang zur Freigabe und dann als Entwurf in Outlook." %}</p>
+    <p class="muted small">{% translate "Die Skills lesen alles, was am Vorgang hängt, und deine Notizen. Ergebnisse bleiben hier am Vorgang; was nach außen geht, liegt erst im Eingang zur Freigabe und dann als Entwurf in Outlook. Eine Mail, die gesendet werden soll, oder einen Brief schreibst du unter „Schreiben“." %}</p>
     {% for s in skills %}
     <details id="skill-{{ s.skill.name }}"><summary><b>{{ s.skill.label }}</b></summary>
       <form method="post" action="{% url 'web:matter_action' matter.pk 'skill' %}">{% csrf_token %}<input type="hidden" name="skill" value="{{ s.skill.name }}">
@@ -63,6 +63,31 @@
     <div class="btns" style="margin-top:12px">
       <form method="post" action="{% url 'web:matter_action' matter.pk 'aufgabe' %}" class="inline" id="aufgabe">{% csrf_token %}<button class="btn">{% translate "Aufgabe zum Vorgang anlegen" %}</button></form>
     </div>
+  </section>
+
+  <section class="card" id="schreiben">
+    <h2>{% translate "Schreiben" %}</h2>
+    <p class="muted small">{% translate "Ich schreibe mit allem, was am Vorgang hängt. Eine Mail liegt danach im Eingang: du kannst sie dort noch ändern und Dateien anhängen, gesendet wird erst mit deiner Freigabe. Ein Brief steht danach in der Zeitleiste und lässt sich als Word im Erscheinungsbild des Absenders herunterladen." %}</p>
+    <details id="schreiben-mail"{% if mail_form.errors %} open{% endif %}><summary><b>{% translate "Mail schreiben und senden" %}</b></summary>
+      <form method="post" action="{% url 'web:matter_action' matter.pk 'mail' %}">{% csrf_token %}
+        {% for err in mail_form.non_field_errors %}<div class="msg error">{{ err }}</div>{% endfor %}
+        {% if mails %}<label for="{{ mail_form.reply_to.id_for_label }}">{{ mail_form.reply_to.label }}</label>{{ mail_form.reply_to }}
+        <p class="muted small">{% translate "Eine Antwort geht an den Absender der Mail, aus dem Postfach, in dem sie ankam; Postfach und Empfänger unten gelten dann nicht." %}</p>{% endif %}
+        {% if mail_form.fields.mailbox.choices %}<label for="{{ mail_form.mailbox.id_for_label }}">{{ mail_form.mailbox.label }}</label>{{ mail_form.mailbox }}
+        {% else %}<p class="muted small">{% translate "Kein aktives Microsoft-365-Postfach eingerichtet." %}</p>{% endif %}
+        {% if mail_form.fields.recipient.choices %}<label>{{ mail_form.recipient.label }}</label>{% for choice in mail_form.recipient %}<label class="pick">{{ choice.tag }} <span>{{ choice.choice_label }}</span></label>{% endfor %}{% endif %}
+        <label for="{{ mail_form.other.id_for_label }}">{% if mail_form.fields.recipient.choices %}{{ mail_form.other.label }}{% else %}{% translate "An" %}{% endif %}</label>{{ mail_form.other }}{% for err in mail_form.other.errors %}<div class="msg error">{{ err }}</div>{% endfor %}
+        <label for="{{ mail_form.to_name.id_for_label }}">{{ mail_form.to_name.label }}</label>{{ mail_form.to_name }}
+        <label for="{{ mail_form.hint.id_for_label }}">{{ mail_form.hint.label }}</label>{{ mail_form.hint }}
+        <div class="btns" style="margin-top:8px"><button class="btn primary">{% translate "Mail schreiben" %}</button></div>
+      </form>
+    </details>
+    <details id="schreiben-brief"{% if letter_form.errors %} open{% endif %}><summary><b>{% translate "Brief schreiben (Word)" %}</b></summary>
+      <form method="post" action="{% url 'web:matter_action' matter.pk 'brief' %}">{% csrf_token %}
+        {% for field in letter_form %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% for err in field.errors %}<div class="msg error">{{ err }}</div>{% endfor %}{% endfor %}
+        <div class="btns" style="margin-top:8px"><button class="btn primary">{% translate "Brief schreiben" %}</button></div>
+      </form>
+    </details>
   </section>
 
   <section class="card" id="zeitleiste">
@@ -98,8 +123,13 @@
               {% else %}<form method="post" action="{% url 'web:matter_action' matter.pk 'problem' %}" class="inline">{% csrf_token %}<input type="hidden" name="lauf" value="{{ e.run.pk }}"><input type="hidden" name="punkt" value="{{ p.position }}"><button class="btn">{% translate "Als Support-Fall ausarbeiten" %}</button></form>{% endif %}
             </div>{% endfor %}
           </div>{% endif %}
-          {% if e.options %}<div class="small">{% for o in e.options %}<div>→ {% if o.key == "summary" %}<a href="#skill-matter-summary">{{ o.label }}</a>{% elif o.key == "reply" %}<a href="#skill-matter-reply-draft">{{ o.label }}</a>{% elif o.key == "todo" %}<a href="#aufgabe">{{ o.label }}</a>{% elif o.key == "waiting" or o.key == "close" %}<a href="#status">{{ o.label }}</a>{% else %}{{ o.label }}{% endif %} <span class="muted">{{ o.reason }}</span></div>{% endfor %}</div>{% endif %}
-          {% if e.text %}<blockquote class="raw">{{ e.text|linebreaksbr }}</blockquote>{% endif %}
+          {% if e.options %}<div class="small">{% for o in e.options %}<div>→ {% if o.key == "summary" %}<a href="#skill-matter-summary">{{ o.label }}</a>{% elif o.key == "reply" %}<a href="#skill-matter-reply-draft">{{ o.label }}</a>{% elif o.key == "write" %}<a href="#schreiben">{{ o.label }}</a>{% elif o.key == "todo" %}<a href="#aufgabe">{{ o.label }}</a>{% elif o.key == "waiting" or o.key == "close" %}<a href="#status">{{ o.label }}</a>{% else %}{{ o.label }}{% endif %} <span class="muted">{{ o.reason }}</span></div>{% endfor %}</div>{% endif %}
+          {% if e.letter and e.run.status == "ok" %}<div class="small">{% if e.recipient %}<div class="muted">{{ e.recipient|linebreaksbr }}</div>{% endif %}{% if e.subject %}<b>{{ e.subject }}</b>{% endif %}</div>
+            <details><summary class="small">{% translate "Text" %}</summary><blockquote class="raw">{{ e.text|linebreaksbr }}</blockquote></details>
+            <p class="small"><a class="btn" href="{% url 'web:matter_letter_word' matter.pk e.run.pk %}">{% translate "Als Word herunterladen" %}</a></p>
+          {% else %}{% if e.subject and e.text %}<div class="small"><b>{{ e.subject }}</b></div>{% endif %}
+          {% if e.text %}<blockquote class="raw">{{ e.text|linebreaksbr }}</blockquote>{% endif %}{% endif %}
+          {% if e.mail_problem %}<div class="msg error small">{% translate "Nicht zur Freigabe gelegt:" %} {{ e.mail_problem_text }}</div>{% endif %}
           {% if e.proposal %}<div class="s small"><a href="{% url 'web:proposal' e.proposal.pk %}">{{ e.proposal.title }}</a> <span class="tag status-{{ e.proposal.status }}">{{ e.proposal.get_status_display }}</span></div>{% endif %}
         </div>
       </li>

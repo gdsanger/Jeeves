@@ -171,6 +171,20 @@ def matter_word(request, pk: int):
     return _download(filename, content)
 
 
+@login_required
+def matter_letter_word(request, pk: int, run_id: int):
+    """A letter written on the matter as Word (ADR 0108); the run must belong to the matter."""
+    matter = matter_service.get(pk, request.user)
+    if matter is None:
+        raise Http404
+    try:
+        filename, content = office.matter_letter_word(matter, run_id)
+    except orchestration.OfferError as exc:
+        _problem(request, exc)
+        return redirect("web:matter", pk=pk)
+    return _download(filename, content)
+
+
 def _source(urn: str):
     source = sources.get(urn)
     if source is None:

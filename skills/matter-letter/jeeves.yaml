@@ -1,0 +1,24 @@
+category: C
+model: {provider: anthropic, model: claude-sonnet-5-5, effort: medium}
+max_tokens: 3072
+cost_limit_eur: 0.25
+label: Brief schreiben
+context_sources: [search]
+input_schema:
+  type: object
+  properties:
+    matter_urn: {type: string, pattern: "^jeeves:matter:[0-9]+$"}
+    title: {type: string, maxLength: 300}
+    sender: {type: string, enum: [privat, perculasoft, gds]}
+    addressee: {type: string, maxLength: 300}
+    hint: {type: string, maxLength: 2000}
+  required: [matter_urn, sender]
+  additionalProperties: false
+result_schema:
+  type: object
+  properties:
+    recipient: {type: string}
+    subject: {type: string, minLength: 1}
+    text: {type: string, minLength: 1}
+  required: [recipient, subject, text]
+  additionalProperties: false

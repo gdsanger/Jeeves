@@ -120,6 +120,11 @@ urlpatterns = [
     path("vorgaenge/<int:pk>/", views.matter_detail, name="matter"),
     path("vorgaenge/<int:pk>/word/", brand_views.matter_word, name="matter_word"),
     path(
+        "vorgaenge/<int:pk>/brief/<int:run_id>/word/",
+        brand_views.matter_letter_word,
+        name="matter_letter_word",
+    ),
+    path(
         "vorgaenge/<int:pk>/agira-projekte/",
         views.matter_agira_projects,
         name="matter_agira_projects",

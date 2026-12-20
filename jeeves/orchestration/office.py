@@ -27,8 +27,8 @@ from jeeves.documents.model import DocumentInvalid
 from jeeves.documents.models import Brand
 from jeeves.storage import service as storage
 
+from . import matter_writing, sources, web_research
 from . import matters as matter_service
-from . import sources, web_research
 from .models import WebResearch
 from .service import OfferError
 
@@ -377,6 +377,20 @@ def letter_word(source, run_id: int) -> tuple[str, bytes]:
         run = sources.letter_run(source, run_id)
     except sources.SourceError as exc:
         raise _source_error(exc) from None
+    return _letter(run)
+
+
+def matter_letter_word(matter, run_id: int) -> tuple[str, bytes]:
+    """A letter written on a matter (ADR 0108) as a Word letter, the same way as on a source."""
+    try:
+        run = matter_writing.letter_run(matter, run_id)
+    except matter_writing.WritingError as exc:
+        raise OfferError(str(exc), reason=exc.reason) from None
+    return _letter(run)
+
+
+def _letter(run) -> tuple[str, bytes]:
+    """A letter draft (``recipient``, ``subject``, ``text``) as Word in its sender's brand."""
     result = run.result
     subject = str(result.get("subject") or "").strip() or "Brief"
     recipient = [

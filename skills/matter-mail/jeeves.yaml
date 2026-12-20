@@ -1,0 +1,24 @@
+category: C
+model: {provider: anthropic, model: claude-sonnet-5-5, effort: medium}
+max_tokens: 2500
+cost_limit_eur: 0.25
+label: Mail schreiben
+input_schema:
+  type: object
+  properties:
+    matter_urn: {type: string, pattern: "^jeeves:matter:[0-9]+$"}
+    title: {type: string, maxLength: 300}
+    mail_urn: {type: string, pattern: "^jeeves:mail:[0-9]+$"}
+    mailbox_urn: {type: string, pattern: "^jeeves:mailbox:[0-9]+$"}
+    to: {type: string, format: email}
+    to_name: {type: string, maxLength: 200}
+    hint: {type: string, maxLength: 2000}
+  required: [matter_urn]
+  additionalProperties: false
+result_schema:
+  type: object
+  properties:
+    subject: {type: string, minLength: 1, maxLength: 255}
+    text: {type: string, minLength: 1}
+  required: [subject, text]
+  additionalProperties: false

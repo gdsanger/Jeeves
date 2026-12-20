@@ -25,6 +25,7 @@ from . import (
     follow_ups,
     health,
     mail,
+    matter_writing,
     matters,
     noise,
     notices,
@@ -113,6 +114,8 @@ def _run_skill_task(task: Task) -> None:
         archive.apply_archive(task, run)
     if task.followup == Task.Followup.AUTHOR_SKILL:
         skill_authoring.apply_round(task, run)
+    if task.followup == Task.Followup.MATTER_MAIL:
+        matter_writing.apply_mail(task, run)
     service.finish_task(
         task,
         status=Task.Status.FAILED if run.status == SkillRun.Status.ERROR else Task.Status.DONE,

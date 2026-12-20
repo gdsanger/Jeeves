@@ -299,7 +299,7 @@ class SkillTests(Base):
         advice = matters.skill_inputs(self.matter, load("matter-advice"))
         self.assertEqual(
             [o["key"] for o in advice["options"]],
-            ["summary", "reply", "todo", "waiting", "close", "nothing"],
+            ["summary", "reply", "write", "todo", "waiting", "close", "nothing"],
         )
 
     def test_reply_needs_a_mail(self, _async):

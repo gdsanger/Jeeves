@@ -46,7 +46,8 @@ Contract tests that guard these rules are named after the rule
     Nothing is ever hard-deleted or moved elsewhere; a skill's draft is sent by Christian in
     Outlook. Besides that reply only a chat mail is sent (`send_mail`, `send_forward`, one
     recipient each, ADR 0074; files only as a person attached them before approval, as upload
-    markers in the target argument `attachments`, ADR 0098), a follow-up in the thread of a sent
+    markers in the target argument `attachments`, ADR 0098; a mail written on a matter goes the
+    same way, ADR 0108), a follow-up in the thread of a sent
     mail to its one recipient
     (`send_follow_up`, ADR 0079) and the morning briefing to Christian himself (ADR 0080);
     calendars are only read (ADR 0049). All are
@@ -216,7 +217,11 @@ Contract tests that guard these rules are named after the rule
     project is picked from Agira's list (read tool, loaded only when the picker opens) and is
     context, never a target (ADR 0084). Skills on a matter come from
     `suggest_for: [matter]`, inputs built by code, the matter in its own `<matter>` section
-    (ADR 0065).
+    (ADR 0065). Writing from a matter goes only through `jeeves.orchestration.matter_writing`, by
+    a click: `matter-mail` and `matter-letter` write nothing; code hands the mail's text to
+    `outgoing_mail` (category C, fixed, sent once after approval) with the mailbox and the
+    recipient the person picked (offered by code from the matter's own mails), or as a reply to
+    a mail of the matter; a letter becomes Word by code in its sender's brand (ADR 0108).
   - A conversation on a matter (`matter-conversation`, writes nothing) reads one file of the
     matter, picked by the person or the newest, in its own `<file>` section; transcripts (.vtt)
     and Word files (.docx) are read by code (`jeeves.context.transcripts`). Its todos and
@@ -306,8 +311,8 @@ Contract tests that guard these rules are named after the rule
   - Audit entries only through `jeeves.audit.service.record()`.
   - Work starts only through `jeeves.orchestration.service` (submit, accept_event, schedules).
     Every skill or agent run carries the URN of its task (ADR 0026).
-  - A mail Christian asks for in a chat (MCP `propose_mail`) or writes in the app ("Neue Mail")
-    goes only through `jeeves.orchestration.outgoing_mail`: code picks the mailbox from the mail,
+  - A mail Christian asks for in a chat (MCP `propose_mail`), writes in the app ("Neue Mail") or
+    has written on a matter (ADR 0108) goes only through `jeeves.orchestration.outgoing_mail`: code picks the mailbox from the mail,
     a named sender or the context labels and asks when it is unclear, never guesses; the
     proposal is category C, fixed, and is sent once after approval in the app (ADR 0074,
     ADR 0077).
