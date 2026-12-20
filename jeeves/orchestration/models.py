@@ -1811,3 +1811,44 @@ class LearnedSuggestion(models.Model):
     @property
     def urn(self) -> URN:
         return URN("jeeves", "learned-suggestion", str(self.pk))
+
+
+class CapabilityGap(models.Model):
+    """A user-confirmed group of observations about a possible missing capability (ADR 0130)."""
+
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    title = models.CharField(_("Titel"), max_length=160)
+    normalized_title = models.CharField(max_length=480)
+    merged_into = models.ForeignKey(
+        "self", on_delete=models.PROTECT, null=True, blank=True, related_name="aliases"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["title", "pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["on_behalf_of", "normalized_title"], name="capability_gap_per_owner_title"
+            )
+        ]
+
+    def __str__(self):
+        return self.title
+
+
+class CapabilityObservation(models.Model):
+    """A confirmed check, linked to its original task and case evidence."""
+
+    gap = models.ForeignKey(CapabilityGap, on_delete=models.PROTECT, related_name="observations")
+    task = models.OneToOneField(
+        Task, on_delete=models.PROTECT, related_name="capability_observation"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+
+    def __str__(self):
+        return f"{self.gap_id}/{self.task_id}"

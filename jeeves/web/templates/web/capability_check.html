@@ -2,6 +2,7 @@
 {% block title %}{% translate "Fähigkeitsprüfung" %} · Jeeves{% endblock %}
 {% block content %}
 <p><a href="{{ source_url }}">← {% translate "Zurück" %} · {{ source }}</a></p>
+<p><a href="{% url 'web:capability_gaps' %}">{% translate "Gesammelte Funktionslücken" %}</a></p>
 <section class="card">
   <h2>{% translate "Fähigkeitsprüfung" %}</h2>
   {% if running %}
@@ -27,6 +28,23 @@
     {% endif %}
     {% if result.explanation %}<p>{{ result.explanation }}</p>{% endif %}
     {% if result.evidence %}<blockquote>{{ result.evidence }}</blockquote>{% endif %}
+    {% if recorded %}
+      <p><a href="{% url 'web:capability_gap' recorded.gap_id %}">{% translate "Gesammelten Befund öffnen" %}</a></p>
+    {% elif result.status == "gap" %}
+      <form method="post" action="{% url 'web:capability_observation' task.pk %}">
+        {% csrf_token %}
+        <label for="gap-title">{% translate "Titel für einen neuen Eintrag" %}</label>
+        <input id="gap-title" name="title" maxlength="{{ title_limit }}">
+        {% if groups %}
+          <label for="gap-group">{% translate "Oder einem Eintrag zuordnen" %}</label>
+          <select id="gap-group" name="group">
+            <option value="">{% translate "Eintrag wählen" %}</option>
+            {% for group in groups %}<option value="{{ group.pk }}">{{ group.title }}</option>{% endfor %}
+          </select>
+        {% endif %}
+        <button class="btn">{% translate "Befund bestätigen und sammeln" %}</button>
+      </form>
+    {% endif %}
     <form method="post">
       {% csrf_token %}
       <label for="capability-hint">{% translate "Wo bist du nicht weitergekommen? (optional)" %}</label>

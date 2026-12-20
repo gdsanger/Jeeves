@@ -1,0 +1,33 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{{ group.title }} · Jeeves{% endblock %}
+{% block content %}
+<p><a href="{% url 'web:capability_gaps' %}">← {% translate "Gesammelte Funktionslücken" %}</a></p>
+<section class="card">
+  <h2>{{ group.title }}</h2>
+  <p>{% blocktranslate count n=source_count %}{{ n }} Quelle{% plural %}{{ n }} Quellen{% endblocktranslate %}</p>
+  {% for row in rows %}
+    <div class="item">
+      {% if row.url %}<a href="{{ row.url }}">{% translate "Quelle öffnen" %} · {{ row.source }}</a>
+      {% else %}<span class="muted">{% translate "Quelle nicht verfügbar" %}</span>{% endif %}
+      <time class="muted">{{ row.observation.created_at|date:"d.m.Y H:i" }}</time>
+      <p>{{ row.observation.task.result.explanation }}</p>
+      <blockquote>{{ row.observation.task.result.evidence }}</blockquote>
+    </div>
+  {% endfor %}
+  {% include "web/_capability_gap_pages.html" with page=page only %}
+</section>
+{% if targets %}
+<section class="card">
+  <h2>{% translate "Mit einem anderen Eintrag zusammenführen" %}</h2>
+  <form method="post" action="{% url 'web:capability_gap_merge' group.pk %}">
+    {% csrf_token %}
+    <label for="gap-target">{% translate "Ziel" %}</label>
+    <select name="target" id="gap-target" required>
+      <option value="">{% translate "Eintrag wählen" %}</option>
+      {% for target in targets %}<option value="{{ target.pk }}">{{ target.title }}</option>{% endfor %}
+    </select>
+    <button class="btn">{% translate "Zusammenführen" %}</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

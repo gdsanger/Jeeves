@@ -1,0 +1,7 @@
+{% load i18n %}
+{% if page.has_other_pages %}
+<nav aria-label="{% translate 'Seiten' %}">
+  {% if page.has_previous %}<a href="?seite={{ page.previous_page_number }}">{% translate "Zurück" %}</a>{% endif %}
+  {% if page.has_next %}<a href="?seite={{ page.next_page_number }}">{% translate "Weiter" %}</a>{% endif %}
+</nav>
+{% endif %}
