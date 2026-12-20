@@ -1207,3 +1207,30 @@ class Decision(models.Model):
 
     def __str__(self) -> str:
         return f"{self.skill}@{self.version or '?'} {self.outcome}"
+
+
+class ContributionBaseline(models.Model):
+    """A person's own estimate for one skill (ADR 0117): how long the work takes by hand and
+    how long reviewing Jeeves' proposal takes. Only the person enters it; without it the
+    contribution report shows no time estimate."""
+
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+"
+    )
+    skill = models.CharField(_("Skill/Agent"), max_length=64)
+    manual_minutes = models.PositiveIntegerField(_("Von Hand (Minuten)"))
+    review_minutes = models.PositiveIntegerField(_("Prüfen (Minuten)"), default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = _("Zeitannahme")
+        verbose_name_plural = _("Zeitannahmen")
+        ordering = ["skill"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["on_behalf_of", "skill"], name="contribution_baseline_once_per_skill"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.skill}: {self.manual_minutes}/{self.review_minutes} min"

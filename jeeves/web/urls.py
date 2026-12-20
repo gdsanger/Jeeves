@@ -1,7 +1,7 @@
 from django.urls import path
 
 from . import views
-from .views import brands, cases, mail, matters, proposals, research, support
+from .views import brands, cases, contribution, mail, matters, proposals, research, support
 
 app_name = "web"
 
@@ -167,6 +167,12 @@ urlpatterns = [
     path("gedaechtnis/neu/", views.fact_add, name="fact_add"),
     path("gedaechtnis/<int:pk>/<str:decision>/", views.fact_decide, name="fact_decide"),
     path("leitstand/", views.control_room, name="control_room"),
+    path("leitstand/beitrag/", contribution.contribution_report, name="contribution"),
+    path(
+        "leitstand/beitrag/zeitannahme/",
+        contribution.contribution_baseline,
+        name="contribution_baseline",
+    ),
     path("leitstand/autonomie/", views.autonomy_toggle, name="autonomy_toggle"),
     path("leitstand/auftraege/<int:pk>/abbrechen/", views.task_cancel, name="task_cancel"),
     path(
