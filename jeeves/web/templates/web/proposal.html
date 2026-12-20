@@ -10,6 +10,7 @@
     <span class="tag status-{{ proposal.status }}">{{ proposal.get_status_display }}</span>
     {% if sentry_notice and sentry_notice.resolved_at %}<span class="tag ctx">{% translate "In Sentry gelöst" %}</span>{% endif %}
     {% for ctx in proposal.contexts %}<span class="tag ctx">{{ ctx }}</span>{% endfor %}
+    {% if improvement %}<p><a href="{% url 'web:improvement' improvement.pk %}">← {% translate "Zum Verbesserungsvorschlag" %}</a></p>{% endif %}
     {% if support_case %}<p class="small"><a href="{% url 'web:support_case' support_case.pk %}">← {% translate "Zum Support-Fall" %}</a> <span class="muted">{% translate "Dort kannst du den Text vor der Freigabe weiter bearbeiten und neu vorschlagen." %}</span></p>{% endif %}
     <span class="muted small">{{ proposal.skill }} · {{ proposal.run_urn }}{% if proposal.expires_at and proposal.status == 'pending' %} · {% translate "Freigabe möglich bis" %} {{ proposal.expires_at|date:"d.m.Y H:i" }}{% elif proposal.expires_at and proposal.status == 'unclear' %} · {% translate "Vorschlag offen bis" %} {{ proposal.expires_at|date:"d.m.Y H:i" }}{% endif %}</span>
   </div>
@@ -146,9 +147,13 @@
     <span class="label">{% translate "Mailtext" %}</span>
     <div class="mail-body readonly">{{ action.mail_body|mail_html }}</div>
     {% endif %}
-    {% if action.mail_body %}<details><summary class="muted small">{% translate "Technische Daten der Aktion" %}</summary><pre>{{ action.arguments_json }}</pre></details>{% else %}<pre>{{ action.arguments_json }}</pre>{% endif %}
+    {% if improvement_issue %}
+      <p><strong>{% translate "Repository" %}</strong> · {{ action.arguments.repo }}</p>
+      <p><strong>{{ action.arguments.title }}</strong></p>
+      <div class="prose">{{ action.arguments.body|linebreaksbr }}</div>
+    {% elif action.mail_body %}<details><summary class="muted small">{% translate "Technische Daten der Aktion" %}</summary><pre>{{ action.arguments_json }}</pre></details>{% else %}<pre>{{ action.arguments_json }}</pre>{% endif %}
     {% if action.execution %}<span class="tag status-{{ action.execution.status }}">{{ action.execution.get_status_display }}</span> <span class="muted small">{{ action.execution.error_type }}</span>{% endif %}
-    {% if proposal.status == "pending" %}
+    {% if proposal.status == "pending" and not improvement_issue %}
     <details><summary class="muted small">{% translate "Korrigieren" %}</summary>
       <form method="post" action="{% url 'web:proposal_correct' proposal.pk %}">{% csrf_token %}
         <input type="hidden" name="action_index" value="{{ forloop.counter0 }}">

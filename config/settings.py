@@ -230,6 +230,8 @@ JEEVES_GITHUB_COMMENTS_MAX = 50
 # Connection (kind "gh_issues", own token with Issues: read and write) that creates GitHub
 # issues for support cases and todos whose rule names GitHub as target (ADR 0106).
 JEEVES_GITHUB_ISSUES_CONNECTION = env("JEEVES_GITHUB_ISSUES_CONNECTION", default="github-issues")
+# Destination for Jeeves's own improvement issues. An empty value disables the handoff.
+JEEVES_IMPROVEMENT_GITHUB_REPO = env("JEEVES_IMPROVEMENT_GITHUB_REPO", default="")
 # Images and scans without a text layer are read by this skill through the AI gateway
 # (ADR 0047). Empty switches vision off; model and effort are chosen in the skill.
 JEEVES_VISION_SKILL = env("JEEVES_VISION_SKILL", default="read-image")

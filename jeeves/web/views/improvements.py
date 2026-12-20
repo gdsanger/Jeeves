@@ -10,7 +10,7 @@ from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
-from jeeves.orchestration import improvements
+from jeeves.orchestration import improvement_issues, improvements
 from jeeves.orchestration.models import ImprovementProposal
 
 
@@ -89,6 +89,9 @@ def detail(request, pk):
                     form.add_error("brief", _("Beschreibe zuerst das gewünschte Ergebnis."))
                 elif str(exc) == "invalid":
                     form.add_error("title", _("Gib einen Titel ein."))
+                elif str(exc) == "issue_active":
+                    messages.error(request, _("Die GitHub-Übergabe muss zuerst geklärt werden."))
+                    return redirect("web:improvement", pk=pk)
                 else:
                     messages.error(
                         request, _("Der Vorschlag hat sich geändert. Prüfe den neuen Stand.")
@@ -97,6 +100,7 @@ def detail(request, pk):
             else:
                 return redirect("web:improvement", pk=pk)
     basis = improvements.evidence_basis(proposal)
+    issue = improvement_issues.state(proposal)
     return render(
         request,
         "web/improvement.html",
@@ -105,7 +109,35 @@ def detail(request, pk):
             "proposal": proposal,
             "form": form,
             "reviewable": proposal.status in ImprovementProposal.REVIEWABLE,
+            "can_reopen": issue["status"] not in improvement_issues.BLOCKING,
+            "issue": issue,
+            "issue_repo": improvement_issues.destination(),
+            "issue_approved": proposal.status == ImprovementProposal.Status.APPROVED,
             **basis,
         },
         status=400 if form.errors else 200,
     )
+
+
+@login_required
+@require_POST
+def prepare_issue(request, pk):
+    raw = request.POST.get("revision", "")
+    if not raw.isascii() or not raw.isdecimal() or len(raw) > 10:
+        return redirect("web:improvement", pk=pk)
+    try:
+        approval = improvement_issues.prepare(pk, user=request.user, expected_revision=int(raw))
+    except improvement_issues.HandoffError as exc:
+        if str(exc) == "unknown":
+            raise Http404 from exc
+        errors = {
+            "repo": _(
+                "Für die Weiterentwicklung ist kein gültiges GitHub-Repository eingerichtet."
+            ),
+            "connection": _("Für dieses Repository fehlt eine GitHub-Schreibverbindung."),
+            "blocked": _("Prüfe zuerst die bisherige GitHub-Übergabe."),
+            "stale": _("Prüfe den aktuellen Stand des Verbesserungsvorschlags."),
+        }
+        messages.error(request, errors[str(exc)])
+        return redirect("web:improvement", pk=pk)
+    return redirect("web:proposal", pk=approval.pk)

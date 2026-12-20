@@ -13,6 +13,7 @@ from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.translation import gettext as _
@@ -24,6 +25,7 @@ from jeeves.approvals.models import Proposal
 from jeeves.context.models import Source
 from jeeves.orchestration import (
     casework,
+    improvement_issues,
     kigis_drafts,
     notices,
     outgoing_mail,
@@ -99,7 +101,10 @@ def proposal_detail(request, pk: int):
             "step_proposals": step_proposals,
             "has_mail_editor": proposal.status == Proposal.Status.PENDING
             and any(a["mail_body"] for a in actions),
-            "can_repropose": approvals.can_repropose(proposal),
+            "can_repropose": proposal.skill != improvement_issues.SKILL
+            and approvals.can_repropose(proposal),
+            "improvement": improvement_issues.owner_of(proposal),
+            "improvement_issue": proposal.skill == improvement_issues.SKILL,
             "limits_reached": approvals.limits_reached(proposal),
             "retried_by": Proposal.objects.filter(retry_of=proposal).first(),
             "sentry_issue": sentry.short_id_of(proposal),
@@ -397,6 +402,9 @@ def proposal_take_over(request, pk: int):
 @require_POST
 def proposal_correct(request, pk: int):
     proposal = get_object_or_404(_own_proposals(request), pk=pk)
+    if proposal.skill == improvement_issues.SKILL:
+        messages.error(request, _("Bearbeite den Text am Verbesserungsvorschlag."))
+        return redirect("web:proposal", pk=pk)
     try:
         index = int(request.POST.get("action_index", ""))
         arguments = json.loads(request.POST.get("arguments", ""))
@@ -490,6 +498,11 @@ def proposal_files(request, pk: int):
 def proposal_repropose(request, pk: int):
     """A refused proposal (e.g. daily write limit) comes back as a new one to approve."""
     proposal = get_object_or_404(_own_proposals(request), pk=pk)
+    if proposal.skill == improvement_issues.SKILL:
+        improvement = improvement_issues.owner_of(proposal)
+        if improvement is None:
+            raise Http404
+        return redirect("web:improvement", pk=improvement.pk)
     try:
         fresh = approvals.repropose(proposal, by_user=request.user)
     except approvals.ProposalError as exc:
