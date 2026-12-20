@@ -374,8 +374,9 @@ class GitHubClientTests(TestCase):
         sent = []
         client = self.make(lambda r: sent.append(r) or httpx.Response(200, json={}))
         for path in (
-            "/repos/a/b/issues/1",
+            "/repos/a/b/issues/1/lock",
             "/repos/a/b/pulls",
+            "/repos/a/b/pulls/1/merge",
             "/user/keys",
             "/repos/a/b/git/refs",
             "/repos/a/b/issues/1/labels",
@@ -384,6 +385,14 @@ class GitHubClientTests(TestCase):
                 client.get(path)
             self.assertEqual(ctx.exception.reason, "not_read_only")
         self.assertEqual(sent, [])
+
+    def test_a_single_issue_or_pull_request_is_read(self):
+        sent = []
+        client = self.make(lambda r: sent.append(r) or httpx.Response(200, json={"number": 7}))
+        self.assertEqual(client.issue("a/b", 7)["number"], 7)
+        self.assertEqual(client.pull_request("a/b", 7)["number"], 7)
+        self.assertEqual([r.url.path for r in sent], ["/repos/a/b/issues/7", "/repos/a/b/pulls/7"])
+        self.assertTrue(all(r.method == "GET" for r in sent))
 
     def test_get_sends_the_token_only_in_the_header(self):
         sent = []
