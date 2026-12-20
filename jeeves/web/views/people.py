@@ -246,6 +246,16 @@ def entity_action(request, pk: int, action: str):
             if other is None:
                 raise Http404
             entity = service.merge(other, entity, by_user=request.user)
+        elif action == "loesen":
+            service.unlink_item(entity, post.get("item", ""), by_user=request.user)
+        elif action == "loeschen":
+            if post.get("sure") != "on":
+                messages.error(request, _("Bitte bestätige das Löschen."))
+                return redirect("web:entity", pk=entity.pk)
+            name = entity_read.root(entity).name
+            service.delete(entity, by_user=request.user)
+            messages.success(request, _("„%(name)s“ ist gelöscht.") % {"name": name})
+            return redirect("web:entities")
         elif action == "trennen":
             service.unmerge(_entity(request, int(post.get("merged") or 0)), by_user=request.user)
         elif action == "aufteilen":

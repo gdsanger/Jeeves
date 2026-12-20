@@ -75,7 +75,7 @@
 <section class="card agenda" id="zusagen">
   <h2>{% translate "Zusagen" %}<span class="count">{{ promises|length }}</span></h2>
   {% for f in promises %}<div class="a"><span class="time">{% if f.at %}{{ f.at|date:"d.m." }}{% endif %}</span><span><a href="{{ f.path }}">{{ f.title }}</a> <span class="muted small">{{ f.commitment.get_direction_display }} · {{ f.commitment.counterparty }} · {{ f.origin }}</span>
-    {% if f.suggested %}<form method="post" action="{% url 'web:entity_action' entity.pk 'zusage' %}" class="inline">{% csrf_token %}<input type="hidden" name="commitment" value="{{ f.commitment.pk }}"><button class="btn">{% translate "Verknüpfen" %}</button></form>{% endif %}</span></div>
+    {% if f.suggested %}<form method="post" action="{% url 'web:entity_action' entity.pk 'zusage' %}" class="inline">{% csrf_token %}<input type="hidden" name="commitment" value="{{ f.commitment.pk }}"><button class="btn">{% translate "Verknüpfen" %}</button></form>{% else %}<form method="post" action="{% url 'web:entity_action' entity.pk 'loesen' %}" class="inline">{% csrf_token %}<input type="hidden" name="item" value="{{ f.urn }}"><button class="btn no">{% translate "Lösen" %}</button></form>{% endif %}</span></div>
   {% empty %}<p class="muted small">{% translate "Keine offene Zusage." %}</p>{% endfor %}
   {% if open_promises %}<form method="post" action="{% url 'web:entity_action' entity.pk 'zusage' %}" class="btns">{% csrf_token %}<select name="commitment">{% for c in open_promises %}<option value="{{ c.pk }}">{{ c.what|truncatechars:80 }} · {{ c.counterparty }}</option>{% endfor %}</select><button class="btn">{% translate "Zusage verknüpfen" %}</button></form>{% endif %}
 </section>
@@ -87,7 +87,7 @@
 </section>
 
 {% if matters %}<section class="card agenda"><h2>{% translate "Vorgänge" %}</h2>
-  {% for m in matters %}<div class="a"><span class="time">{{ m.get_status_display }}</span><span><a href="{% url 'web:matter' m.pk %}">{{ m.title }}</a></span></div>{% endfor %}
+  {% for m in matters %}<div class="a"><span class="time">{{ m.get_status_display }}</span><span><a href="{% url 'web:matter' m.pk %}">{{ m.title }}</a> <form method="post" action="{% url 'web:entity_action' entity.pk 'loesen' %}" class="inline">{% csrf_token %}<input type="hidden" name="item" value="jeeves:matter:{{ m.pk }}"><button class="btn no">{% translate "Lösen" %}</button></form></span></div>{% endfor %}
 </section>{% endif %}
 
 {% if own_relations or identifiers %}<section class="card agenda" id="aufteilen">
@@ -100,4 +100,9 @@
     <button class="btn">{% translate "Aufteilen" %}</button>
   </form>
 </section>{% endif %}
+<section class="card agenda">
+  <h2>{% translate "Eintrag löschen" %}</h2>
+  <p class="muted small">{% translate "Löscht den Eintrag mit seinen Kennungen, Mailadressen und Beziehungen, auch zusammengeführte Einträge. Mails, Zusagen, Vorgänge und KiGis bleiben, wie sie sind. Ein späterer Import kann ihn wieder anlegen." %}</p>
+  <form method="post" action="{% url 'web:entity_action' entity.pk 'loeschen' %}">{% csrf_token %}<label class="small"><input type="checkbox" name="sure" required> {% blocktranslate with name=entity.name %}„{{ name }}“ endgültig löschen{% endblocktranslate %}</label> <button class="btn no">{% translate "Löschen" %}</button></form>
+</section>
 {% endblock %}

@@ -45,6 +45,12 @@ a private friend who also works for a customer must not pull private mail into a
   number or name, looked up through the read tool `partner_suchen` (an exact partner number
   is the one partner meant; several hits are offered for the person to pick, nothing is
   imported before that click), or by its KiGis id, which needs no lookup.
+- **Taking back and deleting.** The person takes back any relation, also a confirmed one,
+  and any item link; the row is dismissed, not deleted, so a repeated import does not bring
+  it back. An entity can be deleted by a confirmed click: with the entities merged into it,
+  their ids, mail addresses and relations, and the relations of others pointing at them. The
+  items (mails, promises, matters) and the business applications are not touched; the audit
+  entry keeps counts only. A later import may create the entity again.
 - **Reversible merge, explicit split.** A merge only sets `merged_into`; identifiers and
   relations stay where they are and are read over the group. Undoing it clears the pointer and
   both histories are back. A split moves the identifiers and relations the person picks to a

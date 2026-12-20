@@ -386,7 +386,9 @@ Contract tests that guard these rules are named after the rule
     and create candidates; identifiers and
     relations are unique, so a repeated import adds nothing and a dismissed relation stays
     dismissed. A merge only sets `merged_into` and is undone by clearing it; a split moves the
-    picked rows. The customer view is built from local rows and snapshots, mail only from
+    picked rows. The person takes back any relation or item link (dismissed, so no import
+    brings it back) and deletes an entity with its group, ids and relations by a confirmed
+    click; items and business applications are untouched, a later import may create it again. The customer view is built from local rows and snapshots, mail only from
     mailboxes of the entity's context (ADR 0125).
   - The weekly business review is built only by `jeeves.orchestration.weekly_review`, by code
     from stored rows and snapshots, no model, nothing sent. Figures are judged at the end of

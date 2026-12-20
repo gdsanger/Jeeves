@@ -589,6 +589,50 @@ def link_item(entity: Entity, item_urn: str, *, by_user) -> EntityRelation:
     return row
 
 
+def unlink_item(entity: Entity, item_urn: str, *, by_user) -> int:
+    """The person takes back that an item concerns the entity. The link is dismissed, not
+    deleted. Returns how many links were taken back."""
+    entity = read.root(entity)
+    count = (
+        read.relations(entity)
+        .filter(
+            entity_id__in=read.group_ids(entity),
+            relation=EntityRelation.Relation.CONCERNS,
+            target_urn=item_urn,
+        )
+        .exclude(state=EntityRelation.State.DISMISSED)
+        .update(state=EntityRelation.State.DISMISSED, decided_at=timezone.now())
+    )
+    if count:
+        _record("entity_item_unlinked", entity, by_user=by_user, details={"item": item_urn})
+    return count
+
+
+def delete(entity: Entity, *, by_user) -> int:
+    """The person deletes an entity: the entity, the entities merged into it, their ids,
+    mail addresses and relations, and the relations of other entities that point at them.
+    The items themselves (mails, promises, matters) and the business applications are not
+    touched. A later import may create the entity again. Returns how many entities went."""
+    entity = read.root(entity)
+    with transaction.atomic():
+        ids = read.group_ids(entity)
+        urns = [f"jeeves:entity:{pk}" for pk in ids]
+        relations = EntityRelation.objects.filter(Q(entity_id__in=ids) | Q(target_urn__in=urns))
+        details = {
+            "kind": entity.kind,
+            "entities": len(ids),
+            "identifiers": EntityIdentifier.objects.filter(entity_id__in=ids).count(),
+            "relations": relations.count(),
+        }
+        _record("entity_deleted", entity, by_user=by_user, details=details)
+        relations.delete()
+        EntityIdentifier.objects.filter(entity_id__in=ids).delete()
+        # Children first: ``merged_into`` protects the root while they point at it.
+        Entity.objects.filter(pk__in=ids).exclude(pk=entity.pk).delete()
+        Entity.objects.filter(pk=entity.pk).delete()
+    return len(ids)
+
+
 def _relation(pk: int, user) -> EntityRelation:
     row = (
         EntityRelation.objects.select_for_update()
@@ -912,6 +956,7 @@ def _promises(user, entity: Entity, circle, addresses: set[str]) -> list[dict]:
                 ),
                 "commitment": commitment,
                 "suggested": suggested,
+                "urn": str(commitment.urn),
             }
         )
     return rows[: SHOWN * 2]

@@ -686,3 +686,54 @@ class SharedAddressTests(Base):
         with self.assertRaises(entities.EntityError):
             self.entity("Karla", emails=["info@x.example"])
         self.assertNotEqual(one.pk, two.pk)
+
+
+class CleanupTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.user)
+        self.org = self.entity("Eins GmbH", kind=Entity.Kind.ORGANIZATION, emails=["i@e.example"])
+        self.anna = self.entity("Anna", emails=["anna@e.example"])
+        self.rel = entities.relate(self.anna, "works_at", self.org, by_user=self.user)
+
+    def test_a_confirmed_relation_can_be_taken_back_and_stays_back(self):
+        self.assertEqual(self.rel.state, "confirmed")
+        page = self.client.get(reverse("web:entity", args=[self.org.pk]))
+        self.assertContains(page, "Zurücknehmen")
+        self.client.post(
+            reverse("web:entity_relation", args=[self.org.pk, self.rel.pk, "verwerfen"])
+        )
+        self.rel.refresh_from_db()
+        self.assertEqual(self.rel.state, "dismissed")
+        self.assertNotContains(self.client.get(reverse("web:entity", args=[self.org.pk])), "Anna")
+
+    def test_a_linked_item_can_be_unlinked(self):
+        urn = "jeeves:matter:42"
+        entities.link_item(self.org, urn, by_user=self.user)
+        self.client.post(reverse("web:entity_action", args=[self.org.pk, "loesen"]), {"item": urn})
+        row = EntityRelation.objects.get(relation="concerns")
+        self.assertEqual(row.state, "dismissed")
+
+    def test_delete_needs_the_tick_and_removes_the_group(self):
+        twin = self.entity("Eins GmbH", kind=Entity.Kind.ORGANIZATION)
+        entities.merge(twin, self.org, by_user=self.user)
+        url = reverse("web:entity_action", args=[self.org.pk, "loeschen"])
+        self.client.post(url)
+        self.assertTrue(Entity.objects.filter(pk=self.org.pk).exists())
+        response = self.client.post(url, {"sure": "on"})
+        self.assertRedirects(response, reverse("web:entities"), fetch_redirect_response=False)
+        self.assertFalse(Entity.objects.filter(pk__in=[self.org.pk, twin.pk]).exists())
+        self.assertFalse(EntityIdentifier.objects.filter(value="i@e.example").exists())
+        # Anna stays; her relation to the deleted company is gone.
+        self.assertTrue(Entity.objects.filter(pk=self.anna.pk).exists())
+        self.assertFalse(EntityRelation.objects.filter(pk=self.rel.pk).exists())
+        entry = AuditEntry.objects.get(action="orchestration.entity_deleted")
+        self.assertEqual(entry.details["entities"], 2)
+        self.assertNotIn("Eins", json.dumps(entry.details))
+
+    def test_a_deleted_partner_can_be_imported_again(self):
+        self.kigis()
+        result, _ = self.run_import()
+        entities.delete(result.entity, by_user=self.user)
+        again, _ = self.run_import()
+        self.assertEqual(read.external_ids(again.entity, "kigis:partner"), [PARTNER])
