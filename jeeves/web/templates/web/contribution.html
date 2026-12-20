@@ -1,0 +1,55 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{% translate "Was Jeeves beiträgt" %} · Jeeves{% endblock %}
+{% block content %}
+<section class="card" id="beitrag">
+  <h2>{% translate "Was Jeeves beiträgt" %}
+    <span class="btns" style="margin-left:auto">{% for d in report.windows %}<a class="btn{% if d == report.days %} primary{% endif %}" href="?tage={{ d }}">{% blocktranslate %}{{ d }} Tage{% endblocktranslate %}</a>{% endfor %}</span>
+  </h2>
+  <p class="muted small">{% translate "Je Skill und Version: wie oft du einen Vorschlag unverändert übernommen, geändert oder abgelehnt hast. Annahme = unverändert ÷ (unverändert + geändert + abgelehnt); Freigaben per Regel, Abgelaufenes und erledigte unklare Vorschläge zählen dort nicht mit." %}</p>
+  <table>
+    <tr><th>{% translate "Entscheidungen" %}</th><td>{{ report.totals.total }}</td></tr>
+    <tr><th>{% translate "Von dir beurteilt" %}</th><td>{{ report.totals.human }}</td></tr>
+    <tr><th>{% translate "Unverändert angenommen" %}</th><td>{% if report.acceptance is None %}<span class="muted">{% translate "Keine Daten" %}</span>{% else %}{{ report.acceptance }} %{% endif %}</td></tr>
+    <tr><th>{% translate "Gebuchte KI-Kosten" %}</th><td>{{ report.booked|floatformat:2 }} € <span class="muted small">({% blocktranslate with a=report.allocated|floatformat:2 u=report.unallocated|floatformat:2 %}{{ a }} € Läufen zugeordnet, {{ u }} € nicht zugeordnet{% endblocktranslate %})</span></td></tr>
+    {% if report.unknown %}<tr><th>{% translate "Version unbekannt" %}</th><td class="status-unclear">{% blocktranslate count n=report.unknown %}{{ n }} Entscheidung ohne bekannte Version{% plural %}{{ n }} Entscheidungen ohne bekannte Version{% endblocktranslate %}</td></tr>{% endif %}
+    {% if report.saved_minutes is not None %}<tr><th>{% translate "Geschätzte Zeitersparnis" %}</th><td>{% blocktranslate with m=report.saved_minutes %}ca. {{ m }} Minuten (Schätzung aus deinen Zeitannahmen){% endblocktranslate %}</td></tr>{% endif %}
+  </table>
+</section>
+{% for s in report.skills %}
+<section class="card">
+  <h2>{{ s.skill }}</h2>
+  <table>
+    <tr><th>{% translate "Version" %}</th><th>{% translate "Stichprobe" %}</th><th>{% translate "unverändert" %}</th><th>{% translate "geändert" %}</th><th>{% translate "per Regel" %}</th><th>{% translate "Fehler" %}</th><th>{% translate "Läufe" %}</th><th>{% translate "Kosten je Lauf" %}</th>{% if s.baseline %}<th>{% translate "Schätzung" %}</th>{% endif %}</tr>
+    {% for r in s.versions %}
+    <tr>
+      <td>{% if r.unknown %}<span class="muted">{% translate "unbekannt" %}</span>{% else %}{{ r.version }}{% endif %}</td>
+      <td>{{ r.sample }}{% if r.small_sample %} <span class="tag" title="{% blocktranslate with n=report.small_sample %}Weniger als {{ n }} Entscheidungen: wenig aussagekräftig.{% endblocktranslate %}">{% translate "kleine Stichprobe" %}</span>{% endif %}</td>
+      <td>{% if r.acceptance is None %}<span class="muted">{% translate "Keine Daten" %}</span>{% else %}{{ r.acceptance }} %{% endif %}</td>
+      <td>{% if r.edit_rate is None %}<span class="muted">{% translate "Keine Daten" %}</span>{% else %}{{ r.edit_rate }} %{% endif %}</td>
+      <td>{{ r.by_rule }}</td>
+      <td>{{ r.failures }}</td>
+      <td>{{ r.runs }}</td>
+      <td>{% if r.cost_per_run is None %}<span class="muted">{% translate "Keine Daten" %}</span>{% else %}{{ r.cost_per_run|floatformat:4 }} €{% endif %}</td>
+      {% if s.baseline %}<td>{% if r.saved_minutes is not None %}{% blocktranslate with m=r.saved_minutes %}ca. {{ m }} min{% endblocktranslate %}{% endif %}</td>{% endif %}
+    </tr>
+    {% if r.unusual %}
+    <tr><td colspan="9" class="status-unclear small">
+      {% blocktranslate with d=r.unusual.delta v=r.version %}Auffällig: Version {{ v }} weicht um {{ d }} Prozentpunkte von der Vorversion ab.{% endblocktranslate %}
+      {% for dec in r.unusual.decisions %}<a class="tag" href="{% url 'web:proposal' dec.proposal_id %}">{{ dec.get_outcome_display }} #{{ dec.proposal_id }}</a>{% endfor %}
+    </td></tr>
+    {% endif %}
+    {% endfor %}
+  </table>
+  {% if s.comparison %}<p class="muted small">{% blocktranslate with new=s.comparison.new.version nn=s.comparison.new.sample old=s.comparison.old.version no=s.comparison.old.sample %}Vergleich: Version {{ new }} (n = {{ nn }}) gegen {{ old }} (n = {{ no }}).{% endblocktranslate %}</p>{% endif %}
+  <form method="post" action="{% url 'web:contribution_baseline' %}" class="btns">{% csrf_token %}
+    <input type="hidden" name="skill" value="{{ s.skill }}"><input type="hidden" name="tage" value="{{ report.days }}">
+    <label class="small">{% translate "Von Hand (Minuten)" %} <input name="manual_minutes" type="number" min="0" max="1440" size="4" value="{{ s.baseline.manual_minutes|default:'' }}" required></label>
+    <label class="small">{% translate "Prüfen (Minuten)" %} <input name="review_minutes" type="number" min="0" max="1440" size="4" value="{{ s.baseline.review_minutes|default:'' }}"></label>
+    <button class="btn">{% translate "Zeitannahme speichern" %}</button>
+    <span class="muted small">{% translate "Optional, nur deine eigene Schätzung; 0 entfernt sie." %}</span>
+  </form>
+</section>
+{% empty %}
+<section class="card"><p class="muted">{% translate "Keine Daten in diesem Zeitraum." %}</p></section>
+{% endfor %}
+{% endblock %}

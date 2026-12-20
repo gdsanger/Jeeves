@@ -328,7 +328,9 @@ Contract tests that guard these rules are named after the rule
     proposal, rebuilt by code from proposal, run and audit log (rebuilding a period gives the
     same rows), outcome and execution kept apart, the version from the run or unknown, never
     guessed; human acceptance = unchanged ÷ (unchanged + edited + rejected), no denominator
-    means "Keine Daten" (ADR 0116).
+    means "Keine Daten" (ADR 0116). The contribution report (`jeeves.orchestration.contribution`)
+    reads them; each booked call counts once, by its `run_urn` or as unallocated, never through
+    `AgentRun.cost_eur`; a time estimate only from a baseline the person typed (ADR 0117).
   - Audit entries only through `jeeves.audit.service.record()`.
   - Work starts only through `jeeves.orchestration.service` (submit, accept_event, schedules).
     Every skill or agent run carries the URN of its task (ADR 0026).
