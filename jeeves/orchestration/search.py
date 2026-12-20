@@ -169,7 +169,7 @@ def _entities(user, terms: list[str], limit: int, context: str) -> list[Hit]:
         return []
     qs = Entity.objects.filter(on_behalf_of=user, merged_into__isnull=True)
     if context:
-        qs = qs.filter(context=context)
+        qs = qs.filter(contexts__contains=[context])
     matching = Q()
     for term in terms:
         matching |= Q(identifiers__value__icontains=term)

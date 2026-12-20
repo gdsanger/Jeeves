@@ -37,7 +37,7 @@
 <section class="card">
   <h2>{% translate "Personen, Firmen, Projekte" %}<span class="count">{{ result.entities|length }}</span></h2>
   {% for hit in result.entities %}<div class="item">
-    <div class="t"><a href="{% url 'web:entity' hit.obj.pk %}">{{ hit.obj.name }}</a> <span class="tag">{{ hit.obj.get_kind_display }}</span><span class="tag ctx">{{ hit.obj.context }}</span>{% if hit.obj.state == "candidate" %} <span class="tag">{% translate "zu prüfen" %}</span>{% endif %} <span class="muted small">{% for i in hit.obj.identifiers.all|slice:":2" %}{{ i.value }} {% endfor %}</span></div>
+    <div class="t"><a href="{% url 'web:entity' hit.obj.pk %}">{{ hit.obj.name }}</a> <span class="tag">{{ hit.obj.get_kind_display }}</span>{% for label in hit.obj.contexts %}<span class="tag ctx">{{ label }}</span>{% endfor %}{% if hit.obj.state == "candidate" %} <span class="tag">{% translate "zu prüfen" %}</span>{% endif %} <span class="muted small">{% for i in hit.obj.identifiers.all|slice:":2" %}{{ i.value }} {% endfor %}</span></div>
     {% if hit.snippet %}<div class="s">{{ hit.snippet }}</div>{% endif %}
   </div>{% endfor %}
 </section>

@@ -18,7 +18,7 @@ from jeeves.orchestration import entities as service
 from jeeves.orchestration.models import Commitment
 
 ERRORS = {
-    "context": gettext_lazy("Personen und Firmen verschiedener Kontexte bleiben getrennt."),
+    "context": gettext_lazy("Bitte mindestens einen Kontext angeben."),
     "identifier_taken": gettext_lazy("Diese Kennung gehört schon zu einem anderen Eintrag."),
     "kind": gettext_lazy("Das passt nicht zur Art des Eintrags."),
     "no_connection": gettext_lazy("Die KiGis-Verbindung ist nicht aktiv."),
@@ -46,8 +46,8 @@ class EntityForm(forms.Form):
     name = forms.CharField(label=gettext_lazy("Name"), max_length=service.NAME_MAX)
     context = forms.CharField(
         label=gettext_lazy("Kontext"),
-        max_length=service.CONTEXT_MAX,
-        help_text=gettext_lazy("z. B. privat oder perculasoft. Kontexte bleiben getrennt."),
+        max_length=500,
+        help_text=gettext_lazy("z. B. perculasoft, gds. Mehrere mit Komma getrennt."),
     )
     emails = forms.CharField(
         label=gettext_lazy("Mailadressen"),
@@ -178,11 +178,7 @@ def entity_detail(request, pk: int):
         )
         return redirect("web:entity", pk=shown.pk)
     view = service.overview(entity, request.user)
-    candidates = (
-        service.listing(request.user, context=entity.context)
-        .exclude(pk=entity.pk)
-        .order_by("kind", "name")[:300]
-    )
+    candidates = service.listing(request.user).exclude(pk=entity.pk).order_by("kind", "name")[:300]
     agira_projects, agira_error = None, ""
     if entity.kind == Entity.Kind.PROJECT and "agira" in request.GET:
         answer = service.agira_projects(request.user)
@@ -223,7 +219,11 @@ def entity_action(request, pk: int, action: str):
             service.confirm(entity, by_user=request.user)
         elif action == "bearbeiten":
             service.edit(
-                entity, by_user=request.user, name=post.get("name", ""), notes=post.get("notes", "")
+                entity,
+                by_user=request.user,
+                name=post.get("name", ""),
+                notes=post.get("notes", ""),
+                contexts=post.get("contexts") if "contexts" in post else None,
             )
         elif action == "mail":
             service.add_email(entity, post.get("email", ""), by_user=request.user)

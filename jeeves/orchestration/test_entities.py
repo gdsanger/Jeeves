@@ -195,10 +195,8 @@ class ImportTests(Base):
         typed = self.entity("Anna Maier")
         self.run_import()
         self.assertEqual(Entity.objects.filter(name="Anna Maier").count(), 3)
-        self.assertEqual(
-            read.find(self.user, "perculasoft", "kigis:kontakt", "k1").name, "Anna Maier"
-        )
-        self.assertNotEqual(read.find(self.user, "perculasoft", "kigis:kontakt", "k1").pk, typed.pk)
+        self.assertEqual(read.find(self.user, "kigis:kontakt", "k1").name, "Anna Maier")
+        self.assertNotEqual(read.find(self.user, "kigis:kontakt", "k1").pk, typed.pk)
         # A mail address the person already gave an entity is a stable match.
         other = self.entity("Bernd Bauer", emails=["bernd@mueller.example"])
         contacts = [
@@ -211,14 +209,20 @@ class ImportTests(Base):
             }
         ]
         self.run_import(partner_answer(contacts=contacts, projects=[]))
-        self.assertEqual(read.find(self.user, "perculasoft", "kigis:kontakt", "k9").pk, other.pk)
+        self.assertEqual(read.find(self.user, "kigis:kontakt", "k9").pk, other.pk)
 
-    def test_each_context_keeps_its_own_entities(self):
+    def test_import_under_another_context_adds_the_label_to_the_same_entity(self):
         self.kigis()
         self.run_import(context="perculasoft")
-        self.run_import(context="privat")
-        orgs = Entity.objects.filter(kind="organization")
-        self.assertEqual(sorted(orgs.values_list("context", flat=True)), ["perculasoft", "privat"])
+        count = Entity.objects.count()
+        self.run_import(context="gds")
+        self.assertEqual(Entity.objects.count(), count)
+        org = Entity.objects.get(kind="organization")
+        self.assertEqual(org.contexts, ["perculasoft", "gds"])
+        self.assertEqual(
+            [e.pk for e in entities.listing(self.user, context="gds", kind="organization")],
+            [org.pk],
+        )
 
     def test_import_is_audited_with_counts_only(self):
         self.kigis()
@@ -269,20 +273,36 @@ class MergeTests(Base):
 
     def test_lookup_by_identifier_follows_the_merge(self):
         entities.merge(self.b, self.a, by_user=self.user)
+        self.assertEqual(read.find(self.user, "email", "anna@b.example").pk, self.a.pk)
+
+    def test_merge_and_relation_across_contexts(self):
+        # A project ordered through Perculasoft whose end customer belongs to GDS.
+        project = self.entity("GDS Crypto", kind=Entity.Kind.PROJECT, context="perculasoft")
+        customer = self.entity("Endkunde AG", kind=Entity.Kind.ORGANIZATION, context="gds")
+        entities.relate(project, "project_of", customer, by_user=self.user)
         self.assertEqual(
-            read.find(self.user, "perculasoft", "email", "anna@b.example").pk, self.a.pk
+            EntityRelation.objects.filter(entity=project, state="confirmed").count(), 1
+        )
+        other = self.entity("Anna Maier", context="gds")
+        entities.merge(other, self.a, by_user=self.user)
+        self.assertEqual(read.labels(self.a), ["gds", "perculasoft"])
+        self.assertEqual(
+            [e.pk for e in entities.listing(self.user, context="gds", kind="person")],
+            [self.a.pk],
         )
 
-    def test_no_merge_or_relation_across_contexts(self):
-        private = self.entity("Anna Maier", context="privat")
+    def test_labels_are_edited_by_the_person(self):
+        entities.edit(
+            self.a, by_user=self.user, name="Anna Maier", notes="", contexts="Perculasoft, gds"
+        )
+        self.a.refresh_from_db()
+        self.assertEqual(self.a.contexts, ["perculasoft", "gds"])
         with self.assertRaises(entities.EntityError) as ctx:
-            entities.merge(private, self.a, by_user=self.user)
+            entities.edit(self.a, by_user=self.user, name="Anna Maier", notes="", contexts=" , ")
         self.assertEqual(ctx.exception.reason, "context")
-        org = self.entity("Verein", kind=Entity.Kind.ORGANIZATION, context="privat")
-        with self.assertRaises(entities.EntityError):
-            entities.relate(self.a, "works_at", org, by_user=self.user)
-        # And no same-name suggestion across contexts either.
-        self.assertEqual(entities.suggestions(private), [])
+        entities.edit(self.a, by_user=self.user, name="Anna M.", notes="")
+        self.a.refresh_from_db()
+        self.assertEqual(self.a.contexts, ["perculasoft", "gds"])
 
     def test_split_moves_picked_rows_to_a_new_entity(self):
         mail_b = EntityIdentifier.objects.get(value="anna@b.example")
@@ -321,7 +341,6 @@ class OverviewTests(Base):
         EntityIdentifier.objects.create(
             entity=self.org,
             on_behalf_of=self.user,
-            context="perculasoft",
             scheme="kigis:partner",
             value=PARTNER,
         )
@@ -363,6 +382,19 @@ class OverviewTests(Base):
         self.assertEqual(set(totals), {"EUR", "CHF"})
         self.assertEqual(str(totals["EUR"][0]), "100.00")
         self.assertEqual(totals["EUR"][1], 1)
+
+    def test_communication_from_mailboxes_of_any_label(self):
+        MailMessage.objects.create(
+            mailbox=self.private,
+            graph_id="g3",
+            subject="Grillfest",
+            sender="anna@mueller.example",
+            received_at=timezone.now() - timedelta(days=1),
+        )
+        self.org.contexts = ["perculasoft", "privat"]
+        self.org.save()
+        view = entities.overview(self.org, self.user)
+        self.assertEqual([c["title"] for c in view["communication"]], ["Grillfest"])
 
     def test_communication_only_from_mailboxes_of_the_context(self):
         now = timezone.now()
@@ -427,7 +459,6 @@ class OverviewTests(Base):
         EntityIdentifier.objects.create(
             entity=project,
             on_behalf_of=self.user,
-            context="perculasoft",
             scheme="agira:project",
             value="25",
         )
@@ -443,9 +474,11 @@ class SearchTests(Base):
         self.entity("Anna Maier", context="perculasoft", emails=["anna@mueller.example"])
         self.entity("Anna Maier", context="privat")
         result = global_search.search("Maier", user=self.user)
-        self.assertEqual(sorted(h.obj.context for h in result.entities), ["perculasoft", "privat"])
+        self.assertEqual(
+            sorted(h.obj.contexts[0] for h in result.entities), ["perculasoft", "privat"]
+        )
         result = global_search.search("Maier", user=self.user, context_label="privat")
-        self.assertEqual([h.obj.context for h in result.entities], ["privat"])
+        self.assertEqual([h.obj.contexts for h in result.entities], [["privat"]])
         result = global_search.search("mueller.example", user=self.user)
         self.assertEqual(len(result.entities), 1)
 
@@ -516,7 +549,7 @@ class ViewTests(Base):
         )
         anna = Entity.objects.get(name="Anna")
         self.assertRedirects(response, reverse("web:entity", args=[anna.pk]))
-        self.assertEqual(anna.context, "perculasoft")
+        self.assertEqual(anna.contexts, ["perculasoft"])
         self.kigis()
         client = FakeClient(partner_answer())
         with mock.patch("jeeves.connections.tools.client_for", return_value=client):
@@ -669,12 +702,11 @@ class SharedAddressTests(Base):
             EntityIdentifier.objects.create(
                 entity=person,
                 on_behalf_of=self.user,
-                context="gds",
                 scheme="email",
                 value="ebner@gdsinfo.example",
             )
         self.import_partner(PARTNER, "GDS Crypto Services GmbH", self.ebner(1))
-        karl = read.find(self.user, "gds", "kigis:kontakt", "k-1")
+        karl = read.find(self.user, "kigis:kontakt", "k-1")
         self.assertNotIn(karl.pk, (anna.pk, bernd.pk))
 
     def test_organizations_may_share_an_address_people_may_not(self):

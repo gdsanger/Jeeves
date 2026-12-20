@@ -215,9 +215,9 @@ class MatterItem(models.Model):
 class Entity(models.Model):
     """A person, organization or project Christian deals with (ADR 0125).
 
-    One entity lives in exactly one context label (``privat``, ``perculasoft`` …): personal and
-    business contacts stay apart by default, so the same human known privately and from a
-    customer is two entities. Stable identifiers (``EntityIdentifier``) tell entities apart, a
+    An entity carries one or more context labels (``privat``, ``perculasoft``, ``gds`` …), like
+    matters and sources: a project ordered through one company for an end customer of another
+    belongs to both. Stable identifiers (``EntityIdentifier``) tell entities apart, a
     name never does: two people called "Anna Maier" stay two entities until a person merges them.
 
     A merge only points the merged entity at the one it was merged into (``merged_into``);
@@ -237,7 +237,7 @@ class Entity(models.Model):
 
     kind = models.CharField(_("Art"), max_length=12, choices=Kind.choices)
     name = models.CharField(_("Name"), max_length=200)
-    context = models.CharField(_("Kontext"), max_length=40, db_index=True)
+    contexts = models.JSONField(_("Kontexte"), default=list)
     notes = models.TextField(_("Notizen"), blank=True)
     state = models.CharField(
         _("Zustand"), max_length=10, choices=State.choices, default=State.CANDIDATE
@@ -256,7 +256,7 @@ class Entity(models.Model):
         verbose_name = _("Person, Organisation oder Projekt")
         verbose_name_plural = _("Personen, Organisationen und Projekte")
         ordering = ["name", "pk"]
-        indexes = [models.Index(fields=["on_behalf_of", "kind", "context"])]
+        indexes = [models.Index(fields=["on_behalf_of", "kind"])]
 
     def __str__(self) -> str:
         return self.name
@@ -270,14 +270,14 @@ class EntityIdentifier(models.Model):
     """A stable identifier of an entity: an id in a business application (``kigis:partner``,
     ``kigis:kontakt``, ``kigis:projekt``, ``agira:project``) or a mail address (``email``).
 
-    Unique per person, context, scheme and value, so a repeated import finds the entity it
-    created before instead of creating another one."""
+    A stable id is unique per person, scheme and value, whatever contexts the entity carries,
+    so a repeated import finds the entity it created before instead of creating another one.
+    A mail address may be shared (ADR 0125)."""
 
     entity = models.ForeignKey(Entity, on_delete=models.CASCADE, related_name="identifiers")
     on_behalf_of = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
     )
-    context = models.CharField(max_length=40)
     scheme = models.CharField(_("Art"), max_length=30)
     value = models.CharField(_("Wert"), max_length=320)
     source_urn = models.CharField(_("Herkunft"), max_length=200, blank=True)
@@ -288,10 +288,10 @@ class EntityIdentifier(models.Model):
         verbose_name_plural = _("Kennungen")
         ordering = ["scheme", "value"]
         constraints = [
-            # A stable id names one entity of a context. A mail address does not: several
-            # companies of one owner, or a company and its owner, may share one (ADR 0125).
+            # A stable id names one entity. A mail address does not: several companies of one
+            # owner, or a company and its owner, may share one (ADR 0125).
             models.UniqueConstraint(
-                fields=["on_behalf_of", "context", "scheme", "value"],
+                fields=["on_behalf_of", "scheme", "value"],
                 condition=~models.Q(scheme="email"),
                 name="entity_identifier_once",
             ),
