@@ -673,11 +673,15 @@ def _research(*, repo, question, case_text, ref, run_urn, session, cloner) -> Ou
     if not settings.ANTHROPIC_API_KEY:
         return Outcome("error", error_type="not_configured")
     choice = _choice()
+    limit_eur = Decimal(settings.JEEVES_CODE_RESEARCH_COST_LIMIT_EUR)
     try:
-        ticket = gateway.begin_agent_session(choice, skill=SKILL, run_urn=run_urn)
+        # The session cap is the upper bound a strict budget reserves (ADR 0114).
+        ticket = gateway.begin_agent_session(
+            choice, skill=SKILL, run_urn=run_urn, cap_eur=limit_eur
+        )
     except gateway.GatewayError as exc:
         return Outcome("error", error_type=exc.error_type)
-    cap_eur = min(Decimal(settings.JEEVES_CODE_RESEARCH_COST_LIMIT_EUR), gateway.budget_left_eur())
+    cap_eur = min(limit_eur, gateway.budget_left_eur(ticket))
     workdir = Path(tempfile.mkdtemp(prefix="jeeves-research-"))
     try:
         home = workdir / "home"

@@ -164,6 +164,11 @@ urlpatterns = [
     path("leitstand/", views.control_room, name="control_room"),
     path("leitstand/autonomie/", views.autonomy_toggle, name="autonomy_toggle"),
     path("leitstand/auftraege/<int:pk>/abbrechen/", views.task_cancel, name="task_cancel"),
+    path(
+        "leitstand/ki-budget/<int:pk>/abgleichen/",
+        views.ai_budget_reconcile,
+        name="ai_budget_reconcile",
+    ),
     path("upload/", views.upload, name="upload"),
     path("dateien/<int:pk>/", views.download, name="download"),
 ]
