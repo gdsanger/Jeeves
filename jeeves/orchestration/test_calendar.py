@@ -173,7 +173,7 @@ class GraphToolTests(TestCase):
     def test_pages_are_bounded(self):
         more = {"value": [graph_event()], "@odata.nextLink": m365.GRAPH_BASE + "/next"}
         graph = self.graph([more] * (m365.EVENT_PAGES_MAX + 2))
-        self.call(graph)
+        self.assertTrue(self.call(graph).structured["truncated"])
         self.assertEqual(len(self.requests), m365.EVENT_PAGES_MAX)
 
     def test_only_the_connections_calendars_are_read(self):

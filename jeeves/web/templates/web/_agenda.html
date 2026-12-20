@@ -35,7 +35,8 @@
   {% if day.empty %}<p class="muted small">{% if day.today %}{% translate "Heute steht nichts an." %}{% else %}{% translate "Morgen steht nichts an." %}{% endif %}</p>{% endif %}
   {% endfor %}
   {% if agenda.calendars %}
-  <p class="muted small">{% translate "Termine nur gelesen, alle 5 Minuten." %}{% if agenda.as_of %} {% translate "Stand" %} {{ agenda.as_of|date:"d.m. H:i" }}.{% endif %}</p>
+  <p class="muted small">{% translate "Termine nur gelesen, alle 5 Minuten." %}</p>
+  {% include "web/_freshness.html" with rows=agenda.freshness %}
   {% else %}
   <p class="muted small">{% translate "Noch kein Kalender eingerichtet: bei einer Microsoft-365-Verbindung „Werkzeuge abgleichen“ und „list_calendar_events“ als „Lesend“ einstufen." %}</p>
   {% endif %}

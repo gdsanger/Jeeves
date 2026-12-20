@@ -177,7 +177,13 @@ Contract tests that guard these rules are named after the rule
     judged at display time (ADR 0046, ADR 0053). Open invoice amounts are totalled per currency
     (`dashboard.invoice_totals`, `Decimal`), the same groups on tile, briefing and its mail,
     never added across currencies or converted; a missing currency is flagged, never defaulted
-    (ADR 0112). KiGis invoice drafts (`kigis-drafts`) are no
+    (ADR 0112). Every watch and every calendar records each attempt in `SourceSync` only through
+    `jeeves.orchestration.freshness` (last attempt, last complete success, count, completeness,
+    a safe error code); a failed read keeps the snapshot, a partial one (next page, truncated
+    calendar) resolves and deletes nothing, and freshness is judged at display time against the
+    polling interval (stale after two missed intervals, also with the worker down), per source:
+    KiGis invoices and tasks, each Agira watch, each calendar, on tile and briefing; a page view
+    never calls the source (ADR 0113). KiGis invoice drafts (`kigis-drafts`) are no
     board watch: a draft waits for Christian and counts towards "Braucht dich" (ADR 0054). Only a
     click on it previews it (`beleg_vorschau`) or proposes `beleg_senden` with the notice's
     document id, no recipient and fixed category C, in `jeeves.orchestration.kigis_drafts`; no

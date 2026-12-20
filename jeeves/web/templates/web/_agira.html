@@ -32,6 +32,7 @@
   <h3 class="sub">{% translate "Geschlossen, letzte 7 Tage" %} <span class="muted">· {{ agira.closed_count }}</span></h3>
   <ul class="agira-closed">{% for row in agira.closed %}{% with n=row.notice %}<li>{% if n.url %}<a href="{{ n.url }}" target="_blank" rel="noopener noreferrer">{{ n.title }}</a>{% else %}{{ n.title }}{% endif %} <span class="muted">{{ n.data.project }}{% if row.closed_at %} · {{ row.closed_at|date:"d.m." }}{% endif %}</span></li>{% endwith %}{% endfor %}</ul>
   {% endif %}
-  <p class="muted small">{% translate "Nur gelesen, alle 5 Minuten. Was dich braucht, steht unter „Braucht dich“." %}{% if agira.as_of %} {% translate "Stand" %} {{ agira.as_of|date:"d.m. H:i" }}.{% endif %}</p>
+  <p class="muted small">{% translate "Nur gelesen, alle 5 Minuten. Was dich braucht, steht unter „Braucht dich“." %}</p>
+  {% include "web/_freshness.html" with rows=agira.freshness %}
   {% endif %}
 </div>

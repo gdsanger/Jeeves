@@ -1,0 +1,1 @@
+{% load i18n %}{% for f in rows %}<p class="muted small freshness{% if f.warn %} warn{% endif %}">{% if f.warn %}<span class="tag late">{% translate "Hinweis" %}</span> {% endif %}<b>{{ f.label }}</b>: {{ f.message }}{% if f.path %} · <a href="{{ f.path }}">{% translate "im Leitstand ansehen" %}</a>{% endif %}</p>{% endfor %}

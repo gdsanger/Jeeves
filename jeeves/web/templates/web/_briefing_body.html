@@ -20,6 +20,8 @@
 {% if c.house.updates %}<div class="a"><span class="time">{% translate "Updates" %}</span><span><a href="{% url 'web:house' %}">{% blocktranslate count n=c.house.updates %}{{ n }} Update verfügbar{% plural %}{{ n }} Updates verfügbar{% endblocktranslate %}</a></span></div>{% endif %}
 {% with e=c.house.energy %}{% if e %}<div class="a"><span class="time">{% translate "Strom" %}</span><span><a href="{{ e.path }}">{{ e.title }}</a> <span class="muted small">{% blocktranslate with kwh=e.import_kwh %}Bezug {{ kwh }} kWh{% endblocktranslate %}{% if e.export_kwh %} · {% blocktranslate with kwh=e.export_kwh %}Einspeisung {{ kwh }} kWh{% endblocktranslate %}{% endif %}{% if e.balance %} · {% blocktranslate with s=e.balance %}Saldo {{ s }} €{% endblocktranslate %}{% endif %}</span></span></div>{% endif %}{% endwith %}
 {% endif %}
+{% if c.freshness %}<h3 class="sub">{% translate "Stand der Daten" %}</h3>
+{% for f in c.freshness %}<div class="a"><span class="time">{% if f.warn %}<span class="dot warn"></span>{% else %}·{% endif %}</span><span>{{ f.label }}: <span class="{% if f.warn %}tag late{% else %}muted small{% endif %}">{{ f.message }}</span>{% if f.path %} <a href="{{ f.path }}">{% translate "im Leitstand ansehen" %}</a>{% endif %}</span></div>{% endfor %}{% endif %}
 {% if c.health %}<h3 class="sub">{% translate "Jeeves selbst" %}</h3>
 {% for line in c.health %}<div class="a"><span class="time"><span class="dot warn"></span></span><span>{{ line }}</span></div>{% endfor %}{% endif %}
 {% endwith %}

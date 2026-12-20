@@ -43,7 +43,7 @@ SYSTEM = {
     "jeeves:notices": {
         "func": "jeeves.orchestration.jobs.poll_notices",
         "schedule_type": Schedule.MINUTES,
-        "minutes": 5,
+        "minutes": settings.JEEVES_NOTICES_INTERVAL_MINUTES,
         "cron": None,
         "args": None,
     },
@@ -67,7 +67,7 @@ SYSTEM = {
     "jeeves:calendar": {
         "func": "jeeves.orchestration.jobs.sync_calendars",
         "schedule_type": Schedule.MINUTES,
-        "minutes": 5,
+        "minutes": settings.JEEVES_CALENDAR_INTERVAL_MINUTES,
         "cron": None,
         "args": None,
     },

@@ -871,6 +871,12 @@ EVENT_FIELDS = (
 EVENT_PAGES_MAX = 3  # 300 occurrences: more than a few days ever hold; keeps the job short.
 
 
+class CalendarEntries(list):
+    """The occurrences read; ``truncated`` says Graph still had a next page (ADR 0113)."""
+
+    truncated = False
+
+
 @dataclass(frozen=True)
 class CalendarEntry:
     graph_id: str
@@ -946,11 +952,13 @@ def list_events(
         "$select": EVENT_FIELDS,
         "$orderby": "start/dateTime",
     }
-    entries: list[CalendarEntry] = []
+    entries = CalendarEntries()
     for _page in range(EVENT_PAGES_MAX):
         page = client.get(url, params=params)
         entries.extend(e for e in (_event(i) for i in page.get("value", [])) if e)
         url, params = page.get("@odata.nextLink"), None
         if not url:
             break
+    else:
+        entries.truncated = True  # Graph had more pages than one read takes (ADR 0113)
     return entries
