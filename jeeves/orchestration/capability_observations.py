@@ -145,13 +145,14 @@ def merge(source_id, target_id, *, user):
     return target
 
 
-def evidence(group, user, *, offset=0, limit=30):
-    """Return one page of confirmed checks and resolve their source links in batches."""
-    observations = list(
-        group.observations.filter(task__on_behalf_of=user, gap__on_behalf_of=user).select_related(
-            "task"
-        )[offset : offset + limit]
-    )
+def evidence(group, user, *, offset=0, limit=30, ids=None):
+    """Return one page or selected confirmed checks and resolve their source links in batches."""
+    query = group.observations.filter(
+        task__on_behalf_of=user, gap__on_behalf_of=user
+    ).select_related("task")
+    if ids is not None:
+        query = query.filter(pk__in=ids)
+    observations = list(query[offset : offset + limit])
     rows = [(observation, source_urn(observation.task)) for observation in observations]
     sources = {}
     for kind, model in capability_checks.SOURCES.items():

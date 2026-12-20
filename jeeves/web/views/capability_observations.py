@@ -10,6 +10,7 @@ from django.urls import reverse
 from django.utils.translation import gettext as _
 from django.views.decorators.http import require_POST, require_safe
 
+from jeeves.orchestration import capability_assessments as assessments
 from jeeves.orchestration import capability_observations as observations
 from jeeves.orchestration.models import CapabilityGap, Task
 
@@ -74,10 +75,12 @@ def detail(request, pk):
         request.GET.get("seite")
     )
     rows = observations.evidence(group, request.user, offset=(page.number - 1) * per_page)
-    for row in rows:
-        row["url"] = (
-            reverse(SOURCE_URLS[row["kind"]], args=[row["source"].pk]) if row["source"] else ""
-        )
+    _source_links(rows)
+    task = assessments.latest(group, request.user)
+    result = task.result if task is not None and task.status == Task.Status.DONE else {}
+    refs = result.get("impact", {}).get("observation_ids", [])
+    supporting = observations.evidence(group, request.user, ids=refs) if refs else []
+    _source_links(supporting)
     return render(
         request,
         "web/capability_gap.html",
@@ -85,14 +88,37 @@ def detail(request, pk):
             "group": group,
             "rows": rows,
             "page": page,
-            "source_count": group.observations.filter(task__on_behalf_of=request.user)
-            .order_by()
-            .values("task__origin_urn")
-            .distinct()
-            .count(),
+            "frequency": assessments.frequency(group),
+            "window_days": assessments.WINDOW_DAYS,
+            "assessment": result,
+            "assessment_running": task is not None and task.status in Task.OPEN,
+            "assessment_failed": task is not None
+            and task.status
+            in (
+                Task.Status.FAILED,
+                Task.Status.CANCELLED,
+            ),
+            "assessment_stale": bool(result) and assessments.is_stale(group, result),
+            "supporting": supporting,
             "targets": observations.groups(request.user).exclude(pk=group.pk),
         },
     )
+
+
+def _source_links(rows):
+    for row in rows:
+        row["url"] = (
+            reverse(SOURCE_URLS[row["kind"]], args=[row["source"].pk]) if row["source"] else ""
+        )
+
+
+@login_required
+@require_POST
+def assess(request, pk):
+    group = get_object_or_404(CapabilityGap, pk=pk, on_behalf_of=request.user)
+    if group.merged_into_id is None and assessments.start(group.pk, user=request.user) is None:
+        messages.error(request, _("Für die Bewertung fehlt ein bestätigter Befund."))
+    return redirect("web:capability_gap", pk=group.merged_into_id or group.pk)
 
 
 @login_required

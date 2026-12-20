@@ -136,7 +136,7 @@ def assess(data, evidence, catalogue):
 
 
 @transaction.atomic
-def _finish(task, *, result=None, error=""):
+def finish(task, *, result=None, error=""):
     current = Task.objects.select_for_update().get(pk=task.pk)
     if current.status != Task.Status.RUNNING or current.attempts != task.attempts:
         return  # Keep a cancellation or a newer attempt intact.
@@ -153,11 +153,11 @@ def run(task):
     urn = URN.parse(task.origin_urn)
     source = source_for(urn.type, int(urn.id), task.on_behalf_of)
     if source is None:
-        _finish(task, error="source_missing")
+        finish(task, error="source_missing")
         return
     evidence = _evidence(source, task.inputs.get("hint", ""))
     if not any(len(text) >= 12 for text in evidence.values()):
-        _finish(task, result={"status": "unclear"})
+        finish(task, result={"status": "unclear"})
         return
     try:
         catalogue = {item["id"]: item for item in capabilities.snapshot()["capabilities"]}
@@ -178,15 +178,15 @@ def run(task):
             run_urn=task.urn,
         )
     except gateway.GatewayError as exc:
-        _finish(task, error=exc.error_type or "model_error")
+        finish(task, error=exc.error_type or "model_error")
         return
     except capabilities.InvalidCatalogue:
-        _finish(task, error="catalogue_invalid")
+        finish(task, error="catalogue_invalid")
         return
     except TimeoutException:
-        _finish(task, error="timeout")
+        finish(task, error="timeout")
         raise
     except Exception:
-        _finish(task, error="check_failed")
+        finish(task, error="check_failed")
         raise
-    _finish(task, result=assess(answer.data, evidence, catalogue))
+    finish(task, result=assess(answer.data, evidence, catalogue))
