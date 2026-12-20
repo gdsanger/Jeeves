@@ -84,6 +84,7 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0114](0114-budget-reservations.md) | Budget reservations: parallel calls cannot spend the same remaining budget | Proposed |
 | [0115](0115-reproducible-installations-with-uv-lock.md) | Reproducible installations from one uv lock | Proposed |
 | [0113](0113-source-freshness.md) | Every watch and calendar records its reads; tiles and briefing show how fresh each one is | Proposed |
+| [0116](0116-decisions-by-skill-version.md) | Decisions are measured per proposal and skill version | Proposed |
 | [0112](0112-invoice-totals-per-currency.md) | Open invoice totals per currency, never added across currencies | Proposed |
 | [0111](0111-long-pages-and-texts-to-copy.md) | Long web pages reach prompts as excerpts; the case worker drafts texts to copy | Proposed |
 | [0110](0110-new-case-without-a-subject.md) | Christian starts a case himself ("Neuer Fall"), with instruction, files and labels | Proposed |
