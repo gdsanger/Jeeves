@@ -1,7 +1,14 @@
-{% load i18n %}<div id="needs" class="card {% if open_count %}needs{% endif %}" hx-get="{% url 'web:live_needs' %}" hx-trigger="every 15s" hx-swap="outerHTML">
-  <h2>{% translate "Braucht dich" %}<span class="count">{{ open_count }}</span></h2>
-  {% for proposal in open_proposals %}{% include "web/_proposal_item.html" with proposal=proposal only %}{% endfor %}
-  {% for notice in open_notices %}{% include "web/_notice_item.html" with notice=notice csrf_token=csrf_token only %}{% endfor %}
-  {% if not open_count %}<p class="muted">{% translate "Nichts offen. Alles erledigt." %}</p>{% endif %}
-  {% if proposal_count > open_proposals|length or notice_count > open_notices|length %}<p class="small"><a href="{% url 'web:inbox' %}">{% blocktranslate with n=open_count %}Alle {{ n }} anzeigen{% endblocktranslate %}</a></p>{% endif %}
+{% load i18n %}<div id="needs" class="card {% if decisions.count %}needs{% endif %}" data-fold="needs" hx-get="{% url 'web:live_needs' %}" hx-trigger="every 15s" hx-swap="outerHTML">
+  <h2>{% translate "Braucht dich" %}<span class="count">{{ decisions.count }}</span></h2>
+  {% with first=decisions.first %}{% if first %}
+  <div class="next-decision">
+    <a class="btn primary" href="{{ first.path }}" data-next-decision{% if first.kind == "notice" and first.notice.url and first.notice.source != "health" %} target="_blank" rel="noopener noreferrer"{% endif %}>{% translate "Als Nächstes" %}: {{ first.title|truncatechars:70 }}</a>
+    {% if first.expiring %}<span class="tag cat-C">{% blocktranslate with t=first.proposal.expires_at|time:"H:i" %}Freigabe endet {{ t }}{% endblocktranslate %}</span>{% elif first.urgent %}<span class="tag cat-C">{% translate "Störung" %}</span>{% endif %}
+  </div>
+  {% endif %}{% endwith %}
+  {% for item in decisions.items %}
+    {% if item.kind == "proposal" %}{% include "web/_proposal_item.html" with proposal=item.proposal expiring=item.expiring back="start" only %}{% else %}{% include "web/_notice_item.html" with notice=item.notice urgent=item.urgent csrf_token=csrf_token only %}{% endif %}
+  {% endfor %}
+  {% if not decisions.count %}<p class="muted">{% translate "Nichts offen. Alles erledigt." %}</p>{% endif %}
+  {% if decisions.count > decisions.items|length %}<p class="small"><a href="{% url 'web:inbox' %}">{% blocktranslate with n=decisions.count %}Alle {{ n }} anzeigen{% endblocktranslate %}</a></p>{% endif %}
 </div>

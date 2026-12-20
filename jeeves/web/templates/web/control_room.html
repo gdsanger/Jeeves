@@ -19,6 +19,19 @@
   <p class="muted small">{% translate "Push-Nachrichten auf Handy und Desktop: nur Neues unter „Braucht dich“, Störungen und Fälliges, mit Ruhezeit." %}</p>
   <div class="btns"><a class="btn" href="{% url 'web:push' %}">{% translate "Einstellen" %}</a></div>
 </section>
+<section class="card" id="systeme">
+  <h2>{% translate "Systeme" %}</h2>
+  <div class="sys">
+    <div><span class="dot {{ systems.ai }}"></span>{% translate "KI (Claude)" %}</div>
+    {% for c in systems.connections %}<div><span class="dot {{ c.state }}"></span>{{ c.name }}</div>{% endfor %}
+    <div title="{% translate 'Letzte erfolgreiche Datenbank-Sicherung' %}"><span class="dot {{ systems.backup.state }}"></span>{% translate "Datensicherung" %} · {% if systems.backup.last_success %}{{ systems.backup.last_success|date:"d.m. H:i" }}{% elif systems.backup.state == "off" %}{% translate "nicht eingerichtet" %}{% else %}{% translate "noch keine" %}{% endif %}</div>
+  </div>
+  <p class="muted small">{% translate "Grün: zuletzt erfolgreich · Gelb: letzter Aufruf fehlgeschlagen · Grau: in 24 Stunden nicht benutzt" %}</p>
+  <div class="costs">
+    <div><b>{{ systems.cost_today|floatformat:2 }} €</b><span>{% translate "KI-Kosten heute" %}</span></div>
+    <div><b>{{ systems.cost_month|floatformat:2 }} €</b><span>{% blocktranslate with budget=systems.budget %}diesen Monat · Budget {{ budget }} €{% endblocktranslate %}</span></div>
+  </div>
+</section>
 <section class="card {% if health.state == 'error' %}needs{% endif %}" id="gesundheit">
   <h2>{% translate "Gesundheit" %}<span class="muted small" style="margin-left:auto;letter-spacing:0;text-transform:none">{% if health.checked_at %}{% blocktranslate with when=health.checked_at|date:"d.m. H:i" %}geprüft {{ when }}{% endblocktranslate %}{% else %}{% translate "noch nicht geprüft" %}{% endif %}</span></h2>
   {% if health.stale %}<p class="status-error">{% translate "Die Prüfungen sind seit über 30 Minuten nicht gelaufen. Vermutlich läuft der Worker nicht; dann bleiben auch Mail-Abruf, Index und Zeitpläne stehen. Auf dem Server: jc ps, jc logs worker." %}</p>{% endif %}

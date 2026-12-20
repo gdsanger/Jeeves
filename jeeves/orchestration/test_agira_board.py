@@ -306,7 +306,7 @@ class TileViewTests(TestCase):
                 notices.poll_watch(watch, on_behalf_of=self.user)
         home = self.client.get(reverse("web:home"))
         self.assertContains(home, f'hx-get="{reverse("web:live_agira")}"')
-        self.assertEqual(home.context["open_count"], 0)
+        self.assertEqual(home.context["decisions"]["count"], 0)
         live = self.client.get(reverse("web:live_agira"))
         self.assertNotContains(live, "<html")
         self.assertContains(live, f'href="{BASE}/claude-queue/9/"')

@@ -19,7 +19,7 @@ No model is called here.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 from django.db import transaction
 from django.db.models import F, Q
@@ -250,6 +250,17 @@ def due(user, day: date) -> list[Commitment]:
         _open(user)
         .filter(status=Commitment.Status.CONFIRMED, due_on__isnull=False, due_on__lte=day)
         .exclude(sent_mail__status__in=SentMail.OPEN)
+        .order_by("due_on", "pk")
+    )
+
+
+def upcoming(user, days: int = 7) -> list[Commitment]:
+    """Confirmed open promises due within ``days`` (overdue included), soonest first, for the
+    home page (ADR 0122). Undated or unconfirmed ones stay on the review list."""
+    until = timezone.localdate() + timedelta(days=days)
+    return list(
+        _open(user)
+        .filter(status=Commitment.Status.CONFIRMED, due_on__isnull=False, due_on__lte=until)
         .order_by("due_on", "pk")
     )
 

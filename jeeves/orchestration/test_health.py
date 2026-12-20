@@ -391,7 +391,9 @@ class RobustnessAndDisplayTests(HealthTestCase):
         self.assertContains(page, 'id="gesundheit"')
         self.assertContains(page, "Anmeldung abgelaufen")
         home = self.client.get(reverse("web:home"))
-        self.assertContains(home, "Auffälligkeit")
+        # A compact warning on the home page; details in the control room (ADR 0122).
+        self.assertContains(home, "Anmeldung abgelaufen")
+        self.assertContains(home, 'href="/leitstand/#systeme"')
 
 
 class HealthChecksOnlyLookContract(TestCase):

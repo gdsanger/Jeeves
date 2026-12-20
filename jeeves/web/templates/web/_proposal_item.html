@@ -1,7 +1,8 @@
 {% load i18n %}<div class="item">
-  <a class="t" href="{% url 'web:proposal' proposal.pk %}">{{ proposal.title }}</a>
+  <a class="t" href="{% url 'web:proposal' proposal.pk %}{% if back %}?von={{ back }}{% endif %}">{{ proposal.title }}</a>
   <div class="s">{{ proposal.summary|truncatechars:160 }}</div>
-  <span class="tag cat-{{ proposal.category }}">{{ proposal.category }}</span>
+  <span class="tag cat-{{ proposal.category }}">{{ proposal.category }}</span>{% if expiring %}
+  <span class="tag cat-C">{% blocktranslate with t=proposal.expires_at|time:"H:i" %}Freigabe endet {{ t }}{% endblocktranslate %}</span>{% endif %}
   <span class="tag status-{{ proposal.status }}">{{ proposal.get_status_display }}</span>
   {% for ctx in proposal.contexts %}<span class="tag ctx">{{ ctx }}</span>{% endfor %}
   <span class="muted small">{{ proposal.skill }} · {{ proposal.created_at|date:"d.m. H:i" }}</span>

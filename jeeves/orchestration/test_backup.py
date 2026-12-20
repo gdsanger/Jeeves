@@ -12,6 +12,7 @@ from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import SimpleTestCase, TestCase, override_settings
+from django.urls import reverse
 from django.utils import timezone
 from django_q.exceptions import TimeoutException
 
@@ -330,7 +331,8 @@ class BackupStatusTests(TestCase):
     def test_home_shows_backup_line(self):
         user = get_user_model().objects.create_user(settings.JEEVES_PRINCIPAL_USERNAME)
         self.client.force_login(user)
-        response = self.client.get("/")
+        # The backup line lives in the control room's "Systeme" section (ADR 0122).
+        response = self.client.get(reverse("web:control_room"))
         self.assertContains(response, "Datensicherung")
         self.assertContains(response, "noch keine")
 

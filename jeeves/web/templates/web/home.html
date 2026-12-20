@@ -1,63 +1,44 @@
 {% extends "web/base.html" %}{% load i18n %}
 {% block main_class %}dashboard{% endblock %}
 {% block content %}
-<p class="greet serif">{{ greeting }}, <b>{{ user.get_short_name|default:user.username }}</b>.{% if not open_count and not core.working %} {% translate "Es ist alles vorbereitet." %}{% endif %}</p>
+<p class="greet serif">{{ greeting }}, <b>{{ user.get_short_name|default:user.username }}</b>.{% if not decisions.count and not core.working %} {% translate "Es ist alles vorbereitet." %}{% endif %}</p>
 
+{# Daily workspace (ADR 0122): first column = decide, second = today, third = system. On a phone the columns stack in this order, so the next decision is at the top. #}
 <section class="col">
-  {% include "web/_briefing.html" with briefing=briefing csrf_token=csrf_token only %}
   {% include "web/_needs.html" %}
-  <div class="card">
+  {% include "web/_briefing.html" with briefing=briefing csrf_token=csrf_token only %}
+  {% include "web/_day_plan.html" with plan=day_plan only %}
+  <div id="todo-capture" class="card" data-fold="todos">
     <h2><a href="{% url 'web:todos' %}" style="color:inherit;text-decoration:none">{% translate "Aufgaben" %}</a>{% if todo_count %}<span class="count">{{ todo_count }}</span>{% endif %}</h2>
     {% include "web/_todo_capture.html" with next="home" rows=2 csrf_token=csrf_token only %}
   </div>
-  {% include "web/_day_plan.html" with plan=day_plan only %}
+</section>
+
+<section class="col">
   {% include "web/_agenda.html" with agenda=agenda only %}
+  {% include "web/_promises.html" with promises=promises only %}
+  {% include "web/_done.html" with done=done only %}
   {% include "web/_info.html" with info=info csrf_token=csrf_token only %}
   {% include "web/_matters_board.html" with board=matters_board csrf_token=csrf_token only %}
 </section>
 
 <section class="col">
   {% include "web/_core.html" %}
-  {% include "web/_autonomy.html" %}
-  <div class="card now">
+  {% if now.suggestion %}<div id="now" class="card now" data-fold="now">
     <h2>{% translate "Jetzt gerade" %}</h2>
-    {% if now.suggestion %}{% with s=now.suggestion %}
+    {% with s=now.suggestion %}
       <div class="big serif">{{ s.label }}</div>
       <div class="why">{% if s.reason %}{{ s.reason }}{% else %}{% translate "Für deine zuletzt abgelegte Datei." %}{% endif %}</div>
       <div class="btns">
         <form method="post" action="{% url 'web:suggestion_accept' s.pk %}">{% csrf_token %}<button class="btn ok">{% translate "Ja, bitte" %}</button></form>
         <form method="post" action="{% url 'web:suggestions_dismiss' s.pk %}">{% csrf_token %}<button class="btn no">{% translate "Nicht jetzt" %}</button></form>
       </div>
-    {% endwith %}{% elif now.proposal %}{% with p=now.proposal %}
-      <div class="big serif">{{ p.title }}</div>
-      <div class="why">{{ p.summary|truncatechars:180 }}</div>
-      <div class="btns"><a class="btn ok" href="{% url 'web:proposal' p.pk %}">{% translate "Ansehen und entscheiden" %}</a></div>
-    {% endwith %}{% else %}
-      <p class="muted">{% translate "Im Moment gibt es nichts, was ich dir vorschlagen würde." %}</p>
-    {% endif %}
-  </div>
+    {% endwith %}
+  </div>{% endif %}
   {% include "web/_quick.html" with quick_actions=quick_actions upload_file_id=upload_form.file.id_for_label case_form=case_form csrf_token=csrf_token only %}
-</section>
-
-<section class="col">
+  {% include "web/_status.html" with status=status only %}
   {% include "web/_running.html" %}
-  <div class="card">
-    <h2>{% translate "Systeme" %}</h2>
-    <div class="sys">
-      <div><span class="dot {{ systems.ai }}"></span>{% translate "KI (Claude)" %}</div>
-      {% for c in systems.connections %}<div><span class="dot {{ c.state }}"></span>{{ c.name }}</div>{% endfor %}
-      <div title="{% translate 'Letzte erfolgreiche Datenbank-Sicherung' %}"><span class="dot {{ systems.backup.state }}"></span>{% translate "Datensicherung" %} · {% if systems.backup.last_success %}{{ systems.backup.last_success|date:"d.m. H:i" }}{% elif systems.backup.state == "off" %}{% translate "nicht eingerichtet" %}{% else %}{% translate "noch keine" %}{% endif %}</div>
-    </div>
-    {% with h=systems.health %}<div class="health-sum">
-      <a href="{% url 'web:control_room' %}#gesundheit"><span class="dot {% if h.state == 'error' %}red{% else %}{{ h.state }}{% endif %}"></span>{% translate "Gesundheit" %} · {% if h.stale %}{% translate "Prüfungen laufen nicht (Worker?)" %}{% elif not h.checked_at %}{% translate "noch nicht geprüft" %}{% elif h.problems %}{% blocktranslate count n=h.problems|length %}{{ n }} Auffälligkeit{% plural %}{{ n }} Auffälligkeiten{% endblocktranslate %}{% else %}{% translate "alles in Ordnung" %}{% endif %}</a>
-      {% for r in h.problems|slice:":4" %}<div class="small"><span class="dot {% if r.state == 'error' %}red{% else %}warn{% endif %}"></span>{{ r.label }}: {{ r.reason }}</div>{% endfor %}
-    </div>{% endwith %}
-    <p class="muted small">{% translate "Grün: zuletzt erfolgreich · Gelb: letzter Aufruf fehlgeschlagen · Grau: in 24 Stunden nicht benutzt" %}</p>
-    <div class="costs">
-      <div><b>{{ systems.cost_today|floatformat:2 }} €</b><span>{% translate "KI-Kosten heute" %}</span></div>
-      <div><b>{{ systems.cost_month|floatformat:2 }} €</b><span>{% blocktranslate with budget=systems.budget %}diesen Monat · Budget {{ budget }} €{% endblocktranslate %}</span></div>
-    </div>
-  </div>
+  {% include "web/_autonomy.html" %}
   {% include "web/_agira.html" with agira=agira only %}
   {% include "web/_kigis.html" with kigis=kigis only %}
 </section>

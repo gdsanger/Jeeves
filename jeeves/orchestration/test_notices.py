@@ -194,7 +194,7 @@ class NoticeViewTests(TestCase):
         self.assertContains(response, 'href="https://agira.example.com/claude-queue/769/"')
         self.assertContains(response, 'href="https://github.com/o/r/pull/43"')
         self.assertContains(response, "Hinweis aus Agira Agent Queue")
-        self.assertEqual(response.context["open_count"], 1)
+        self.assertEqual(response.context["decisions"]["count"], 1)
         self.assertNotContains(response, "Nichts offen. Alles erledigt.")
 
     def test_needs_card_refreshes_itself(self):
@@ -202,7 +202,7 @@ class NoticeViewTests(TestCase):
         self.assertContains(home, f'hx-get="{reverse("web:live_needs")}"')
         live = self.client.get(reverse("web:live_needs"))
         self.assertContains(live, "Abhol- und Quittungs-API")
-        self.assertEqual(live.context["open_count"], 1)
+        self.assertEqual(live.context["decisions"]["count"], 1)
         Notice.objects.update(resolved_at="2026-12-13T08:00:00Z")
         live = self.client.get(reverse("web:live_needs"))
         self.assertContains(live, "Nichts offen. Alles erledigt.")

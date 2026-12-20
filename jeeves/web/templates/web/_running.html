@@ -1,4 +1,4 @@
-{% load i18n %}<div id="running" class="card" hx-get="{% url 'web:live_running' %}" hx-trigger="every 15s" hx-swap="outerHTML">
+{% load i18n %}<div id="running" class="card" data-fold="running" hx-get="{% url 'web:live_running' %}" hx-trigger="every 15s" hx-swap="outerHTML">
   <h2>{% translate "Läuft gerade" %}</h2>
   {% for row in running %}{% with task=row.task run=row.agent_run %}
   <div class="run">

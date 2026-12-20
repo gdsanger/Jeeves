@@ -1,4 +1,4 @@
-{% load i18n %}<div id="day-plan" class="card day-plan" hx-get="{% url 'web:day_plan_card' %}" hx-trigger="every 120s" hx-swap="outerHTML">
+{% load i18n %}<div id="day-plan" class="card agenda day-plan" data-fold="day-plan" hx-get="{% url 'web:day_plan_card' %}" hx-trigger="every 120s" hx-swap="outerHTML">
   <h2><a href="{% url 'web:day_plan' %}" style="color:inherit;text-decoration:none">{% translate "Heute planen" %}</a></h2>
   {% if plan.stale %}<p class="small"><span class="tag late">{% translate "Hinweis" %}</span> {% if plan.no_calendar %}{% translate "Kein Kalender eingerichtet: Prioritäten ohne Zeiten." %}{% else %}{% translate "Kalender nicht aktuell: Prioritäten ohne genaue Zeiten." %}{% endif %}</p>{% endif %}
   {% for row in plan.priorities %}{% with t=row.candidate.todo %}

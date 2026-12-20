@@ -265,7 +265,7 @@ class TileViewTests(TestCase):
         self.assertContains(live, 'href="https://kigis.example.com/aufgaben/T-0002/"')
         self.assertContains(live, "Dokumente nach Serverumzug prüfen")
         # Not under "Braucht dich".
-        self.assertEqual(home.context["open_count"], 0)
+        self.assertEqual(home.context["decisions"]["count"], 0)
 
     def test_other_users_board_is_not_shown(self):
         Notice.objects.create(

@@ -1,6 +1,7 @@
 {% extends "web/base.html" %}{% load i18n jeeves_text %}
 {% block title %}{{ proposal.title }} · Jeeves{% endblock %}
 {% block content %}
+{% if back_home %}<p class="small"><a href="{% url 'web:home' %}#needs" data-back-home>← {% translate "Zurück zur Übersicht" %}</a>{% if proposal.status not in open_states %} <span class="muted">{% translate "Dort ist der Vorschlag nicht mehr offen." %}</span>{% endif %}</p>{% endif %}
 <section class="card {% if proposal.status in open_states %}needs{% endif %}">
   <h2>{% translate "Vorschlag" %} <span class="tag cat-{{ proposal.category }}">{{ proposal.category }}</span></h2>
   <div class="item">

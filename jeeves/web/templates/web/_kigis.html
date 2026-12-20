@@ -1,4 +1,4 @@
-{% load i18n %}<div id="kigis" class="card kigis{% if kigis.invoice_overdue %} late{% endif %}" hx-get="{% url 'web:live_kigis' %}" hx-trigger="every 60s" hx-swap="outerHTML">
+{% load i18n %}<div id="kigis" data-fold="kigis" class="card kigis{% if kigis.invoice_overdue %} late{% endif %}" hx-get="{% url 'web:live_kigis' %}" hx-trigger="every 60s" hx-swap="outerHTML">
   <h2>{% translate "KiGis" %}{% if kigis.invoice_overdue %}<span class="count" title="{% translate 'Überfällige Rechnungen' %}">{{ kigis.invoice_overdue }}</span>{% endif %}</h2>
   {% if not kigis.configured and not kigis.invoice_count and not kigis.task_count %}
   <p class="muted small">{% translate "Noch nicht eingerichtet: Verbindung „kigis“ anlegen und die Werkzeuge „belege_suchen“ und „aufgaben_suchen“ als „Lesend“ einstufen." %}</p>

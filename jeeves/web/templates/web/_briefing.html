@@ -1,4 +1,4 @@
-{% load i18n %}{% if briefing and not briefing.read_at %}<div class="card agenda briefing">
+{% load i18n %}{% if briefing and not briefing.read_at %}<div id="briefing" class="card agenda briefing" data-fold="briefing">
   <h2><a href="{% url 'web:briefing' %}" style="color:inherit;text-decoration:none">{% translate "Morgen-Briefing" %}</a> <span class="muted small">· {{ briefing.created_at|date:"H:i" }}</span></h2>
   {% include "web/_briefing_body.html" with briefing=briefing only %}
   <div class="btns">

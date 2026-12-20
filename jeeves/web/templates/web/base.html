@@ -18,8 +18,9 @@
 <script src="{% static 'jeeves/push.js' %}" defer></script>
 <script src="{% static 'jeeves/nav.js' %}" defer></script>
 <script src="{% static 'jeeves/copy.js' %}" defer></script>
+<script src="{% static 'jeeves/workspace.js' %}" defer></script>
 </head>
-<body class="{% if autonomy_paused %}halted{% endif %}" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
+<body class="{% if autonomy_paused %}halted{% endif %}" data-fold-label="{% translate 'Ein- oder ausklappen' %}" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
 <header>
   <a class="brand" href="{% url 'web:home' %}">
     <svg width="34" height="22" viewBox="0 0 34 22" aria-hidden="true"><path d="M2 3 L14 9 L14 13 L2 19 Z M32 3 L20 9 L20 13 L32 19 Z" fill="#c9a25a"/><rect x="13" y="7.5" width="8" height="7" rx="2" fill="#e6c784"/></svg>

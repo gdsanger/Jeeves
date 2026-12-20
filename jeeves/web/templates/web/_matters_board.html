@@ -1,4 +1,4 @@
-{% load i18n %}<div id="vorgaenge" class="card" hx-get="{% url 'web:live_matters' %}" hx-trigger="every 120s" hx-swap="outerHTML">
+{% load i18n %}<div id="vorgaenge" class="card" data-fold="matters" hx-get="{% url 'web:live_matters' %}" hx-trigger="every 120s" hx-swap="outerHTML">
   <h2><a href="{% url 'web:matters' %}" style="color:inherit;text-decoration:none">{% translate "Vorgänge" %}</a>{% if board.suggested_count %}<span class="count">{{ board.suggested_count }}</span>{% endif %}</h2>
   {% for r in board.suggested %}
   <div class="item">

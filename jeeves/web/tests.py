@@ -157,7 +157,11 @@ class WebTests(TestCase):
         response = self.client.post(reverse("web:proposal_reject", args=[p.pk]), follow=True)
         self.assertContains(response, "Erledigt.")
         self.assertEqual(Proposal.objects.get().status, Proposal.Status.DISMISSED)
-        self.assertNotContains(self.client.get(reverse("web:home")), p.title)
+        # Gone from "Braucht dich"; it is listed under "Heute erledigt" instead (ADR 0122).
+        home = self.client.get(reverse("web:home"))
+        self.assertEqual(home.context["decisions"]["count"], 0)
+        self.assertNotContains(self.client.get(reverse("web:live_needs")), p.title)
+        self.assertContains(self.client.get(reverse("web:live_done")), p.title)
 
     def test_discard_of_a_pending_proposal_is_refused(self):
         p = self.proposal()
@@ -297,8 +301,9 @@ class WebTests(TestCase):
     def test_dashboard_shows_core_state_and_systems(self):
         response = self.client.get(reverse("web:home"))
         self.assertContains(response, "Zu Diensten")
-        self.assertContains(response, "KI (Claude)")
         self.assertContains(response, "Not-Aus")
+        # Details moved to the control room (ADR 0122).
+        self.assertContains(self.client.get(reverse("web:control_room")), "KI (Claude)")
         self.proposal()
         self.assertContains(self.client.get(reverse("web:live_core")), "Braucht dich")
         self.client.post(reverse("web:autonomy_toggle"), {"paused": "1", "next": "home"})

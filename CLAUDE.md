@@ -355,6 +355,12 @@ Contract tests that guard these rules are named after the rule
     only if the person allowed it. Blocks the person fixed (`DayPlanPin`) survive every
     recalculation; with a stale or missing calendar the plan shows priorities without times
     (ADR 0121).
+  - The home page is a daily workspace (ADR 0122): what to decide first is ranked only by
+    `jeeves.orchestration.workspace` (approvals ending today, then failures of Jeeves itself and
+    Sentry, then the rest, oldest first), the first item is one click; diagnostics live in the
+    control room, the home page keeps a compact warning and the sources that are not fresh. A
+    polled refresh never replaces a card that holds the focus or changed input; folding cards is
+    a per-browser choice, never stored on the server.
   - Following up on sent mail lives only in `jeeves.orchestration.follow_ups`: Sent Items are
     read from a baseline, code (never a model) decides whether a mail waits for an answer (one
     To recipient, a question or request), an answer in the same thread ends the wait, an
