@@ -15,7 +15,11 @@ Only this module starts it:
 - **by a click** on "Bis zur Lösung bearbeiten" on an open todo (ADR 0104): the todo is the
   case. The person may pick a mailbox and the one recipient a mail may go to; the recipients
   offered to pick from are found by code (names in the todo matched against known
-  correspondents), the click is the person's choice. Never started by itself.
+  correspondents), the click is the person's choice. Never started by itself;
+- **by "Neuer Fall"** (ADR 0110): Christian types what the case worker should do, gives files
+  and context labels, and no mail, file or todo is needed. Code keeps it as a ``CaseBrief``
+  (``jeeves:case:<id>``), the case's subject; its files are stored and indexed the usual way.
+  The case worker gets the text as instructions, never as a target.
 
 Its inputs are built by code from the unclear proposal: the mail or file, the mail's
 attachments, what the first run made of it. The mail and the files it names are the case
@@ -37,6 +41,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import transaction
+from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from jeeves.agents import casework as agent_casework
@@ -45,12 +50,15 @@ from jeeves.approvals import service as approvals
 from jeeves.approvals.models import Proposal
 from jeeves.connections.models import Mailbox, MailMessage, SentMail
 from jeeves.context import matters as context_matters
+from jeeves.context import service as context
+from jeeves.context.models import Source
 from jeeves.core.urn import URN, InvalidURN
 from jeeves.skills.models import SkillRun, WebSource
+from jeeves.storage import service as storage
 from jeeves.storage.models import Upload
 
-from . import sentry, todos, unclear
-from .models import Task, Todo
+from . import sentry, service, todos, unclear
+from .models import CaseBrief, Task, Todo
 from .service import OfferError, agent_run_of, submit
 
 CASE_AGENT = "case-worker"
@@ -414,6 +422,143 @@ def start_todo(
             origin_urn=str(todo.urn),
             contexts=inputs.get("contexts", []),
         )
+
+
+# ---------------------------------------------------------------------------
+# A case Christian starts himself (ADR 0110)
+
+
+BRIEF_MAX = 4000
+BRIEF_TITLE_MAX = 80
+BRIEF_FILES_MAX = 10
+BRIEF_LABELS_MAX = 20
+
+
+def _brief_title(text: str) -> str:
+    first = next((line for line in text.splitlines() if line.strip()), "")
+    title = _short(first, BRIEF_TITLE_MAX)
+    return title if len(_short(first, 1000)) <= BRIEF_TITLE_MAX else title.rstrip() + " …"
+
+
+def _store_files(files, *, by_user, contexts: list[str], case_urn: str) -> tuple[list, list]:
+    """Store and index the person's files the usual way (as on a matter, ADR 0084): no skill
+    is offered for them, the case already says what to do. Returns ``(uploads, refused)``."""
+    uploads, refused = [], []
+    for uploaded in list(files)[:BRIEF_FILES_MAX]:
+        name = (getattr(uploaded, "name", "") or "datei").rsplit("/", 1)[-1]
+        try:
+            upload, created = storage.store(uploaded, uploaded_by=by_user)
+        except storage.UploadRejected as exc:
+            refused.append((name, exc.reason))
+            continue
+        urn = str(upload.urn)
+        source = Source.objects.filter(urn=urn).first()
+        if source is None or source.status != Source.Status.REMOVED:
+            service.index_upload(upload)
+        if created:
+            service.accept_event(
+                source="upload",
+                external_id=f"{upload.sha256}:{timezone.now().isoformat()}",
+                type="upload.received",
+                on_behalf_of=by_user,
+                object_urn=urn,
+                payload={
+                    "filename": upload.original_name,
+                    "content_type": upload.content_type,
+                    "case": case_urn,
+                },
+                contexts=contexts,
+            )
+        if all(u["urn"] != urn for u in uploads):
+            uploads.append({"urn": urn, "name": _short(upload.original_name, 255) or "datei"})
+    return uploads, refused
+
+
+def brief_inputs(brief: CaseBrief) -> dict:
+    """The case worker's inputs for a case Christian started, built by code."""
+    inputs: dict = {
+        "subject_urn": str(brief.urn),
+        "case_urn": str(brief.urn),
+        "title": _short(brief.title, 200),
+        "text": str(brief.text or "")[:BRIEF_MAX],
+    }
+    if brief.uploads:
+        inputs["attachments"] = [
+            {"urn": u["urn"], "name": _short(u.get("name"), 255)}
+            for u in brief.uploads[:BRIEF_FILES_MAX]
+        ]
+    if brief.contexts:
+        inputs["contexts"] = [str(c)[:100] for c in brief.contexts][:BRIEF_LABELS_MAX]
+    return inputs
+
+
+def start_brief(text: str, *, by_user, files=(), contexts=()) -> tuple[CaseBrief, list]:
+    """ "Neuer Fall": keep the person's instructions, store their files and hand it to the case
+    worker. Returns the case and the files that were refused as ``(name, reason)``."""
+    text = (text or "").strip()
+    if not text:
+        raise OfferError("Was soll der Fallbearbeiter tun?", reason="empty")
+    if len(text) > BRIEF_MAX:
+        raise OfferError("Der Auftrag ist zu lang.", reason="too_long")
+    labels = list(dict.fromkeys(_short(c, 100) for c in contexts if _short(c, 100)))
+    labels = labels[:BRIEF_LABELS_MAX]
+    with transaction.atomic():
+        brief = CaseBrief.objects.create(
+            on_behalf_of=by_user, title=_brief_title(text), text=text, contexts=labels
+        )
+        uploads, refused = _store_files(
+            files, by_user=by_user, contexts=labels, case_urn=str(brief.urn)
+        )
+        brief.uploads = uploads
+        task = submit(
+            Task.Kind.AGENT,
+            CASE_AGENT,
+            brief_inputs(brief),
+            on_behalf_of=by_user,
+            origin=Task.Origin.USER,
+            origin_urn=str(brief.urn),
+            contexts=labels,
+        )
+        brief.task_urn = str(task.urn)
+        brief.save(update_fields=["uploads", "task_urn"])
+    return brief, refused
+
+
+def label_choices() -> list[str]:
+    """Context labels to pick from for a new case: those in the index and the mailboxes'."""
+    labels = set(context.facets()["contexts"])
+    for value in Mailbox.objects.values_list("contexts", flat=True):
+        labels.update(v for v in value or [] if isinstance(v, str))
+    return sorted(labels)
+
+
+def brief_task(brief: CaseBrief) -> Task | None:
+    return (
+        Task.objects.filter(kind=Task.Kind.AGENT, name=CASE_AGENT, origin_urn=str(brief.urn))
+        .order_by("-created_at")
+        .first()
+    )
+
+
+def brief_run(brief: CaseBrief) -> AgentRun | None:
+    task = brief_task(brief)
+    return agent_run_of(task) if task is not None else None
+
+
+def briefs(user, limit: int = 50) -> list[dict]:
+    """The cases Christian started, newest first, with their state."""
+    rows = []
+    for brief in CaseBrief.objects.filter(on_behalf_of=user)[:limit]:
+        task = brief_task(brief)
+        run = agent_run_of(task) if task is not None else None
+        rows.append(
+            {
+                "brief": brief,
+                "running": task is not None and task.status in Task.OPEN,
+                "outcome": run.get_outcome_display() if run is not None and run.outcome else "",
+            }
+        )
+    return rows
 
 
 # ---------------------------------------------------------------------------

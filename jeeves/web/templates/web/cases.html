@@ -1,0 +1,16 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{% translate "Fälle" %} · Jeeves{% endblock %}
+{% block content %}
+<section class="card" id="neuer-fall">
+  <h2>{% translate "Neuer Fall" %}</h2>
+  {% include "web/_case_brief_form.html" with form=form labels=labels csrf_token=csrf_token only %}
+</section>
+
+<section class="card">
+  <h2>{% translate "Deine Fälle" %}</h2>
+  {% for row in rows %}<div class="item"><div class="t"><a href="{% url 'web:case' row.brief.pk %}">{{ row.brief.title }}</a>
+    {% if row.running %}<span class="tag">{% translate "Läuft" %}</span>{% elif row.outcome %}<span class="tag">{{ row.outcome }}</span>{% endif %}
+    <span class="muted small">{{ row.brief.created_at|date:"d.m.Y H:i" }}</span></div></div>
+  {% empty %}<p class="muted">{% translate "Noch kein selbst gestarteter Fall." %}</p>{% endfor %}
+</section>
+{% endblock %}

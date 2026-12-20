@@ -295,3 +295,8 @@ label.pick .s{display:block;margin-top:2px}
 
 /* Web push buttons (ADR 0082) and anything else toggled with the hidden attribute. */
 [hidden] { display: none !important; }
+
+/* "Neuer Fall" (ADR 0110): a native popover over the dashboard. */
+.modal[popover]{width:min(640px,calc(100vw - 32px));max-height:calc(100vh - 48px);overflow:auto;margin:auto;padding:20px;color:inherit}
+.modal[popover]::backdrop{background:rgba(5,7,12,.7)}
+.modal[popover] textarea{width:100%}

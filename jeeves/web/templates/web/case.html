@@ -1,0 +1,20 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{{ brief.title }} · Jeeves{% endblock %}
+{% block content %}
+<p><a href="{% url 'web:cases' %}" class="muted">← {% translate "Fälle" %}</a></p>
+<section class="card">
+  <h2>{{ brief.title }}</h2>
+  <div class="field"><span class="label">{% translate "Gestartet" %}</span> <span class="value">{{ brief.created_at|date:"d.m.Y H:i" }}{% if running %} · {% translate "läuft" %}{% endif %}</span></div>
+  {% if brief.contexts %}<div class="field"><span class="label">{% translate "Kontext" %}</span> <span class="value">{% for c in brief.contexts %}<span class="tag ctx">{{ c }}</span> {% endfor %}</span></div>{% endif %}
+  <h3>{% translate "Auftrag" %}</h3>
+  <p style="white-space:pre-wrap">{{ brief.text }}</p>
+  {% if brief.uploads %}<h3>{% translate "Dateien" %}</h3>
+  {% for u in brief.uploads %}<div class="item"><a href="{% url 'web:source' u.urn %}">{{ u.name }}</a></div>{% endfor %}{% endif %}
+  {% if running %}<p class="muted small">{% translate "Der Fallbearbeiter arbeitet daran. Lade die Seite neu, um den Stand zu sehen." %}</p>{% endif %}
+</section>
+{% if case_file %}{% include "web/_case_file.html" with case_file=case_file only %}{% endif %}
+{% if case_proposals %}<section class="card">
+  <h2>{% translate "Vorschläge aus diesem Fall" %}</h2>
+  {% for p in case_proposals %}<div class="item"><a href="{% url 'web:proposal' p.pk %}" class="t">{{ p.title }}</a> <span class="tag">{{ p.get_status_display }}</span></div>{% endfor %}
+</section>{% endif %}
+{% endblock %}

@@ -446,6 +446,8 @@ def _case_text(run) -> str:
         parts.append(f"Erste Einschätzung: {trigger['summary']}")
     if inputs.get("hint"):
         parts.append(f"Hinweis von Christian: {inputs['hint']}")
+    if str(inputs.get("subject_urn") or "").startswith("jeeves:case:") and inputs.get("text"):
+        parts.append(f"Auftrag von Christian:\n{inputs['text']}")
     subject = inputs.get("subject_urn") or ""
     if subject:
         text = context.text_for(subject, max_chars=CASE_TEXT_MAX // 2)

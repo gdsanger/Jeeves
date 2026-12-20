@@ -94,6 +94,7 @@ from jeeves.storage.models import Upload
 
 from .forms import (
     KIND_LABELS,
+    CaseBriefForm,
     ForwardForm,
     HintForm,
     LetterForm,
@@ -203,6 +204,7 @@ def home(request):
             "quick_actions": orchestration.quick_actions(),
             "assist": _assist(request.user, suggestions),
             "upload_form": UploadForm(),
+            "case_form": CaseBriefForm(auto_id="case_%s"),
             "todo_form": TodoCaptureForm(),
             "todo_count": todos.open_count(request.user),
         },

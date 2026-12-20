@@ -2,7 +2,7 @@ runtime: jeeves
 model: {provider: anthropic, model: claude-sonnet-5-5, effort: medium}
 max_tokens: 4096
 # Works a case to its end (ADR 0101): hypotheses, its own context reads, a case file.
-# A todo can be the case too (ADR 0104). It may research the web through web-research-round
+# A todo can be the case too (ADR 0104), or a case Christian starts himself (ADR 0110). It may research the web through web-research-round
 # (ADR 0109): the round reads the pages, the case worker only sees the round's findings.
 case_file: true
 skills:
@@ -29,7 +29,8 @@ limits:
 input_schema:
   type: object
   properties:
-    subject_urn: {type: string, pattern: "^jeeves:(mail|upload|todo):[0-9]+$"}
+    subject_urn: {type: string, pattern: "^jeeves:(mail|upload|todo|case):[0-9]+$"}
+    case_urn: {type: string, pattern: "^jeeves:case:[0-9]+$"}
     mail_urn: {type: string, pattern: "^jeeves:mail:[0-9]+$"}
     upload_urn: {type: string, pattern: "^jeeves:upload:[0-9]+$"}
     todo_urn: {type: string, pattern: "^jeeves:todo:[0-9]+$"}
