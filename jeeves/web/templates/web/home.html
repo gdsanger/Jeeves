@@ -10,6 +10,7 @@
     <h2><a href="{% url 'web:todos' %}" style="color:inherit;text-decoration:none">{% translate "Aufgaben" %}</a>{% if todo_count %}<span class="count">{{ todo_count }}</span>{% endif %}</h2>
     {% include "web/_todo_capture.html" with next="home" rows=2 csrf_token=csrf_token only %}
   </div>
+  {% include "web/_day_plan.html" with plan=day_plan only %}
   {% include "web/_agenda.html" with agenda=agenda only %}
   {% include "web/_info.html" with info=info csrf_token=csrf_token only %}
   {% include "web/_matters_board.html" with board=matters_board csrf_token=csrf_token only %}
