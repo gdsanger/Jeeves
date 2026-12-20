@@ -25,7 +25,12 @@ Contract tests that guard these rules are named after the rule
   invariant. In short:
   - Model calls only through `jeeves.ai.gateway` (except the Agent SDK session of the code
     research, which the gateway still prices and books, ADR 0057). Costs come from our own price table; a call without a price
-    is refused; the monthly budget is checked before every call (ADR 0016).
+    is refused; the monthly budget is checked before every call (ADR 0016). In strict budget mode
+    (`JEEVES_AI_BUDGET_MODE`, default `observe` = unchanged) every call first reserves a
+    conservative upper bound in one atomic step, against booked costs plus held reservations and
+    the optional daily, per-job and background limits; what cannot be bounded is refused; the real
+    cost is settled once and a doubtful end (timeout, crash) stays counted until a person
+    reconciles it; a call belongs to the Berlin period it started in (ADR 0114).
   - External services only through a `Connection` in `jeeves.connections`;
     secrets encrypted (`jeeves.core.crypto`), never shown again (ADR 0017).
   - MCP connections with `auth: oauth` get tokens only through `jeeves.connections.oauth`

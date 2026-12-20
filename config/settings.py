@@ -277,6 +277,26 @@ JEEVES_USD_EUR_RATE = env.str("JEEVES_USD_EUR_RATE", default="0.86")
 # HTTP timeout x attempts must stay below LLM_TASK_TIMEOUT_MAX (contract test).
 JEEVES_AI_HTTP_TIMEOUT = 540
 JEEVES_AI_MAX_RETRIES = 2
+# Budget reservations (ADR 0114). ``observe`` keeps the guard of ADR 0016 (a call is refused once
+# the booked month reaches the budget). ``strict`` reserves a conservative upper bound of every
+# call before the provider is reached and refuses what it cannot bound.
+JEEVES_AI_BUDGET_MODE = env.str("JEEVES_AI_BUDGET_MODE", default="observe")
+# Verified provider ceilings in EUR per operation, including retries, tools and fallbacks.
+# Key: "provider/model/kind". A token heuristic alone cannot guarantee a paid model's cost.
+JEEVES_AI_VERIFIED_CAPS_EUR = env.json("JEEVES_AI_VERIFIED_CAPS_EUR", default={})
+# Strict mode only; 0 switches a limit off. Daily: booked + reserved of one Berlin day. Per job:
+# one task including child runs (otherwise one run). Background share: fraction of the month
+# available to autonomous tasks and calls made inside ``gateway.background()``.
+JEEVES_AI_DAILY_BUDGET_EUR = env.str("JEEVES_AI_DAILY_BUDGET_EUR", default="0")
+JEEVES_AI_JOB_LIMIT_EUR = env.str("JEEVES_AI_JOB_LIMIT_EUR", default="0")
+JEEVES_AI_BACKGROUND_SHARE_PERCENT = env.int("JEEVES_AI_BACKGROUND_SHARE_PERCENT", default=0)
+# Attachment estimates: an image counts this many tokens, a PDF
+# its byte size but at most this many tokens.
+JEEVES_AI_IMAGE_TOKENS = env.int("JEEVES_AI_IMAGE_TOKENS", default=5000)
+JEEVES_AI_PDF_TOKENS_MAX = env.int("JEEVES_AI_PDF_TOKENS_MAX", default=300000)
+# A reservation still active after this long belongs to a lost worker and counts as uncertain
+# until reconciled. Must exceed LLM_TASK_TIMEOUT_MAX (contract test).
+JEEVES_AI_RESERVATION_STALE_MINUTES = 45
 
 # Skill definitions: files in this repository (ADR 0009).
 JEEVES_SKILLS_DIR = env("JEEVES_SKILLS_DIR", default=str(BASE_DIR / "skills"))

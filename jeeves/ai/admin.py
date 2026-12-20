@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import AiCall, ModelPrice
+from .models import AiCall, BudgetAlert, BudgetReservation, ModelPrice
 
 
 @admin.register(ModelPrice)
@@ -30,3 +30,27 @@ class AiCallAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+
+class _ReadOnlyAdmin(admin.ModelAdmin):
+    """Ledger rows change only through the gateway; reconciling is done in the control room."""
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(BudgetReservation)
+class BudgetReservationAdmin(_ReadOnlyAdmin):
+    list_display = ["created_at", "state", "kind", "model", "reserved_eur", "actual_eur", "skill"]
+    list_filter = ["state", "kind", "priority"]
+
+
+@admin.register(BudgetAlert)
+class BudgetAlertAdmin(_ReadOnlyAdmin):
+    list_display = ["month", "threshold", "spent_eur", "budget_eur", "created_at"]

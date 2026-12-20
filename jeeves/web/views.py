@@ -34,6 +34,7 @@ from jeeves.context.models import Matter, MatterItem, Source, SyncState
 from jeeves.memory import service as memory
 from jeeves.memory.models import Experience, Fact
 from jeeves.orchestration import (
+    ai_budget,
     archive,
     casework,
     dashboard,
@@ -1004,12 +1005,28 @@ def control_room(request):
             "autonomy": Autonomy.current(),
             "degree": autonomy_degree.overview(request.user),
             "health": health.overview(),
+            "ai_budget": ai_budget.overview(),
             "rows": rows,
             "open_count": Task.objects.filter(
                 on_behalf_of=request.user, status__in=Task.OPEN
             ).count(),
         },
     )
+
+
+@login_required
+@require_POST
+def ai_budget_reconcile(request, pk: int):
+    """A person closes an uncertain reservation with the cost the provider billed (ADR 0114)."""
+    try:
+        ai_budget.reconcile(
+            pk, ai_budget.parse_amount(request.POST.get("actual_eur", "")), by_user=request.user
+        )
+    except ai_budget.ReconcileError as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, _("Die Reservierung ist abgeglichen."))
+    return redirect(reverse("web:control_room") + "#ki-budget")
 
 
 @login_required

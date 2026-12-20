@@ -35,6 +35,33 @@
     {% empty %}<tr><td colspan="4" class="muted">{% translate "Noch keine Ergebnisse. Die erste Prüfung läuft spätestens 10 Minuten nach dem Start des Workers." %}</td></tr>{% endfor %}
   </table>
 </section>
+<section class="card {% if ai_budget.uncertain_rows %}needs{% endif %}" id="ki-budget">
+  <h2>{% translate "KI-Budget" %}<span class="muted small" style="margin-left:auto;letter-spacing:0;text-transform:none">{% if ai_budget.strict %}{% translate "streng: Reservierung vor jedem Aufruf" %}{% else %}{% translate "beobachtend: nur gebuchte Kosten werden geprüft" %}{% endif %}</span></h2>
+  <table>
+    <tr><th>{% translate "Monatsbudget" %}</th><td>{{ ai_budget.budget|floatformat:2 }} €</td></tr>
+    <tr><th>{% translate "Gebucht" %}</th><td>{{ ai_budget.booked|floatformat:2 }} €</td></tr>
+    <tr><th>{% translate "Reserviert" %}</th><td>{{ ai_budget.reserved|floatformat:2 }} € ({{ ai_budget.reserved_count }})</td></tr>
+    <tr><th>{% translate "Ungewiss" %}</th><td {% if ai_budget.uncertain_rows %}class="status-error"{% endif %}>{{ ai_budget.uncertain|floatformat:2 }} €</td></tr>
+    <tr><th>{% translate "Noch frei" %}</th><td>{{ ai_budget.left|floatformat:2 }} €</td></tr>
+    {% if ai_budget.closed_count %}<tr><th>{% translate "Schätzung / tatsächlich" %}</th><td>{{ ai_budget.estimate|floatformat:2 }} € / {{ ai_budget.actual|floatformat:2 }} € <span class="muted small">({{ ai_budget.closed_count }})</span></td></tr>{% endif %}
+  </table>
+  {% for a in ai_budget.alerts %}<p class="status-error small">{% blocktranslate with t=a.threshold when=a.created_at|date:"d.m. H:i" %}{{ t }} % des Monatsbudgets erreicht ({{ when }}).{% endblocktranslate %}</p>{% endfor %}
+  {% if ai_budget.uncertain_rows %}
+  <p class="muted small">{% translate "Diese Aufrufe haben vielleicht Kosten verursacht (Zeitüberschreitung, Verbindungsabbruch, abgestürzter Worker). Ihre Obergrenze bleibt reserviert, bis du den tatsächlichen Betrag laut Rechnung des Anbieters einträgst; 0 gibt das Geld frei." %}</p>
+  <table>
+    <tr><th>{% translate "Seit" %}</th><th>{% translate "Aufruf" %}</th><th>{% translate "Obergrenze" %}</th><th>{% translate "Grund" %}</th><th></th></tr>
+    {% for r in ai_budget.uncertain_rows %}
+    <tr>
+      <td class="small">{{ r.created_at|date:"d.m. H:i" }}</td>
+      <td>{{ r.model }}{% if r.skill %}<div class="muted small">{{ r.skill }}</div>{% endif %}</td>
+      <td>{{ r.reserved_eur|floatformat:2 }} €</td>
+      <td class="small">{{ r.error_type }}</td>
+      <td><form method="post" action="{% url 'web:ai_budget_reconcile' r.pk %}" class="btns">{% csrf_token %}<input name="actual_eur" size="9" required inputmode="decimal" aria-label="{% translate 'Tatsächliche Kosten in Euro' %}"><button class="btn">{% translate "Abgleichen" %}</button></form></td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+</section>
 <section class="card" id="autonomiegrad">
   <h2>{% translate "Autonomiegrad je Skill" %}<span class="muted small" style="margin-left:auto;letter-spacing:0;text-transform:none">{% blocktranslate with d=degree.window_days %}letzte {{ d }} Tage{% endblocktranslate %}</span></h2>
   <p class="muted small">{% blocktranslate with p=degree.month.percent|default_if_none:"–" a=degree.month.autonomous n=degree.month.total %}{{ a }} von {{ n }} Fällen liefen ohne dich ({{ p }} %). Ein Fall ist ein abgeschlossener Auftrag oder ein Vorschlag eines Abgleichs; Hinweise unter „Braucht dich“ zählen nicht.{% endblocktranslate %}</p>

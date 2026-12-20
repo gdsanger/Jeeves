@@ -82,6 +82,22 @@ class AiCall(models.Model):
         NO_PRICE = "no_price", _("Kein Preis hinterlegt")
 
     created_at = models.DateTimeField(_("Zeitpunkt"), auto_now_add=True, db_index=True)
+    # Berlin month / day the cost belongs to (ADR 0114). A call that settles after midnight still
+    # belongs to the period it started in. Null on rows from before ADR 0114: those count by
+    # ``created_at``.
+    estimate_eur = models.DecimalField(
+        _("Schätzung (EUR)"), max_digits=12, decimal_places=6, null=True, blank=True
+    )
+    period_month = models.DateField(_("Monat"), null=True, blank=True, db_index=True)
+    period_day = models.DateField(_("Tag"), null=True, blank=True, db_index=True)
+    reservation = models.ForeignKey(
+        "BudgetReservation",
+        verbose_name=_("Reservierung"),
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="calls",
+    )
     provider = models.CharField(_("Anbieter"), max_length=40)
     model = models.CharField(_("Modell"), max_length=100)
     requested_model = models.CharField(_("Angefragtes Modell"), max_length=100)
@@ -104,3 +120,81 @@ class AiCall(models.Model):
 
     def __str__(self) -> str:
         return f"{self.provider}/{self.model} {self.status}"
+
+
+class BudgetReservation(models.Model):
+    """The money a call may spend, held from before the provider is reached until it is settled
+    (ADR 0114). One row per call, in strict budget mode only. Metadata only: no prompts.
+
+    ``active`` and ``uncertain`` rows count against every limit at ``reserved_eur``, the
+    conservative upper bound. ``settled`` rows have booked their real cost as ``AiCall`` rows.
+    ``released`` means the provider was provably never reached. ``uncertain`` (timeout, ambiguous
+    failure, crashed worker) stays counted until an operator reconciles it.
+    """
+
+    class State(models.TextChoices):
+        ACTIVE = "active", _("Reserviert")
+        SETTLED = "settled", _("Abgerechnet")
+        RELEASED = "released", _("Freigegeben")
+        UNCERTAIN = "uncertain", _("Ungewiss")
+        RECONCILED = "reconciled", _("Abgeglichen")
+
+    class Priority(models.TextChoices):
+        INTERACTIVE = "interactive", _("Interaktiv")
+        BACKGROUND = "background", _("Hintergrund")
+
+    created_at = models.DateTimeField(_("Zeitpunkt"), auto_now_add=True, db_index=True)
+    settled_at = models.DateTimeField(_("Abgerechnet am"), null=True, blank=True)
+    state = models.CharField(
+        _("Zustand"), max_length=12, choices=State.choices, default=State.ACTIVE, db_index=True
+    )
+    priority = models.CharField(
+        _("Klasse"), max_length=12, choices=Priority.choices, default=Priority.INTERACTIVE
+    )
+    # Berlin month (first day) and day at the start. The reservation, and every call booked
+    # for it, belong to these periods whenever they settle.
+    period_month = models.DateField(_("Monat"), db_index=True)
+    period_day = models.DateField(_("Tag"))
+    kind = models.CharField(_("Art"), max_length=12, choices=AiCall.Kind.choices)
+    provider = models.CharField(_("Anbieter"), max_length=40)
+    model = models.CharField(_("Modell"), max_length=100)
+    skill = models.CharField(_("Skill"), max_length=100, blank=True)
+    run_urn = models.CharField(_("Lauf"), max_length=200, blank=True, db_index=True)
+    job_urn = models.CharField(_("Auftrag"), max_length=200, blank=True, db_index=True)
+    reserved_eur = models.DecimalField(_("Reserviert (EUR)"), max_digits=12, decimal_places=6)
+    estimate_eur = models.DecimalField(
+        _("Schätzung (EUR)"), max_digits=12, decimal_places=6, default=0
+    )
+    actual_eur = models.DecimalField(
+        _("Tatsächlich (EUR)"), max_digits=12, decimal_places=6, null=True, blank=True
+    )
+    error_type = models.CharField(_("Fehlerart"), max_length=100, blank=True)
+
+    class Meta:
+        verbose_name = _("Budget-Reservierung")
+        verbose_name_plural = _("Budget-Reservierungen")
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.provider}/{self.model} {self.state} {self.reserved_eur}"
+
+
+class BudgetAlert(models.Model):
+    """One persisted alert per month and threshold (75, 90, 100 percent), ADR 0114."""
+
+    month = models.DateField(_("Monat"))
+    threshold = models.PositiveSmallIntegerField(_("Schwelle (%)"))
+    spent_eur = models.DecimalField(_("Verbraucht (EUR)"), max_digits=12, decimal_places=6)
+    budget_eur = models.DecimalField(_("Budget (EUR)"), max_digits=12, decimal_places=2)
+    created_at = models.DateTimeField(_("Zeitpunkt"), auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("Budget-Warnung")
+        verbose_name_plural = _("Budget-Warnungen")
+        ordering = ["-month", "-threshold"]
+        constraints = [
+            models.UniqueConstraint(fields=["month", "threshold"], name="ai_alert_once_per_month")
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.month:%Y-%m} {self.threshold}%"

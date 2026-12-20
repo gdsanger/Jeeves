@@ -127,6 +127,28 @@ class PushTimeoutNestingContract(SimpleTestCase):
         self.assertLess(calls * settings.JEEVES_PUSH_HTTP_TIMEOUT, settings.Q_CLUSTER["timeout"])
 
 
+class BudgetReservationContract(SimpleTestCase):
+    """Strict budget mode (ADR 0114): off by default, reservations are written in one place, and
+    a reservation is only called stale after every task timeout."""
+
+    def test_observation_is_the_default_mode(self):
+        self.assertEqual(settings.JEEVES_AI_BUDGET_MODE, "observe")
+
+    def test_a_reservation_goes_stale_only_after_the_longest_task_timeout(self):
+        stale = settings.JEEVES_AI_RESERVATION_STALE_MINUTES * 60
+        self.assertGreater(stale, settings.LLM_TASK_TIMEOUT_MAX)
+
+    def test_reservations_are_written_only_by_the_budget_module(self):
+        offenders = [
+            str(path.relative_to(settings.BASE_DIR))
+            for path in (settings.BASE_DIR / "jeeves").rglob("*.py")
+            if "BudgetReservation.objects.create" in path.read_text()
+            and path.name != "budget.py"
+            and not path.name.startswith("test")
+        ]
+        self.assertEqual(offenders, [])
+
+
 class WebResearchTimeoutContract(SimpleTestCase):
     """A web research round fits one agent step (ADR 0087): the round budget, one more page
     (with its redirects, each with robots.txt) and one search started just before the budget

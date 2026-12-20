@@ -8,6 +8,7 @@ from django_q.exceptions import TimeoutException
 
 from jeeves.agents import runner as agents
 from jeeves.agents.models import AgentRun
+from jeeves.ai import budget
 from jeeves.approvals import service as approvals
 from jeeves.context import service as context
 from jeeves.core.principal import principal
@@ -67,12 +68,13 @@ def run_task(task_id: int) -> None:
     task = _claim(task_id)
     if task is None:
         return
-    if task.kind == Task.Kind.SKILL:
-        _run_skill_task(task)
-    elif task.kind == Task.Kind.RESEARCH:
-        _run_research_task(task)
-    else:
-        _start_agent_task(task)
+    with budget.job_scope(str(task.urn), background=task.autonomous):
+        if task.kind == Task.Kind.SKILL:
+            _run_skill_task(task)
+        elif task.kind == Task.Kind.RESEARCH:
+            _run_research_task(task)
+        else:
+            _start_agent_task(task)
 
 
 def _run_skill_task(task: Task) -> None:
@@ -184,10 +186,11 @@ def agent_step(agent_run_id: int) -> None:
         task.save(update_fields=["status", "updated_at"])
         return
     try:
-        if run.phase == AgentRun.Phase.DECIDE:
-            run = agents.decide(run)
-        else:
-            run = agents.run_step(run, auto_approve=_auto_approve(task))
+        with budget.job_scope(str(task.urn), background=task.autonomous):
+            if run.phase == AgentRun.Phase.DECIDE:
+                run = agents.decide(run)
+            else:
+                run = agents.run_step(run, auto_approve=_auto_approve(task))
     except TimeoutException:
         # Terminal, never restarted: the step may have written.
         run = agents.fail(run, "timeout")
