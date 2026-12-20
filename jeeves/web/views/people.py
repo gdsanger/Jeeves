@@ -25,7 +25,11 @@ ERRORS = {
     "tool": gettext_lazy("Das KiGis-Werkzeug partner_abrufen ist nicht als lesend eingestuft."),
     "kigis_failed": gettext_lazy("KiGis hat nicht geantwortet."),
     "kigis_error": gettext_lazy("KiGis kennt diesen Partner nicht."),
-    "partner_id": gettext_lazy("Das ist keine KiGis-Partner-ID."),
+    "partner_id": gettext_lazy("Bitte Partnernummer, Name oder KiGis-ID angeben."),
+    "search_tool": gettext_lazy(
+        "Das KiGis-Werkzeug partner_suchen ist nicht als lesend eingestuft. Stufe es unter "
+        "Verbindungen ein, oder gib die KiGis-ID des Partners an."
+    ),
     "agira_unavailable": gettext_lazy("Agira ist gerade nicht erreichbar."),
     "agira_project": gettext_lazy("Agira kennt dieses Projekt nicht."),
     "email": gettext_lazy("Das ist keine Mailadresse."),
@@ -54,7 +58,9 @@ class EntityForm(forms.Form):
 
 
 class ImportForm(forms.Form):
-    partner_id = forms.CharField(label=gettext_lazy("KiGis-Partner-ID"), max_length=100)
+    partner_id = forms.CharField(
+        label=gettext_lazy("Partnernummer, Name oder KiGis-ID"), max_length=100
+    )
     context = forms.CharField(label=gettext_lazy("Kontext"), max_length=service.CONTEXT_MAX)
 
 
@@ -67,6 +73,10 @@ def _entity(request, pk: int) -> Entity:
 
 @login_required
 def entities_page(request):
+    return render(request, "web/entities.html", _page(request))
+
+
+def _page(request, **extra) -> dict:
     context = (request.GET.get("kontext") or "").strip().lower()
     kind = request.GET.get("art") or ""
     query = (request.GET.get("q") or "").strip()[:100]
@@ -74,23 +84,17 @@ def entities_page(request):
         kind = ""
     contexts = service.known_contexts(request.user)
     initial = {"context": context or (contexts[0] if contexts else "")}
-    return render(
-        request,
-        "web/entities.html",
-        {
-            "nav": "entities",
-            "entities": service.listing(request.user, context=context, kind=kind, query=query)[
-                :200
-            ],
-            "contexts": contexts,
-            "context": context,
-            "kind": kind,
-            "query": query,
-            "kinds": Entity.Kind.choices,
-            "form": EntityForm(initial=initial),
-            "import_form": ImportForm(initial=initial),
-        },
-    )
+    return {
+        "nav": "entities",
+        "entities": service.listing(request.user, context=context, kind=kind, query=query)[:200],
+        "contexts": contexts,
+        "context": context,
+        "kind": kind,
+        "query": query,
+        "kinds": Entity.Kind.choices,
+        "form": EntityForm(initial=initial),
+        "import_form": ImportForm(initial=initial),
+    } | extra
 
 
 @login_required
@@ -121,9 +125,27 @@ def entity_import(request):
     if not form.is_valid():
         messages.error(request, _("Bitte Partner-ID und Kontext angeben."))
         return redirect("web:entities")
+    reference = form.cleaned_data["partner_id"].strip()
     try:
+        hits = service.find_kigis_partners(reference, by_user=request.user)
+        if not hits:
+            messages.error(
+                request, _("KiGis findet keinen Partner zu „%(ref)s“.") % {"ref": reference}
+            )
+            return redirect("web:entities")
+        if len(hits) > 1:
+            return render(
+                request,
+                "web/entities.html",
+                _page(
+                    request,
+                    kigis_choices=hits,
+                    kigis_reference=reference,
+                    kigis_context=form.cleaned_data["context"],
+                ),
+            )
         result = service.import_kigis_partner(
-            form.cleaned_data["partner_id"].strip(),
+            hits[0].id,
             context=form.cleaned_data["context"],
             by_user=request.user,
         )

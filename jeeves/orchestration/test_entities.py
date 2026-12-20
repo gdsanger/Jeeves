@@ -71,6 +71,25 @@ class FakeClient:
         return self.result
 
 
+class ToolClient:
+    """Answers each tool with its own result."""
+
+    def __init__(self, results):
+        self.results, self.calls = results, []
+
+    def call_tool(self, name, arguments):
+        self.calls.append((name, arguments))
+        return self.results[name]
+
+
+def search_answer(*rows):
+    entries = [{"id": i, "nummer": n, "name": name} for i, n, name in rows]
+    return ToolResult(
+        is_error=False,
+        texts=[json.dumps({"eintraege": entries})],
+    )
+
+
 class Base(TestCase):
     def setUp(self):
         self.user = get_user_model().objects.create_user("christian", password="pw")
@@ -79,7 +98,9 @@ class Base(TestCase):
         conn = Connection.objects.create(
             name="KiGis", slug="kigis", kind="mcp", config={"url": "https://kigis.example/mcp/"}
         )
-        sync_tools(conn, [ToolSpec("partner_abrufen")], on_behalf_of=self.user)
+        sync_tools(
+            conn, [ToolSpec("partner_abrufen"), ToolSpec("partner_suchen")], on_behalf_of=self.user
+        )
         if classify:
             for tool in Tool.objects.filter(connection=conn):
                 classify_tool(tool, "read", by_user=self.user)
@@ -507,3 +528,85 @@ class ViewTests(Base):
         other = get_user_model().objects.create_user("x", password="pw")
         foreign = entities.create(by_user=other, kind="person", name="Z", context="privat")
         self.assertEqual(self.client.get(reverse("web:entity", args=[foreign.pk])).status_code, 404)
+
+
+class FindPartnerTests(Base):
+    OTHER = "0b9e3c1a-1111-4222-8333-444455556666"
+
+    def find(self, reference, search):
+        client = ToolClient({"partner_suchen": search})
+        with mock.patch("jeeves.connections.tools.client_for", return_value=client):
+            return entities.find_kigis_partners(reference, by_user=self.user), client
+
+    def test_an_id_is_used_without_a_search(self):
+        self.kigis()
+        hits, client = self.find(PARTNER.upper(), search_answer())
+        self.assertEqual(hits, [entities.PartnerHit(id=PARTNER)])
+        self.assertEqual(client.calls, [])
+
+    def test_an_exact_partner_number_names_one_partner(self):
+        self.kigis()
+        hits, client = self.find(
+            "10002",
+            search_answer((PARTNER, "10002", "Ebner GmbH"), (self.OTHER, "100021", "Andere")),
+        )
+        self.assertEqual([h.id for h in hits], [PARTNER])
+        self.assertEqual(client.calls, [("partner_suchen", {"text": "10002", "limit": 10})])
+
+    def test_a_name_with_several_hits_returns_them_all(self):
+        self.kigis()
+        hits, _ = self.find(
+            "Ebner",
+            search_answer((PARTNER, "10002", "Ebner GmbH"), (self.OTHER, "10007", "Ebner KG")),
+        )
+        self.assertEqual([h.number for h in hits], ["10002", "10007"])
+
+    def test_unclassified_search_tool_is_never_called(self):
+        conn = self.kigis(classify=False)
+        classify_tool(
+            Tool.objects.get(connection=conn, name="partner_abrufen"), "read", by_user=self.user
+        )
+        client = ToolClient({})
+        with mock.patch("jeeves.connections.tools.client_for", return_value=client):
+            with self.assertRaises(entities.EntityError) as ctx:
+                entities.find_kigis_partners("10002", by_user=self.user)
+        self.assertEqual(ctx.exception.reason, "search_tool")
+        self.assertEqual(client.calls, [])
+
+
+class ImportByNumberViewTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.user)
+        self.kigis()
+
+    def post(self, reference, search):
+        tools = ToolClient({"partner_suchen": search, "partner_abrufen": partner_answer()})
+        with mock.patch("jeeves.connections.tools.client_for", return_value=tools):
+            response = self.client.post(
+                reverse("web:entity_import"), {"partner_id": reference, "context": "gds"}
+            )
+        return response, tools
+
+    def test_partner_number_imports_that_partner(self):
+        response, tools = self.post("10002", search_answer((PARTNER, "10002", "Ebner GmbH")))
+        org = Entity.objects.get(kind="organization")
+        self.assertRedirects(response, reverse("web:entity", args=[org.pk]))
+        self.assertEqual(
+            tools.calls[1], ("partner_abrufen", {"partner_id": PARTNER, "umfang": "standard"})
+        )
+
+    def test_several_hits_are_offered_and_nothing_is_imported(self):
+        other = FindPartnerTests.OTHER
+        response, tools = self.post(
+            "Ebner", search_answer((PARTNER, "10002", "Ebner GmbH"), (other, "10007", "Ebner KG"))
+        )
+        self.assertContains(response, "Welchen meinst du?")
+        self.assertContains(response, other)
+        self.assertEqual([c[0] for c in tools.calls], ["partner_suchen"])
+        self.assertFalse(Entity.objects.exists())
+
+    def test_no_hit_says_so(self):
+        response, _ = self.post("Niemand", search_answer())
+        self.assertRedirects(response, reverse("web:entities"), fetch_redirect_response=False)
+        self.assertContains(self.client.get(reverse("web:entities")), "findet keinen Partner")

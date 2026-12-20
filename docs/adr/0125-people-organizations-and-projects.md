@@ -36,7 +36,10 @@ a private friend who also works for a customer must not pull private mail into a
   created as candidates with candidate relations. A repeated import finds the same rows and
   writes nothing new; a dismissed relation stays dismissed. Agira projects are linked to a
   project entity from Agira's own list (`list_projects`), checked against it. Nothing is
-  written to KiGis or Agira.
+  written to KiGis or Agira. The person names the partner the way KiGis shows it: by partner
+  number or name, looked up through the read tool `partner_suchen` (an exact partner number
+  is the one partner meant; several hits are offered for the person to pick, nothing is
+  imported before that click), or by its KiGis id, which needs no lookup.
 - **Reversible merge, explicit split.** A merge only sets `merged_into`; identifiers and
   relations stay where they are and are read over the group. Undoing it clears the pointer and
   both histories are back. A split moves the identifiers and relations the person picks to a

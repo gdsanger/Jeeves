@@ -380,7 +380,9 @@ Contract tests that guard these rules are named after the rule
     lives in one context; relations and merges across contexts are refused. Matching is by
     stable id (`kigis:partner`, `kigis:kontakt`, `kigis:projekt`, `agira:project`) or mail
     address, never by name: a name match only creates a `same_as` suggestion. Imports read a
-    KiGis partner (`partner_abrufen`, read) on a click and create candidates; identifiers and
+    KiGis partner (`partner_abrufen`, read; named by its id, or found by partner number or name
+    through `partner_suchen`, read, with several hits offered for the person to pick) on a click
+    and create candidates; identifiers and
     relations are unique, so a repeated import adds nothing and a dismissed relation stays
     dismissed. A merge only sets `merged_into` and is undone by clearing it; a split moves the
     picked rows. The customer view is built from local rows and snapshots, mail only from

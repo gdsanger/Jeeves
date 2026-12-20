@@ -50,6 +50,9 @@ logger = logging.getLogger(__name__)
 
 KIGIS_CONNECTION = "kigis"
 KIGIS_PARTNER_TOOL = "partner_abrufen"
+KIGIS_SEARCH_TOOL = "partner_suchen"
+KIGIS_SEARCH_LIMIT = 10
+UUID = re.compile(r"^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$")
 NAME_MAX = 200
 SHOWN = 10
 MAIL_DAYS = 180
@@ -355,6 +358,48 @@ def _safe_id(value) -> str:
 def _contact_name(contact: dict) -> str:
     parts = [contact.get("vorname"), contact.get("nachname")]
     return " ".join(p.strip() for p in parts if isinstance(p, str) and p.strip())
+
+
+@dataclass(frozen=True)
+class PartnerHit:
+    id: str
+    number: str = ""
+    name: str = ""
+
+
+def find_kigis_partners(reference: str, *, by_user) -> list[PartnerHit]:
+    """What the person typed to name a KiGis partner: its id, its partner number or words of
+    its name. An id is used as it is; anything else goes to KiGis' read tool
+    ``partner_suchen``. A partner number that matches exactly is the one partner meant;
+    otherwise every hit is returned (at most ``KIGIS_SEARCH_LIMIT``) for the person to pick.
+    Nothing is imported here."""
+    reference = " ".join((reference or "").split())[:100]
+    if not reference:
+        raise EntityError("No KiGis partner named.", reason="partner_id")
+    if UUID.match(reference):
+        return [PartnerHit(id=reference.lower())]
+    try:
+        answer = _kigis_read(
+            KIGIS_SEARCH_TOOL,
+            {"text": reference, "limit": KIGIS_SEARCH_LIMIT},
+            by_user=by_user,
+        )
+    except EntityError as exc:
+        if exc.reason == "tool":
+            raise EntityError(str(exc), reason="search_tool") from None
+        raise
+    hits = []
+    for row in answer.get("eintraege") or []:
+        if not isinstance(row, dict):
+            continue
+        partner_id, name = _safe_id(row.get("id")), row.get("name")
+        if not partner_id or not isinstance(name, str) or not name.strip():
+            continue
+        number = row.get("nummer")
+        number = str(number) if isinstance(number, (str, int)) else ""
+        hits.append(PartnerHit(id=partner_id, number=number[:40], name=name.strip()[:NAME_MAX]))
+    exact = [hit for hit in hits if hit.number and hit.number == reference]
+    return exact if len(exact) == 1 else hits[:KIGIS_SEARCH_LIMIT]
 
 
 def import_kigis_partner(partner_id: str, *, context: str, by_user) -> ImportResult:

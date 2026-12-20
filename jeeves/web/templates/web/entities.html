@@ -16,6 +16,8 @@
 <section class="card agenda">
   <h2>{% translate "Kunden aus KiGis lesen" %}</h2>
   <p class="muted small">{% translate "Liest einen Partner mit seinen aktiven Ansprechpartnern und Projekten (nur lesend). Bekanntes erkenne ich an der KiGis-ID oder Mailadresse wieder; alles Neue ist ein Vorschlag zum Prüfen." %}</p>
+  {% if kigis_choices %}<p class="small">{% blocktranslate with ref=kigis_reference %}Zu „{{ ref }}“ passen mehrere Partner. Welchen meinst du?{% endblocktranslate %}</p>
+  {% for hit in kigis_choices %}<form method="post" action="{% url 'web:entity_import' %}" class="a">{% csrf_token %}<input type="hidden" name="partner_id" value="{{ hit.id }}"><input type="hidden" name="context" value="{{ kigis_context }}"><span class="time">{{ hit.number }}</span><span>{{ hit.name }} <button class="btn">{% translate "Diesen lesen" %}</button></span></form>{% endfor %}{% endif %}
   <form method="post" action="{% url 'web:entity_import' %}">{% csrf_token %}{{ import_form.as_p }}<button class="btn primary">{% translate "Aus KiGis lesen" %}</button></form>
 </section>
 <section class="card agenda">
