@@ -288,8 +288,17 @@ class EntityIdentifier(models.Model):
         verbose_name_plural = _("Kennungen")
         ordering = ["scheme", "value"]
         constraints = [
+            # A stable id names one entity of a context. A mail address does not: several
+            # companies of one owner, or a company and its owner, may share one (ADR 0125).
             models.UniqueConstraint(
-                fields=["on_behalf_of", "context", "scheme", "value"], name="entity_identifier_once"
+                fields=["on_behalf_of", "context", "scheme", "value"],
+                condition=~models.Q(scheme="email"),
+                name="entity_identifier_once",
+            ),
+            models.UniqueConstraint(
+                fields=["entity", "scheme", "value"],
+                condition=models.Q(scheme="email"),
+                name="entity_email_once",
             ),
         ]
 

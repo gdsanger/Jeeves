@@ -378,8 +378,9 @@ Contract tests that guard these rules are named after the rule
   - People, organizations and projects (`Entity`, `EntityIdentifier`, `EntityRelation` in
     `jeeves.context`) are written only through `jeeves.orchestration.entities`. Each entity
     lives in one context; relations and merges across contexts are refused. Matching is by
-    stable id (`kigis:partner`, `kigis:kontakt`, `kigis:projekt`, `agira:project`) or mail
-    address, never by name: a name match only creates a `same_as` suggestion. Imports read a
+    stable id (`kigis:partner`, `kigis:kontakt`, `kigis:projekt`, `agira:project`), for a
+    person also by a mail address exactly one person holds (organizations and projects may
+    share an address and are never matched by it), never by name: a name match only creates a `same_as` suggestion. Imports read a
     KiGis partner (`partner_abrufen`, read; named by its id, or found by partner number or name
     through `partner_suchen`, read, with several hits offered for the person to pick) on a click
     and create candidates; identifiers and

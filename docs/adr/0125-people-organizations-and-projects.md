@@ -17,8 +17,9 @@ a private friend who also works for a customer must not pull private mail into a
 
 - **Model.** `Entity` (person, organization, project) in `jeeves.context`, each in exactly one
   context label. `EntityIdentifier` holds stable ids (`kigis:partner`, `kigis:kontakt`,
-  `kigis:projekt`, `agira:project`) and mail addresses, unique per person, context, scheme and
-  value. `EntityRelation` holds typed relations (`works_at`, `member_of`, `project_of`,
+  `kigis:projekt`, `agira:project`), unique per person, context, scheme and value, and mail
+  addresses, which several entities may share (one owner's companies often use one address,
+  and a company may share it with its owner). `EntityRelation` holds typed relations (`works_at`, `member_of`, `project_of`,
   `concerns` for items such as promises, matters and support cases, `same_as` for merge
   suggestions) with state (candidate, confirmed, dismissed), origin, source URN, external id
   and validity, unique per entity, relation and target.
@@ -28,8 +29,12 @@ a private friend who also works for a customer must not pull private mail into a
   two contexts is two entities. The customer view reads mail only from mailboxes of the
   entity's context, and promises tied to a matter of another context are left out. The global
   search lists entities with their label and takes an optional context filter.
-- **Stable ids before names.** An import looks an entity up by the application's id, then by
-  mail address. A name match never reuses an entity: it creates a new one and a `same_as`
+- **Stable ids before names.** An import looks an entity up by the application's id. Only a
+  person is then looked up by mail address, and only if exactly one person of the context
+  holds it: a person who is a contact of several organizations (one KiGis contact id each)
+  stays one person with a relation to each. Organizations and projects are never matched by
+  mail address, so companies sharing an address stay apart. A person's address is refused
+  for a second person typed by hand. A name match never reuses an entity: it creates a new one and a `same_as`
   suggestion the person merges or keeps apart ("Getrennt lassen" is not asked again).
 - **Imports propose.** "Aus KiGis lesen" reads one partner through the read tool
   `partner_abrufen` on a click: the organization, its active contacts and active projects,

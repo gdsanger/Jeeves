@@ -22,16 +22,18 @@ from jeeves.orchestration.models import Notice
 PARTNER = "fc0fda3f-8660-49f0-a34e-f4d9cae1b34a"
 
 
-def partner_answer(contacts=None, projects=None, name="Müller GmbH"):
+def partner_answer(
+    contacts=None, projects=None, name="Müller GmbH", partner=PARTNER, email="info@mueller.example"
+):
     return ToolResult(
         is_error=False,
         texts=[
             json.dumps(
                 {
                     "partner": {
-                        "id": PARTNER,
+                        "id": partner,
                         "name": name,
-                        "email": "info@mueller.example",
+                        "email": email,
                         "rechnungs_email": "",
                     },
                     "kontakte": contacts
@@ -610,3 +612,77 @@ class ImportByNumberViewTests(Base):
         response, _ = self.post("Niemand", search_answer())
         self.assertRedirects(response, reverse("web:entities"), fetch_redirect_response=False)
         self.assertContains(self.client.get(reverse("web:entities")), "findet keinen Partner")
+
+
+class SharedAddressTests(Base):
+    """One owner's companies share a mail address; one person is a contact of several."""
+
+    SECOND = "c2279e63-83d4-4a7a-8076-0603857f775c"
+
+    def ebner(self, number):
+        return {
+            "id": f"k-{number}",
+            "vorname": "Karl",
+            "nachname": "Ebner",
+            "email": "ebner@gdsinfo.example",
+            "aktiv": True,
+        }
+
+    def import_partner(self, partner, name, contact):
+        client = FakeClient(
+            partner_answer(
+                contacts=[contact],
+                projects=[],
+                name=name,
+                partner=partner,
+                email="ebner@gdsinfo.example",
+            )
+        )
+        with mock.patch("jeeves.connections.tools.client_for", return_value=client):
+            return entities.import_kigis_partner(partner, context="gds", by_user=self.user)
+
+    def test_companies_sharing_an_address_stay_apart_and_share_their_contact(self):
+        self.kigis()
+        first = self.import_partner(PARTNER, "GDS Crypto Services GmbH", self.ebner(1)).entity
+        second = self.import_partner(self.SECOND, "Ebner Vermietung GmbH", self.ebner(2)).entity
+        self.assertNotEqual(first.pk, second.pk)
+        self.assertEqual(read.external_ids(first, "kigis:partner"), [PARTNER])
+        self.assertEqual(read.external_ids(second, "kigis:partner"), [self.SECOND])
+        # Both companies keep the shared address.
+        self.assertEqual(read.emails(first), ["ebner@gdsinfo.example"])
+        self.assertEqual(read.emails(second), ["ebner@gdsinfo.example"])
+        # One person, a contact of both companies, with both KiGis contact ids.
+        karl = Entity.objects.get(kind="person")
+        self.assertEqual(read.external_ids(karl, "kigis:kontakt"), ["k-1", "k-2"])
+        self.assertEqual(read.emails(karl), ["ebner@gdsinfo.example"])
+        works = EntityRelation.objects.filter(entity=karl, relation="works_at")
+        self.assertEqual(
+            sorted(works.values_list("target_urn", flat=True)),
+            sorted([str(first.urn), str(second.urn)]),
+        )
+
+    def test_an_address_two_people_share_matches_neither(self):
+        self.kigis()
+        anna = self.entity("Anna", context="gds")
+        bernd = self.entity("Bernd", context="gds")
+        for person in (anna, bernd):
+            EntityIdentifier.objects.create(
+                entity=person,
+                on_behalf_of=self.user,
+                context="gds",
+                scheme="email",
+                value="ebner@gdsinfo.example",
+            )
+        self.import_partner(PARTNER, "GDS Crypto Services GmbH", self.ebner(1))
+        karl = read.find(self.user, "gds", "kigis:kontakt", "k-1")
+        self.assertNotIn(karl.pk, (anna.pk, bernd.pk))
+
+    def test_organizations_may_share_an_address_people_may_not(self):
+        one = self.entity("Eins GmbH", kind=Entity.Kind.ORGANIZATION, emails=["info@x.example"])
+        two = self.entity("Zwei GmbH", kind=Entity.Kind.ORGANIZATION, emails=["info@x.example"])
+        self.assertEqual(read.emails(two), ["info@x.example"])
+        person = self.entity("Karl", emails=["info@x.example"])
+        self.assertEqual(read.emails(person), ["info@x.example"])
+        with self.assertRaises(entities.EntityError):
+            self.entity("Karla", emails=["info@x.example"])
+        self.assertNotEqual(one.pk, two.pk)
