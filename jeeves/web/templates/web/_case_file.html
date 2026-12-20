@@ -15,6 +15,21 @@
   </div>
   {% endfor %}
   {% endif %}
+  {% if case_file.texts %}
+  <h3>{% translate "Texte zum Kopieren" %}</h3>
+  <p class="muted small">{% translate "Diese Texte schickt Jeeves nirgendwohin. Kopiere sie dorthin, wo sie hingehören, und prüfe sie vorher." %}</p>
+  {% for t in case_file.texts %}
+  <div class="item case-text">
+    <div class="t">{{ t.title|default:_("Entwurf") }}</div>
+    {% if t.where %}<div class="s small">{% translate "Wohin:" %} {{ t.where }}</div>{% endif %}
+    {% if t.subject %}<label for="case-text-subject-{{ t.number }}">{% translate "Betreff" %}</label>
+    <div class="copy-row"><input id="case-text-subject-{{ t.number }}" type="text" readonly value="{{ t.subject }}"> <button type="button" class="btn" data-copy="case-text-subject-{{ t.number }}">{% translate "Kopieren" %}</button></div>{% endif %}
+    <label for="case-text-{{ t.number }}">{% translate "Text" %}</label>
+    <textarea id="case-text-{{ t.number }}" readonly rows="10">{{ t.text }}</textarea>
+    <div class="btns"><button type="button" class="btn primary" data-copy="case-text-{{ t.number }}" data-copied="{% translate 'Kopiert' %}">{% translate "Text kopieren" %}</button></div>
+  </div>
+  {% endfor %}
+  {% endif %}
   {% if case_file.steps %}
   <h3>{% translate "Versuche" %}</h3>
   {% for s in case_file.steps %}

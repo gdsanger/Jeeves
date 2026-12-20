@@ -30,6 +30,13 @@ Rules enforced here, not in a prompt:
 - Domain lists of the research filter hits and pages.
 - The number of rounds is capped (``max_rounds``); a round stops starting requests after
   ``JEEVES_WEB_ROUND_BUDGET_SECONDS``.
+- A long page reaches the prompt as excerpts (ADR 0111): its beginning and the passages around
+  the round's question, focus and queries, chosen by code, in page order, each gap marked, at
+  most ``JEEVES_WEB_PAGE_PROMPT_CHARS``. The clause a research is after is no longer lost
+  because it stands far down the page.
+- A page is read once per task: hits whose address differs only in ``www.``, a trailing slash,
+  tracking parameters or a fragment are one ledger entry, and a fetched page that ends at the
+  address of a page already read (redirect) is noted as a duplicate instead of a second section.
 - Every search is priced and checked against the monthly budget (``gateway.begin_service_call``)
   and booked on the skill run, so the agent's cost limit sees it.
 """
@@ -40,6 +47,7 @@ import json
 import logging
 import re
 import time
+from urllib.parse import parse_qsl, urlsplit
 
 from django.conf import settings
 from django.db.models import Max
@@ -82,6 +90,7 @@ REFUSALS = {
     "unknown_url": "nicht aus einer Suche dieser Recherche und nicht von Christian",
     "domain": "Domain durch die Recherche ausgeschlossen",
     "tool": "Werkzeug fehlt oder ist nicht als lesend eingestuft",
+    "duplicate": "dieselbe Seite wurde schon gelesen",
 }
 
 
@@ -196,6 +205,130 @@ def _connection(tool_name: str) -> Connection | None:
     return connection
 
 
+TRACKING = re.compile(r"^(utm_[a-z]+|gclid|fbclid|mc_[a-z]+|ref|ref_src)$", re.IGNORECASE)
+
+
+def url_key(url: str) -> str:
+    """What makes two addresses the same page for the ledger: host without ``www.``, path
+    without trailing slash, query without tracking parameters, no fragment."""
+    try:
+        parts = urlsplit(str(url or "").strip())
+    except ValueError:
+        return str(url or "")
+    host = (parts.hostname or "").lower().removeprefix("www.")
+    path = parts.path.rstrip("/") or "/"
+    query = "&".join(
+        sorted(
+            f"{k}={v}"
+            for k, v in parse_qsl(parts.query, keep_blank_values=True)
+            if not TRACKING.match(k)
+        )
+    )
+    return f"{host}{path}" + (f"?{query}" if query else "")
+
+
+def _known_by_key(task_urn: str) -> dict:
+    return {url_key(s.url): s for s in WebSource.objects.filter(task_urn=task_urn).order_by("pk")}
+
+
+WORD = re.compile(r"[\wÄÖÜäöüß]{4,}", re.UNICODE)
+HEAD_CHARS = 1500
+BLOCK_CHARS = 1200
+GAP = "\n[…]\n"
+
+
+STEM = 6
+
+
+def _stem(word: str) -> str:
+    """A crude stem (the first letters), so "refund" finds "refunds" and "cancel" finds
+    "cancellations"."""
+    return word.casefold()[:STEM]
+
+
+def search_terms(*texts) -> set[str]:
+    """Stems of the words of at least four letters from the round's question, focus and
+    queries."""
+    terms = set()
+    for text in texts:
+        if isinstance(text, str):
+            terms.update(_stem(w) for w in WORD.findall(text))
+        elif isinstance(text, list):
+            terms |= search_terms(*text)
+    return terms
+
+
+def _blocks(text: str) -> list[str]:
+    """The page in blocks: paragraphs, long ones split at line ends or every ``BLOCK_CHARS``."""
+    blocks = []
+    for paragraph in re.split(r"\n\s*\n", text):
+        while len(paragraph) > BLOCK_CHARS:
+            cut = paragraph.rfind("\n", 0, BLOCK_CHARS)
+            cut = cut if cut > BLOCK_CHARS // 3 else BLOCK_CHARS
+            blocks.append(paragraph[:cut])
+            paragraph = paragraph[cut:]
+        if paragraph.strip():
+            blocks.append(paragraph)
+    return blocks
+
+
+def excerpt(text: str, terms: set[str], limit: int) -> tuple[str, bool]:
+    """The page as it goes into a prompt: whole if it fits, else its beginning and the blocks
+    with the most search terms (with the block before each, often its heading), in page order
+    with gaps marked. Returns ``(text, shortened)``. Code only, no model."""
+    if len(text) <= limit:
+        return text, False
+    blocks = _blocks(text)
+    chosen, size = set(), 0
+    head = min(HEAD_CHARS, limit // 4)
+    for index, block in enumerate(blocks):
+        if size + len(block) > head:
+            break
+        chosen.add(index)
+        size += len(block) + 2
+
+    def score(index: int) -> int:
+        words = [_stem(w) for w in WORD.findall(blocks[index])]
+        return sum(1 for w in words if w in terms) + 3 * len(terms & set(words))
+
+    ranked = sorted(
+        (i for i in range(len(blocks)) if i not in chosen),
+        key=lambda i: (-score(i), i),
+    )
+    for index in ranked:
+        if not terms or score(index) == 0:
+            break
+        for candidate in (index - 1, index):
+            if candidate < 0 or candidate in chosen:
+                continue
+            cost = len(blocks[candidate]) + len(GAP)
+            if size + cost > limit:
+                continue
+            chosen.add(candidate)
+            size += cost
+        if size >= limit:
+            break
+    if size < limit:
+        # Room left (few matches): continue the beginning in page order.
+        for index in range(len(blocks)):
+            if index in chosen:
+                continue
+            cost = len(blocks[index]) + len(GAP)
+            if size + cost > limit:
+                break
+            chosen.add(index)
+            size += cost
+    parts, previous = [], -1
+    for index in sorted(chosen):
+        if previous >= 0 and index != previous + 1:
+            parts.append(GAP.strip())
+        parts.append(blocks[index])
+        previous = index
+    if previous != len(blocks) - 1:
+        parts.append(GAP.strip())
+    return "\n\n".join(parts)[: limit + 200], True
+
+
 def _register_person_urls(task_urn: str, conf: dict) -> None:
     for position, url in enumerate(conf["urls"]):
         WebSource.objects.get_or_create(
@@ -243,10 +376,14 @@ def _search(connection, query: str, conf: dict, *, task_urn, round_no, on_behalf
         duration_ms=int((time.monotonic() - started) * 1000),
     )
     hits = [] if problem else (result.structured or {}).get("results") or []
-    kept = []
+    kept, known = [], _known_by_key(task_urn)
     for rank, hit in enumerate(hits):
         url = hit.get("url") if isinstance(hit, dict) else None
         if not isinstance(url, str) or not domain_ok(url, conf):
+            continue
+        same = known.get(url_key(url))
+        if same is not None:
+            kept.append((same, False, hit))
             continue
         source, created = WebSource.objects.get_or_create(
             task_urn=task_urn,
@@ -260,6 +397,7 @@ def _search(connection, query: str, conf: dict, *, task_urn, round_no, on_behalf
                 "rank": rank,
             },
         )
+        known[url_key(source.url)] = source
         kept.append((source, created, hit))
     WebQuery.objects.create(
         task_urn=task_urn,
@@ -286,16 +424,38 @@ def _read(connection, source: WebSource, *, round_no, on_behalf_of) -> tuple[dic
         source.save(update_fields=["status", "error_type", "read_round", "read_at"])
         return None, str(problem)
     page = result.structured or {}
-    source.status, source.error_type = WebSource.Status.READ, ""
+    source.final_url = str(page.get("final_url") or source.url)[:2000]
     if not source.title and page.get("title"):
         source.title = str(page["title"])[:300]
-    source.save(update_fields=["status", "error_type", "read_round", "read_at", "title"])
+    landed = url_key(source.final_url)
+    twin = (
+        WebSource.objects.filter(task_urn=source.task_urn, status=WebSource.Status.READ)
+        .exclude(pk=source.pk)
+        .only("url", "final_url")
+    )
+    if any(landed in (url_key(t.url), url_key(t.final_url or t.url)) for t in twin):
+        source.status, source.error_type = WebSource.Status.REFUSED, "duplicate"
+    else:
+        source.status, source.error_type = WebSource.Status.READ, ""
+    source.save(
+        update_fields=["status", "error_type", "read_round", "read_at", "title", "final_url"]
+    )
+    if source.status != WebSource.Status.READ:
+        return None, "duplicate"
     return page, ""
 
 
-def _page_section(source: WebSource, page: dict) -> str:
+def _page_section(source: WebSource, page: dict, terms: set[str] | None = None) -> str:
     title = page.get("title") or source.title
-    note = "\n[… gekürzt]" if page.get("truncated") else ""
+    text, shortened = excerpt(
+        str(page.get("text") or ""), terms or set(), settings.JEEVES_WEB_PAGE_PROMPT_CHARS
+    )
+    note = ""
+    if shortened:
+        note = "\n[Seite lang: Anfang und Abschnitte zu den Suchbegriffen; Lücken mit […] markiert]"
+    elif page.get("truncated"):
+        note = "\n[… gekürzt]"
+    page = {**page, "text": text}
     return (
         f'<web_page url="{_attr(source.url)}" title="{_attr(title)}">\n'
         f"{_escape(str(page.get('text') or ''))}{note}\n</web_page>"
@@ -357,6 +517,7 @@ def web(
     queries = _strings(
         inputs.get("queries"), limit=settings.JEEVES_WEB_QUERIES_PER_ROUND, length=400
     )
+    terms = search_terms(inputs.get("question"), inputs.get("focus"), queries)
     for query in queries:
         if searcher is None:
             parts.append(_hits_section(query, [], REFUSALS["tool"]))
@@ -381,14 +542,14 @@ def web(
 
     wanted: list[WebSource] = []
     refused: list[tuple[str, str]] = []
-    known = {s.url: s for s in WebSource.objects.filter(task_urn=task_urn)}
+    known = _known_by_key(task_urn)
     for raw in _strings(inputs.get("read_urls"), limit=URLS_MAX, length=2000):
         try:
             url = normalize(raw)
         except Refused as exc:
             refused.append((raw, exc.reason))
             continue
-        source = known.get(url)
+        source = known.get(url_key(url))
         if source is None:
             refused.append((url, "unknown_url"))
         elif not domain_ok(url, conf):
@@ -424,7 +585,7 @@ def web(
             refused.append((source.url, problem))
             continue
         read += 1
-        parts.append(_page_section(source, page))
+        parts.append(_page_section(source, page, terms))
 
     if refused:
         lines = [f"- {url}: {REFUSALS.get(code, code)}" for url, code in refused]

@@ -502,3 +502,13 @@ class RepositoryCaseWorkerTests(TestCase):
         self.assertIn("web-research-round", agent.skills)
         self.assertNotIn("research-report", agent.skills)
         self.assertFalse(casework.read_tools().filter(connection__kind="web").exists())
+
+
+class RepositoryDraftTextTests(TestCase):
+    def test_case_worker_may_draft_texts_that_leave_nothing(self):
+        from jeeves.skills.definition import load as load_skill
+
+        self.assertIn("draft-text", load("case-worker").skills)
+        skill = load_skill("draft-text")
+        self.assertEqual(skill.actions, ())
+        self.assertFalse(skill.suggest_for)

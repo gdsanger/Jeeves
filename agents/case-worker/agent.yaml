@@ -4,6 +4,7 @@ max_tokens: 4096
 # Works a case to its end (ADR 0101): hypotheses, its own context reads, a case file.
 # A todo can be the case too (ADR 0104), or a case Christian starts himself (ADR 0110). It may research the web through web-research-round
 # (ADR 0109): the round reads the pages, the case worker only sees the round's findings.
+# draft-text writes a text Christian copies himself (online form, ticket), ADR 0111.
 case_file: true
 skills:
   [
@@ -20,6 +21,7 @@ skills:
     todo-mail,
     todo-to-agira-issue,
     web-research-round,
+    draft-text,
   ]
 limits:
   # Attempts come from JEEVES_CASE_MAX_ATTEMPTS (5..10); this is the fallback.

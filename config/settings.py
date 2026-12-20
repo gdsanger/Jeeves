@@ -345,7 +345,11 @@ JEEVES_WEB_ROBOTS_TIMEOUT = 5
 JEEVES_WEB_ROUND_BUDGET_SECONDS = 90
 JEEVES_WEB_MAX_REDIRECTS = 3
 JEEVES_WEB_PAGE_MAX_BYTES = 2 * 1024 * 1024
-JEEVES_WEB_PAGE_MAX_CHARS = env.int("JEEVES_WEB_PAGE_MAX_CHARS", default=12_000)
+# Characters of a page the fetch reads (whole terms of service fit), and what one page may put
+# into a prompt: a longer page goes in as excerpts around the round's search terms, chosen by
+# code (ADR 0111).
+JEEVES_WEB_PAGE_MAX_CHARS = env.int("JEEVES_WEB_PAGE_MAX_CHARS", default=150_000)
+JEEVES_WEB_PAGE_PROMPT_CHARS = env.int("JEEVES_WEB_PAGE_PROMPT_CHARS", default=14_000)
 # Per research round: queries the agent may ask for and pages read (default and ceiling).
 JEEVES_WEB_QUERIES_PER_ROUND = 3
 JEEVES_WEB_PAGES_PER_ROUND = env.int("JEEVES_WEB_PAGES_PER_ROUND", default=4)

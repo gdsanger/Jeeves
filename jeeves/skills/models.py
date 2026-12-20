@@ -119,6 +119,9 @@ class WebSource(models.Model):
     # Why a page was not read, as a code (``robots``, ``timeout`` …), never page text.
     error_type = models.CharField(max_length=50, blank=True)
     read_round = models.PositiveSmallIntegerField(null=True, blank=True)
+    # Where the page ended up after redirects (ADR 0111): two hits that lead to the same page
+    # are read once.
+    final_url = models.CharField(max_length=2000, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     read_at = models.DateTimeField(null=True, blank=True)
 

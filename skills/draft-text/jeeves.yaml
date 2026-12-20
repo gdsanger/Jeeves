@@ -1,0 +1,26 @@
+category: A
+model: {provider: anthropic, model: claude-sonnet-5-5, effort: low}
+max_tokens: 3000
+cost_limit_eur: 0.10
+label: Text entwerfen
+# Writes a text for Christian to copy (an online form, a support ticket, a chat) (ADR 0111).
+# No actions: nothing leaves Jeeves; the text stays on the run and is shown in the case file.
+input_schema:
+  type: object
+  properties:
+    purpose: {type: string, minLength: 1, maxLength: 500}
+    content: {type: string, minLength: 1, maxLength: 6000}
+    language: {type: string, maxLength: 20}
+    max_chars: {type: integer, minimum: 100, maximum: 10000}
+    hint: {type: string, maxLength: 1000}
+  required: [purpose, content]
+  additionalProperties: false
+result_schema:
+  type: object
+  properties:
+    title: {type: string, minLength: 1, maxLength: 200}
+    where: {type: string, maxLength: 300}
+    subject: {type: string, maxLength: 255}
+    text: {type: string, minLength: 1, maxLength: 10000}
+  required: [title, where, subject, text]
+  additionalProperties: false
