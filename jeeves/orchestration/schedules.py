@@ -133,6 +133,15 @@ SYSTEM = {
         "cron": None,
         "args": None,
     },
+    # The weekly business review (ADR 0126): a database check each hour; a report is made
+    # only for a person who switched it on, once per week, in the app only.
+    "jeeves:weekly-review": {
+        "func": "jeeves.orchestration.jobs.weekly_review",
+        "schedule_type": Schedule.HOURLY,
+        "minutes": None,
+        "cron": None,
+        "args": None,
+    },
     "jeeves:expire-proposals": {
         "func": "jeeves.orchestration.jobs.expire_proposals",
         "schedule_type": Schedule.HOURLY,

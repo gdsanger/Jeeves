@@ -1,0 +1,58 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{% translate "Wochenbericht" %} {{ report.week_start|date:"d.m." }} · Jeeves{% endblock %}
+{% block content %}
+<section class="card agenda">
+  <h2>{% blocktranslate with a=report.week_start|date:"d.m.Y" %}Wochenbericht ab {{ a }}{% endblocktranslate %}</h2>
+  <p class="muted small">{% blocktranslate with t=report.generated_at|date:"d.m.Y H:i" %}Berechnet am {{ t }} aus gespeicherten Daten, Stand jeweils Wochenende. Erneut erzeugt ergibt dieselben Zahlen.{% endblocktranslate %} · <a href="{% url 'web:weekly_reviews' %}">{% translate "Alle Berichte" %}</a></p>
+  {% for s in f.sources %}<p class="small">{{ s.label }}: {% if s.available %}<span class="tag ok">{% translate "verfügbar" %}</span> <span class="muted">{% translate "gelesen" %} {{ s.read_at_text }}</span>{% else %}<span class="tag late">{% translate "nicht verfügbar" %}</span> <span class="muted">{{ s.reason }}{% translate ", Zahlen dazu fehlen bewusst" %}</span>{% endif %}</p>{% endfor %}
+  {% if report.reviewed_at %}<p class="small"><span class="tag ok">{% translate "durchgesehen" %}</span> {{ report.reviewed_at|date:"d.m.Y H:i" }}</p>{% else %}<form method="post" action="{% url 'web:weekly_review_mark' report.pk %}">{% csrf_token %}<button class="btn ok">{% translate "Als durchgesehen markieren" %}</button></form>{% endif %}
+</section>
+
+<section class="card agenda">
+  <h2>{% translate "Im Vergleich zur Vorwoche" %}</h2>
+  {% for row in comparison %}<div class="a"><span class="time">{% if row.value is None %}–{% else %}{{ row.value }}{% endif %}</span><span>{{ row.label }} <span class="muted small">{% if row.delta is None %}{% translate "kein Vergleich" %}{% elif row.delta > 0 %}+{{ row.delta }}{% else %}{{ row.delta }}{% endif %}{% if row.previous is not None %} ({% translate "Vorwoche" %} {{ row.previous }}){% endif %}</span></span></div>{% endfor %}
+</section>
+
+{% if f.groups %}<section class="card agenda">
+  <h2>{% translate "Nach Kunde oder Projekt" %}</h2>
+  <p class="muted small">{% translate "Nur bestätigte Einträge unter Personen & Firmen." %}</p>
+  {% for g in f.groups %}<div class="a"><span class="time">{% if g.pk %}<span class="tag ctx">{{ g.context }}</span>{% endif %}</span><span>{% if g.pk %}<a href="{% url 'web:entity' g.pk %}">{{ g.name }}</a>{% else %}{% translate "Ohne Zuordnung" %}{% endif %} <span class="muted small">{% blocktranslate with i=g.invoices s=g.support c=g.commitments %}{{ i }} überfällige Rechnungen · {{ s }} Support-Fälle · {{ c }} Zusagen{% endblocktranslate %}</span></span></div>{% endfor %}
+</section>{% endif %}
+
+<section class="card agenda">
+  <h2>{% translate "Wartezeit" %}</h2>
+  <p class="small">{% blocktranslate with n=f.approvals.decided m=f.approvals.median_hours|default_if_none:"–" o=f.approvals.open_at_end %}{{ n }} Freigaben entschieden, Median {{ m }} Std.; {{ o }} offen am Wochenende.{% endblocktranslate %}</p>
+  {% include "web/_review_records.html" with records=f.approvals.records only %}
+  {% if f.approvals.next %}<p class="small"><strong>{% translate "Nächster Schritt:" %}</strong> {{ f.approvals.next }}</p>{% endif %}
+</section>
+
+<section class="card agenda">
+  <h2>{% translate "Überfällige Rechnungen" %}</h2>
+  {% if not f.invoices.available %}<p class="muted small">{% translate "Nicht verfügbar: KiGis wurde nach Wochenende nicht vollständig gelesen." %}</p>{% else %}
+  {% for t in f.invoices.totals %}<p class="small"><strong>{{ t.overdue_sum }} {% if t.currency %}{{ t.label }}{% else %}<em class="tag late">{% translate "Währung fehlt" %}</em>{% endif %}</strong> {% blocktranslate with o=t.overdue_count n=t.count s=t.sum %}überfällig ({{ o }} von {{ n }} offenen, zusammen {{ s }}){% endblocktranslate %}</p>{% endfor %}
+  {% include "web/_review_records.html" with records=f.invoices.records only %}
+  {% if f.invoices.next %}<p class="small"><strong>{% translate "Nächster Schritt:" %}</strong> {{ f.invoices.next }}</p>{% endif %}{% endif %}
+</section>
+
+<section class="card agenda">
+  <h2>{% translate "Support-Fälle" %}</h2>
+  <p class="small">{% for b in f.support.buckets %}<span class="tag">{{ b.label }}: {{ b.count }}</span> {% endfor %}</p>
+  {% include "web/_review_records.html" with records=f.support.records only %}
+  {% if f.support.next %}<p class="small"><strong>{% translate "Nächster Schritt:" %}</strong> {{ f.support.next }}</p>{% endif %}
+</section>
+
+<section class="card agenda">
+  <h2>{% translate "Wiederkehrende Fehler" %}</h2>
+  {% if not f.errors.available %}<p class="muted small">{% translate "Nicht verfügbar: Sentry wurde nach Wochenende nicht vollständig gelesen." %}</p>{% else %}
+  <p class="small">{% blocktranslate with o=f.errors.open n=f.errors.new c=f.errors.carried %}{{ o }} offen in der Woche, {{ n }} neu, {{ c }} aus früheren Wochen.{% endblocktranslate %}</p>
+  {% include "web/_review_records.html" with records=f.errors.records only %}
+  {% if f.errors.next %}<p class="small"><strong>{% translate "Nächster Schritt:" %}</strong> {{ f.errors.next }}</p>{% endif %}{% endif %}
+</section>
+
+<section class="card agenda">
+  <h2>{% translate "Offene Zusagen" %}</h2>
+  <p class="small">{% blocktranslate with o=f.commitments.open_at_end d=f.commitments.overdue %}{{ o }} offen am Wochenende, {{ d }} überfällig.{% endblocktranslate %}</p>
+  {% include "web/_review_records.html" with records=f.commitments.records only %}
+  {% if f.commitments.next %}<p class="small"><strong>{% translate "Nächster Schritt:" %}</strong> {{ f.commitments.next }}</p>{% endif %}
+</section>
+{% endblock %}

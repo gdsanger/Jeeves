@@ -1660,3 +1660,64 @@ class Capture(models.Model):
     @property
     def urn(self) -> URN:
         return URN("jeeves", "capture", str(self.pk))
+
+
+class WeeklyReviewSettings(models.Model):
+    """How the person's weekly business review runs (ADR 0126): which weekday a reporting
+    week starts on, and whether the worker creates the report by itself. The schedule can be
+    switched on only after two reports were reviewed."""
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="weekly_review_settings"
+    )
+    week_starts_on = models.PositiveSmallIntegerField(_("Woche beginnt am"), default=0)
+    scheduled = models.BooleanField(_("Automatisch erzeugen"), default=False)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = _("Einstellung Wochenbericht")
+        verbose_name_plural = _("Einstellungen Wochenbericht")
+
+    def __str__(self) -> str:
+        return str(self.user)
+
+
+class WeeklyReview(models.Model):
+    """One weekly business review (ADR 0126): figures computed by code from stored rows and
+    snapshots for one reporting week, kept as they were computed. Built only by
+    ``jeeves.orchestration.weekly_review``; nothing is sent anywhere."""
+
+    class Origin(models.TextChoices):
+        MANUAL = "manual", _("Von Hand erzeugt")
+        SCHEDULED = "scheduled", _("Vom Worker erzeugt")
+
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    week_start = models.DateField(_("Woche ab"))
+    week_end = models.DateField(_("Woche bis (ausschließlich)"))
+    figures = models.JSONField(default=dict)
+    previous = models.JSONField(default=dict)
+    origin = models.CharField(max_length=10, choices=Origin.choices)
+    generated_at = models.DateTimeField()
+    reviewed_at = models.DateTimeField(_("Durchgesehen am"), null=True, blank=True)
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+
+    class Meta:
+        verbose_name = _("Wochenbericht")
+        verbose_name_plural = _("Wochenberichte")
+        ordering = ["-week_start", "-pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["on_behalf_of", "week_start"], name="weekly_review_once_per_week"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.week_start:%d.%m.%Y}"
+
+    @property
+    def urn(self) -> URN:
+        return URN("jeeves", "weekly-review", str(self.pk))

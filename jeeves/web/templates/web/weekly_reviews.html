@@ -1,0 +1,23 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{% translate "Wochenbericht" %} · Jeeves{% endblock %}
+{% block content %}
+<section class="card agenda">
+  <h2>{% translate "Wochenbericht" %}</h2>
+  <p class="muted small">{% translate "Was gewartet hat, was überfällig ist und was immer wiederkommt, berechnet aus gespeicherten Daten, ohne KI. Eine Quelle, die nach Wochenende nicht vollständig gelesen wurde, gilt als nicht verfügbar, ich schätze dann nichts. Der Bericht bleibt in der App; nichts wird verschickt." %}</p>
+  <form method="post" action="{% url 'web:weekly_review_new' %}" class="btns">{% csrf_token %}
+    <label class="small">{% translate "Woche mit dem Tag" %} <input type="date" name="day" value="{{ last_week.start|date:'Y-m-d' }}"></label>
+    <button class="btn primary">{% translate "Bericht erzeugen" %}</button>
+  </form>
+  {% for r in reports %}<div class="a"><span class="time">{{ r.week_start|date:"d.m." }}</span><span><a href="{% url 'web:weekly_review' r.pk %}">{% blocktranslate with a=r.week_start|date:"d.m.Y" %}Woche ab {{ a }}{% endblocktranslate %}</a> {% if r.reviewed_at %}<span class="tag ok">{% translate "durchgesehen" %}</span>{% else %}<span class="tag cat-B">{% translate "neu" %}</span>{% endif %}{% if r.origin == "scheduled" %} <span class="muted small">{% translate "automatisch" %}</span>{% endif %}</span></div>
+  {% empty %}<p class="muted small">{% translate "Noch kein Bericht." %}</p>{% endfor %}
+</section>
+<section class="card agenda">
+  <h2>{% translate "Einstellungen" %}</h2>
+  <form method="post" action="{% url 'web:weekly_review_settings' %}">{% csrf_token %}
+    <p><label>{% translate "Woche beginnt am" %} <select name="week_starts_on">{% for value, label in weekdays %}<option value="{{ value }}"{% if value == settings.week_starts_on %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label></p>
+    <p><label><input type="checkbox" name="scheduled"{% if settings.scheduled %} checked{% endif %}{% if not can_schedule %} disabled{% endif %}> {% translate "Jede Woche automatisch erzeugen (nur in der App)" %}</label></p>
+    {% if not can_schedule %}<p class="muted small">{% blocktranslate with n=reviewed m=needed %}Erst nach {{ m }} durchgesehenen Berichten (bisher {{ n }}).{% endblocktranslate %}</p>{% endif %}
+    <button class="btn">{% translate "Speichern" %}</button>
+  </form>
+</section>
+{% endblock %}
