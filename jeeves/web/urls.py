@@ -1,7 +1,7 @@
 from django.urls import path
 
 from . import views
-from .views import brands, cases, mail, matters, research, support
+from .views import brands, cases, mail, matters, proposals, research, support
 
 app_name = "web"
 
@@ -41,41 +41,45 @@ urlpatterns = [
     path("benachrichtigungen/geraet/", views.push_subscribe, name="push_subscribe"),
     path("benachrichtigungen/abmelden/", views.push_unsubscribe, name="push_unsubscribe"),
     path("benachrichtigungen/test/", views.push_test, name="push_test"),
-    path("eingang/", views.inbox, name="inbox"),
-    path("eingang/<int:pk>/", views.proposal_detail, name="proposal"),
-    path("hinweise/<int:pk>/analysieren/", views.notice_analyse, name="notice_analyse"),
-    path("hinweise/<int:pk>/verwerfen/", views.notice_discard, name="notice_discard"),
-    path("hinweise/<int:pk>/vorschau/", views.notice_preview, name="notice_preview"),
-    path("hinweise/<int:pk>/senden/", views.notice_send, name="notice_send"),
-    path("eingang/<int:pk>/verwerfen/", views.proposal_discard, name="proposal_discard"),
-    path("eingang/<int:pk>/neu-analysieren/", views.proposal_reanalyse, name="proposal_reanalyse"),
+    path("eingang/", proposals.inbox, name="inbox"),
+    path("eingang/<int:pk>/", proposals.proposal_detail, name="proposal"),
+    path("hinweise/<int:pk>/analysieren/", proposals.notice_analyse, name="notice_analyse"),
+    path("hinweise/<int:pk>/verwerfen/", proposals.notice_discard, name="notice_discard"),
+    path("hinweise/<int:pk>/vorschau/", proposals.notice_preview, name="notice_preview"),
+    path("hinweise/<int:pk>/senden/", proposals.notice_send, name="notice_send"),
+    path("eingang/<int:pk>/verwerfen/", proposals.proposal_discard, name="proposal_discard"),
+    path(
+        "eingang/<int:pk>/neu-analysieren/", proposals.proposal_reanalyse, name="proposal_reanalyse"
+    ),
     path(
         "eingang/<int:pk>/als-support-fall/",
-        views.proposal_take_over,
+        proposals.proposal_take_over,
         name="proposal_take_over",
     ),
-    path("eingang/<int:pk>/weitergeben/", views.proposal_hand_on, name="proposal_hand_on"),
-    path("eingang/<int:pk>/umordnen/", views.proposal_reclassify, name="proposal_reclassify"),
-    path("eingang/<int:pk>/aufgabe/", views.proposal_unclear_todo, name="proposal_unclear_todo"),
+    path("eingang/<int:pk>/weitergeben/", proposals.proposal_hand_on, name="proposal_hand_on"),
+    path("eingang/<int:pk>/umordnen/", proposals.proposal_reclassify, name="proposal_reclassify"),
+    path(
+        "eingang/<int:pk>/aufgabe/", proposals.proposal_unclear_todo, name="proposal_unclear_todo"
+    ),
     path(
         "eingang/<int:pk>/erneut-versuchen/",
-        views.proposal_unclear_retry,
+        proposals.proposal_unclear_retry,
         name="proposal_unclear_retry",
     ),
-    path("eingang/<int:pk>/fall/", views.proposal_case_work, name="proposal_case_work"),
-    path("eingang/<int:pk>/freigeben/", views.proposal_approve, name="proposal_approve"),
-    path("eingang/<int:pk>/ablehnen/", views.proposal_reject, name="proposal_reject"),
-    path("eingang/<int:pk>/korrigieren/", views.proposal_correct, name="proposal_correct"),
-    path("eingang/<int:pk>/mailtext/", views.proposal_mail_body, name="proposal_mail_body"),
-    path("eingang/<int:pk>/anhaenge/", views.proposal_files, name="proposal_files"),
+    path("eingang/<int:pk>/fall/", proposals.proposal_case_work, name="proposal_case_work"),
+    path("eingang/<int:pk>/freigeben/", proposals.proposal_approve, name="proposal_approve"),
+    path("eingang/<int:pk>/ablehnen/", proposals.proposal_reject, name="proposal_reject"),
+    path("eingang/<int:pk>/korrigieren/", proposals.proposal_correct, name="proposal_correct"),
+    path("eingang/<int:pk>/mailtext/", proposals.proposal_mail_body, name="proposal_mail_body"),
+    path("eingang/<int:pk>/anhaenge/", proposals.proposal_files, name="proposal_files"),
     path(
         "eingang/<int:pk>/erneut-vorschlagen/",
-        views.proposal_repropose,
+        proposals.proposal_repropose,
         name="proposal_repropose",
     ),
     path(
         "eingang/<int:pk>/rechnung-senden/",
-        views.proposal_kigis_send,
+        proposals.proposal_kigis_send,
         name="proposal_kigis_send",
     ),
     path("faelle/", cases.cases, name="cases"),
