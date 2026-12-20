@@ -1,7 +1,7 @@
 from django.urls import path
 
 from . import views
-from .views import brands, cases, research
+from .views import brands, cases, mail, research
 
 app_name = "web"
 
@@ -147,12 +147,12 @@ urlpatterns = [
         name="source_structured_word",
     ),
     path("kontext/quelle/<str:urn>/<str:action>/", views.source_action, name="source_action"),
-    path("post/", views.mail_page, name="mail"),
-    path("post/neu/", views.mail_new, name="mail_new"),
+    path("post/", mail.mail_page, name="mail"),
+    path("post/neu/", mail.mail_new, name="mail_new"),
     path("haus/", views.house_page, name="house"),
     path("haus/energie/", views.house_energy, name="house_energy"),
-    path("post/nachfassen/", views.follow_ups_page, name="follow_ups"),
-    path("post/nachfassen/<int:pk>/<str:action>/", views.follow_up_action, name="follow_up_action"),
+    path("post/nachfassen/", mail.follow_ups_page, name="follow_ups"),
+    path("post/nachfassen/<int:pk>/<str:action>/", mail.follow_up_action, name="follow_up_action"),
     path("gedaechtnis/", views.memory_page, name="memory"),
     path("verbindungen/", views.connections_page, name="connections"),
     path("studio/entwuerfe/<int:pk>/<str:decision>/", views.draft_decide, name="draft_decide"),

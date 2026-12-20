@@ -26,7 +26,7 @@ from jeeves.approvals import service as approvals
 from jeeves.approvals.models import Proposal
 from jeeves.connections import catalogue, oauth, webpush
 from jeeves.connections.mcp_client import McpError
-from jeeves.connections.models import Connection, Mailbox, Tool
+from jeeves.connections.models import Connection, Tool
 from jeeves.connections.tools import sync_connection_tools
 from jeeves.context import matters as context_matters
 from jeeves.context import service as context
@@ -38,7 +38,6 @@ from jeeves.orchestration import (
     archive,
     casework,
     dashboard,
-    follow_ups,
     health,
     kigis_drafts,
     matter_points,
@@ -54,13 +53,11 @@ from jeeves.orchestration import (
     support_agira,
     support_rules,
     todos,
-    web_research,
 )
 from jeeves.orchestration import autonomy as autonomy_degree
 from jeeves.orchestration import briefing as morning
 from jeeves.orchestration import house as home_assistant
 from jeeves.orchestration import info as info_mails
-from jeeves.orchestration import mail as mail_intake
 from jeeves.orchestration import matters as matter_service
 from jeeves.orchestration import push as push_service
 from jeeves.orchestration import search as global_search
@@ -77,7 +74,6 @@ from jeeves.orchestration.models import (
     SupportCase,
     Task,
     Todo,
-    WebResearch,
 )
 from jeeves.rules.models import Rule
 from jeeves.skills import drafts as skill_drafts
@@ -106,7 +102,6 @@ from ..forms import (
     MatterMailForm,
     MatterReferenceForm,
     MatterSkillForm,
-    NewMailForm,
     ProfileForm,
     PushSettingsForm,
     ReminderForm,
@@ -127,6 +122,7 @@ from ..forms import (
     ToolClassifyForm,
     UploadForm,
 )
+from .common import TODO_PROBLEMS, _offer_problem, _own_proposals, _report
 
 SYNC_HINTS = {
     "HTTP 401": gettext_lazy("Der Server lehnt die Anmeldung ab: Token oder Header prüfen."),
@@ -142,30 +138,6 @@ SYNC_HINTS = {
     ),
 }
 
-PROBLEM_MESSAGES = {
-    "stale": gettext_lazy("Der Vorschlag hat sich inzwischen geändert. Bitte noch einmal ansehen."),
-    "expired": gettext_lazy("Der Vorschlag ist abgelaufen."),
-    "not_pending": gettext_lazy("Der Vorschlag ist nicht mehr offen."),
-    "not_open": gettext_lazy("Der Vorschlag ist nicht mehr offen."),
-    "not_unclear": gettext_lazy("Nur ein unklarer Vorschlag lässt sich verwerfen."),
-    "not_mail": gettext_lazy("Diese Aktion hat keinen Mailtext."),
-    "mail_empty": gettext_lazy("Der Mailtext ist leer."),
-    "mail_too_long": gettext_lazy("Der Mailtext ist zu lang."),
-    "not_reproposable": gettext_lazy(
-        "Dieser Vorschlag lässt sich nicht erneut vorschlagen: eine Aktion könnte schon "
-        "geschrieben haben."
-    ),
-    "already_reproposed": gettext_lazy("Dieser Vorschlag wurde schon erneut vorgeschlagen."),
-    "not_attachable": gettext_lazy("An diese Aktion lassen sich keine Dateien anhängen."),
-    "no_file": gettext_lazy("Keine Datei ausgewählt."),
-    "file_too_large": gettext_lazy("Die Datei ist zu groß."),
-    "file_empty": gettext_lazy("Die Datei ist leer."),
-    "too_many_files": gettext_lazy("Höchstens 10 Dateien je Mail."),
-    "files_too_large": gettext_lazy(
-        "Zusammen sind die Dateien zu groß für eine Mail (höchstens etwa 3 MB)."
-    ),
-}
-
 
 def _greeting() -> str:
     hour = timezone.localtime().hour
@@ -174,10 +146,6 @@ def _greeting() -> str:
     if hour < 18:
         return _("Guten Tag")
     return _("Guten Abend")
-
-
-def _own_proposals(request):
-    return Proposal.objects.filter(on_behalf_of=request.user)
 
 
 @login_required
@@ -519,10 +487,6 @@ def proposal_case_work(request, pk: int):
         ),
     )
     return redirect("web:proposal", pk=pk)
-
-
-def _report(request, exc: approvals.ProposalError) -> None:
-    messages.error(request, PROBLEM_MESSAGES.get(exc.reason, str(exc)))
 
 
 def _missing_rule(proposal) -> dict:
@@ -1051,18 +1015,6 @@ def task_cancel(request, pk: int):
     return redirect("web:control_room")
 
 
-def _offer_problem(request, exc: orchestration.OfferError) -> None:
-    messages.error(
-        request,
-        {
-            "not_offered": _("Das steht nicht mehr zur Auswahl."),
-            "unknown": _("Das gibt es nicht (mehr)."),
-            "already_running": _("Die Datei ist dort schon in Arbeit."),
-            "mail_running": _("Die Mail ist dort schon in Arbeit."),
-        }.get(exc.reason, str(exc)),
-    )
-
-
 @login_required
 @require_POST
 def quick_action(request):
@@ -1499,43 +1451,6 @@ def source_action(request, urn: str, action: str):
 
 
 @login_required
-def mail_page(request):
-    return render(
-        request,
-        "web/mail.html",
-        {
-            "nav": "mail",
-            "mailboxes": Mailbox.objects.select_related("connection"),
-            "rows": mail_intake.overview(),
-        },
-    )
-
-
-FOLLOW_UP_PROBLEMS = {
-    "closed": gettext_lazy("Die Mail wartet nicht mehr auf eine Antwort."),
-    "recipient": gettext_lazy(
-        "Die Mail ging nicht an genau einen Empfänger: dafür schlage ich keine Erinnerung vor."
-    ),
-    "open_proposal": gettext_lazy("Eine Erinnerung wartet schon auf deine Freigabe."),
-    "no_skill": gettext_lazy("Kein Skill für Erinnerungen eingerichtet."),
-}
-
-
-NEW_MAIL_PROBLEMS = {
-    "unknown_sender": gettext_lazy("Dieses Postfach gibt es nicht (mehr). Bitte neu wählen."),
-    "no_sender": gettext_lazy("Bitte ein Postfach wählen."),
-    "recipient": gettext_lazy("Bitte genau eine gültige E-Mail-Adresse angeben."),
-    "subject": gettext_lazy("Eine neue Mail braucht einen Betreff."),
-    "empty": gettext_lazy("Der Text ist leer."),
-    "too_long": gettext_lazy("Der Text ist zu lang."),
-    "unknown_tool": gettext_lazy(
-        "Für dieses Postfach ist das Senden noch nicht eingerichtet: unter Verbindungen die "
-        "Werkzeuge abrufen und „send_mail“ als schreibend einstufen."
-    ),
-}
-
-
-@login_required
 def house_page(request):
     """What Home Assistant reports: problems, updates and the monthly energy reports (ADR
     0100). Shows what is stored; a page view never calls Home Assistant."""
@@ -1580,121 +1495,6 @@ def house_energy(request):
     else:
         messages.success(request, _("%(title)s erstellt.") % {"title": report.title})
     return redirect(reverse("web:house") + "#energie")
-
-
-@login_required
-def follow_ups_page(request):
-    """Sent mail waiting for an answer (ADR 0079), plus what recently stopped waiting."""
-    return render(
-        request,
-        "web/follow_ups.html",
-        {
-            "nav": "mail",
-            "rows": follow_ups.waiting(),
-            "recent": follow_ups.recent(),
-            "days": settings.JEEVES_FOLLOW_UP_DAYS,
-            "today": timezone.localdate(),
-            "senders": follow_ups.senders(),
-        },
-    )
-
-
-@login_required
-@require_POST
-def follow_up_action(request, pk: int, action: str):
-    sent = follow_ups.get(pk)
-    if sent is None:
-        raise Http404
-    try:
-        if action == "erledigt":
-            follow_ups.dismiss(sent, by_user=request.user)
-            messages.success(request, _("Erledigt: dafür schlage ich keine Erinnerung vor."))
-        elif action in ("warten", "spaeter"):
-            day = None
-            raw = request.POST.get("day", "").strip()
-            if raw:
-                try:
-                    day = timezone.datetime.fromisoformat(raw).date()
-                except ValueError:
-                    messages.error(request, _("Das Datum ist nicht lesbar."))
-                    return redirect("web:follow_ups")
-            elif action == "spaeter":
-                day = timezone.localdate() + timedelta(days=settings.JEEVES_FOLLOW_UP_DAYS)
-            sent = follow_ups.watch(sent, day=day, by_user=request.user)
-            messages.success(
-                request,
-                _("Sehr wohl. Ich fasse am %(day)s nach, wenn bis dahin keine Antwort kommt.")
-                % {"day": sent.follow_up_on.strftime("%d.%m.")},
-            )
-        elif action == "entwerfen":
-            follow_ups.draft_now(sent, by_user=request.user)
-            messages.success(
-                request, _("Ich entwerfe die Erinnerung. Sie kommt zur Freigabe in den Eingang.")
-            )
-        else:
-            raise Http404
-    except follow_ups.FollowUpError as exc:
-        messages.error(request, FOLLOW_UP_PROBLEMS.get(exc.reason, str(exc)))
-    if request.POST.get("next") == "home":
-        return redirect("web:home")
-    return redirect("web:follow_ups")
-
-
-@login_required
-def mail_new(request):
-    """Write a new mail in the app ("Neue Mail", ADR 0077). It becomes the same category C
-    proposal as a mail from the chat; Jeeves sends it only after approval."""
-    mailboxes = outgoing_mail.senders()
-    initial = {}
-    research_id = request.GET.get("recherche", "")
-    if request.method != "POST" and research_id.isdigit():
-        # Prefill from a web research (ADR 0087); the person still picks mailbox and recipient.
-        research = get_object_or_404(WebResearch, pk=int(research_id), on_behalf_of=request.user)
-        try:
-            initial = web_research.mail_initial(research)
-        except orchestration.OfferError:
-            initial = {}
-    form = NewMailForm(request.POST or None, mailboxes=mailboxes, initial=initial)
-    if request.method == "POST" and form.is_valid():
-        data = form.cleaned_data
-        try:
-            proposal = outgoing_mail.propose(
-                by_user=request.user,
-                kind="new",
-                sender=data["sender"],
-                to=data["to"],
-                subject=data["subject"],
-                text=data["text"],
-                origin="app",
-            )
-        except outgoing_mail.OutgoingError as exc:
-            form.add_error(None, NEW_MAIL_PROBLEMS.get(exc.reason, exc.message))
-        else:
-            files = request.FILES.getlist("files")
-            try:
-                if files:
-                    outgoing_mail.attach_uploaded(
-                        proposal,
-                        files,
-                        by_user=request.user,
-                        action_index=0,
-                        expected_fingerprint=proposal.fingerprint,
-                    )
-            except approvals.ProposalError as exc:
-                # The proposal stands; the files can be attached again on its page.
-                _report(request, exc)
-            else:
-                messages.success(
-                    request,
-                    _("Noch nicht gesendet: bitte prüfen und freigeben, dann sende ich sie."),
-                )
-            return redirect("web:proposal", pk=proposal.pk)
-    return render(
-        request,
-        "web/mail_new.html",
-        {"nav": "mail", "form": form, "mailboxes": mailboxes},
-        status=400 if form.errors else 200,
-    )
 
 
 @login_required
@@ -2044,15 +1844,6 @@ def _shared_text(params) -> str:
     return "\n".join(seen)[: todos.TEXT_MAX]
 
 
-TODO_PROBLEMS = {
-    "empty": gettext_lazy("Die Aufgabe ist leer."),
-    "too_long": gettext_lazy("Die Aufgabe ist zu lang."),
-    "not_open": gettext_lazy("Die Aufgabe ist nicht mehr offen."),
-    "already_open": gettext_lazy("Die Aufgabe ist schon offen."),
-    "no_reminder_skill": gettext_lazy("Für Erinnerungsmails ist kein Skill eingerichtet."),
-    "mailbox": gettext_lazy("Dieses Postfach steht nicht zur Verfügung."),
-    "recipient": gettext_lazy("Die Empfängeradresse ist ungültig."),
-}
 FOLLOW_UP_DAYS = (1, 3, 7, 14)
 
 
