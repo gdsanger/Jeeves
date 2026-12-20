@@ -90,6 +90,7 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0119](0119-promises-tracked-by-hand.md) | Promises are tracked by hand first | Proposed |
 | [0120](0120-candidate-promises-from-mail.md) | Candidate promises are suggested from mail, only on a click | Proposed |
 | [0121](0121-day-plan-from-real-availability.md) | The day plan is built by code from real availability | Proposed |
+| [0131](0131-assess-confirmed-capability-gaps.md) | Assess confirmed capability gaps | Proposed |
 | [0130](0130-collect-confirmed-capability-observations.md) | Collect confirmed capability observations | Proposed |
 | [0129](0129-check-capabilities-on-case-material.md) | Check a capability in a case or matter | Proposed |
 | [0128](0128-capability-catalogue.md) | Machine-readable product capabilities | Proposed |

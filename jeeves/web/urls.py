@@ -154,6 +154,11 @@ urlpatterns = [
         name="capability_observation",
     ),
     path(
+        "funktionsluecken/<int:pk>/bewerten/",
+        capability_observations.assess,
+        name="capability_gap_assess",
+    ),
+    path(
         "funktionsluecken/<int:pk>/zusammenfuehren/",
         capability_observations.merge,
         name="capability_gap_merge",

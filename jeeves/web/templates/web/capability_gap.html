@@ -4,7 +4,8 @@
 <p><a href="{% url 'web:capability_gaps' %}">← {% translate "Gesammelte Funktionslücken" %}</a></p>
 <section class="card">
   <h2>{{ group.title }}</h2>
-  <p>{% blocktranslate count n=source_count %}{{ n }} Quelle{% plural %}{{ n }} Quellen{% endblocktranslate %}</p>
+  <p>{% blocktranslate count n=frequency.total %}{{ n }} Quelle{% plural %}{{ n }} Quellen{% endblocktranslate %}</p>
+  {% include "web/_capability_assessment.html" %}
   {% for row in rows %}
     <div class="item">
       {% if row.url %}<a href="{{ row.url }}">{% translate "Quelle öffnen" %} · {{ row.source }}</a>

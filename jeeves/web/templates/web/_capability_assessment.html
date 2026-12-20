@@ -1,0 +1,43 @@
+{% load i18n %}
+<div class="stand">
+  <h3 class="sub">{% translate "Bewertung" %}</h3>
+  <dl>
+    <dt>{% translate "Häufigkeit" %}</dt>
+    <dd>{% blocktranslate count n=frequency.recent with days=window_days %}{{ n }} Quelle in den letzten {{ days }} Tagen erstmals bestätigt{% plural %}{{ n }} Quellen in den letzten {{ days }} Tagen erstmals bestätigt{% endblocktranslate %}</dd>
+    {% if assessment %}
+      <dt>{% translate "Nutzen pro betroffenem Fall" %}</dt>
+      <dd>
+        {% if assessment.impact.level == 'high' %}{% translate "Hoch" %}
+        {% elif assessment.impact.level == 'medium' %}{% translate "Mittel" %}
+        {% elif assessment.impact.level == 'low' %}{% translate "Gering" %}
+        {% else %}{% translate "Unklar" %}{% endif %}
+        {% if assessment.impact.reason %} · {{ assessment.impact.reason }}{% endif %}
+        {% if supporting %}<ul>
+          {% for row in supporting %}
+            <li>{% if row.url %}<a href="{{ row.url }}">{% translate "Quelle öffnen" %}</a> · {% endif %}{{ row.observation.task.result.evidence }}</li>
+          {% endfor %}
+        </ul>{% endif %}
+      </dd>
+      <dt>{% translate "Umsetzungsaufwand" %}</dt>
+      <dd>
+        {% if assessment.effort.level == 'large' %}{% translate "Groß" %}
+        {% elif assessment.effort.level == 'medium' %}{% translate "Mittel" %}
+        {% elif assessment.effort.level == 'small' %}{% translate "Klein" %}
+        {% else %}{% translate "Unklar" %}{% endif %}
+        {% if assessment.effort.reason %} · {{ assessment.effort.reason }}{% endif %}
+        {% if assessment.effort.capabilities %}<p>{% translate "Vorhandene Bausteine" %} · {{ assessment.effort.capabilities|join:", " }}</p>{% endif %}
+      </dd>
+    {% endif %}
+  </dl>
+  {% if assessment %}<p class="muted small">{% translate "Nutzen und Aufwand sind vorläufige KI-Einschätzungen." %}</p>{% endif %}
+  {% if assessment_stale %}<p>{% translate "Seit dieser Einschätzung wurden weitere Befunde gesammelt." %}</p>{% endif %}
+  {% if assessment_running %}
+    <p>{% translate "Jeeves bewertet die Befunde." %} <a href="">{% translate "Stand aktualisieren" %}</a></p>
+  {% else %}
+    {% if assessment_failed %}<p class="status-error">{% translate "Die Bewertung konnte nicht abgeschlossen werden." %}</p>{% endif %}
+    <form method="post" action="{% url 'web:capability_gap_assess' group.pk %}">
+      {% csrf_token %}
+      <button class="btn">{% if assessment %}{% translate "Bewertung aktualisieren" %}{% else %}{% translate "Nutzen und Aufwand einschätzen" %}{% endif %}</button>
+    </form>
+  {% endif %}
+</div>

@@ -22,6 +22,7 @@ from . import (
     archive,
     briefing,
     calendar,
+    capability_assessments,
     capability_checks,
     casework,
     commitment_candidates,
@@ -77,7 +78,10 @@ def run_task(task_id: int) -> None:
         elif task.kind == Task.Kind.RESEARCH:
             _run_research_task(task)
         elif task.kind == Task.Kind.CAPABILITY:
-            capability_checks.run(task)
+            if task.name == capability_assessments.NAME:
+                capability_assessments.run(task)
+            else:
+                capability_checks.run(task)
         else:
             _start_agent_task(task)
 
