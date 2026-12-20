@@ -4,6 +4,7 @@ from . import views
 from .views import (
     brands,
     cases,
+    commitments,
     contribution,
     mail,
     matters,
@@ -131,6 +132,13 @@ urlpatterns = [
     path("studio/skill/<int:pk>/<str:action>/", views.skill_chat_action, name="skill_chat_action"),
     path("suche/", views.search_page, name="search"),
     path("kontext/", views.context_search, name="context"),
+    path("zusagen/", commitments.commitments_page, name="commitments"),
+    path("zusagen/<int:pk>/", commitments.commitment_detail, name="commitment"),
+    path(
+        "zusagen/<int:pk>/<str:action>/",
+        commitments.commitment_action,
+        name="commitment_action",
+    ),
     path("vorgaenge/", matters.matters_page, name="matters"),
     path("vorgaenge/neu/", matters.matter_create, name="matter_create"),
     path("vorgaenge/zuordnen/", matters.matter_attach_source, name="matter_attach_source"),

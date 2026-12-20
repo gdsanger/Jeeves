@@ -1,0 +1,26 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{% translate "Zusagen" %} · Jeeves{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>{% translate "Zusagen" %}</h2>
+  <p class="muted small">{% translate "Wer schuldet wem was. Nur du änderst den Stand: eine Antwort auf eine Mail erfüllt keine Zusage. Bestätigte Zusagen mit Datum stehen am Fälligkeitstag im Morgen-Briefing." %}</p>
+  {% include "web/_commitment_form.html" with open=True csrf_token=csrf_token only %}
+</section>
+<section class="card" id="von-mir">
+  <h2>{% translate "Von mir zugesagt" %}<span class="count">{{ lists.mine|length }}</span></h2>
+  {% for z in lists.mine %}{% include "web/_commitment_row.html" with z=z only %}{% empty %}<p class="muted small">{% translate "Nichts offen." %}</p>{% endfor %}
+</section>
+<section class="card" id="warte">
+  <h2>{% translate "Warte auf andere" %}<span class="count">{{ lists.theirs|length }}</span></h2>
+  {% for z in lists.theirs %}{% include "web/_commitment_row.html" with z=z only %}{% empty %}<p class="muted small">{% translate "Nichts offen." %}</p>{% endfor %}
+</section>
+<section class="card {% if lists.review %}needs{% endif %}" id="pruefen">
+  <h2>{% translate "Zu prüfen" %}<span class="count">{{ lists.review|length }}</span></h2>
+  <p class="muted small">{% translate "Ohne Datum oder noch nicht bestätigt: erscheint nicht im Briefing." %}</p>
+  {% for z in lists.review %}{% include "web/_commitment_row.html" with z=z only %}{% empty %}<p class="muted small">{% translate "Nichts zu prüfen." %}</p>{% endfor %}
+</section>
+{% if lists.closed %}<section class="card">
+  <h2>{% translate "Zuletzt abgeschlossen" %}</h2>
+  {% for z in lists.closed %}{% include "web/_commitment_row.html" with z=z only %}{% endfor %}
+</section>{% endif %}
+{% endblock %}

@@ -6,7 +6,7 @@
   {% include "web/_todo_capture.html" with text=form.initial.text|default:"" autofocus=True csrf_token=csrf_token only %}
 </section>
 <section class="card">
-  <h2>{% translate "Offen" %}{% if open_todos %}<span class="count">{{ open_todos|length }}</span>{% endif %}</h2>
+  <h2>{% translate "Offen" %}{% if open_todos %}<span class="count">{{ open_todos|length }}</span>{% endif %}<a class="small" style="margin-left:auto;letter-spacing:0;text-transform:none" href="{% url 'web:commitments' %}">{% translate "Zusagen" %}</a></h2>
   {% for entry in open_todos %}{% include "web/_todo_item.html" with todo=entry.todo suggestions=entry.suggestions csrf_token=csrf_token only %}
   {% empty %}<p class="muted">{% translate "Keine offenen Aufgaben." %}</p>{% endfor %}
 </section>

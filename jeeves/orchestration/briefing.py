@@ -44,7 +44,7 @@ from jeeves.connections.models import Mailbox
 from jeeves.connections.tools import ToolRefused, call_tool
 from jeeves.core.principal import principal
 
-from . import dashboard, health, house, info, notices
+from . import commitments, dashboard, health, house, info, notices
 from .models import Autonomy, Briefing
 
 logger = logging.getLogger(__name__)
@@ -105,6 +105,19 @@ def _todos(day: dict) -> list[dict]:
             }
         )
     return rows
+
+
+def _commitment_line(row: dict) -> str:
+    if row["mine"]:
+        line = _("%(what)s, zugesagt an %(who)s") % {"what": row["title"], "who": row["who"]}
+    else:
+        line = _("%(what)s, erwartet von %(who)s") % {"what": row["title"], "who": row["who"]}
+    if row["overdue"]:
+        day = date.fromisoformat(row["due"])
+        line += " · " + _("überfällig seit %(d)s") % {"d": f"{day:%d.%m.}"}
+    else:
+        line += " · " + _("fällig heute")
+    return line
 
 
 def _needs(user) -> dict:
@@ -281,6 +294,9 @@ def _headline(content: dict) -> str:
     if content["todos"]:
         n = len(content["todos"])
         parts.append(ngettext("%(n)d Aufgabe", "%(n)d Aufgaben", n) % {"n": n})
+    if content.get("commitments"):
+        n = len(content["commitments"])
+        parts.append(ngettext("%(n)d Zusage", "%(n)d Zusagen", n) % {"n": n})
     needs = content["needs"]["proposals"] + content["needs"]["notices"]
     needs += (content.get("house") or {}).get("problem_count", 0)
     if needs:
@@ -306,6 +322,7 @@ def compose(user, *, today: date | None = None) -> dict:
         "events": _events(day),
         "calendars": agenda["calendars"],
         "todos": _todos(day),
+        "commitments": commitments.briefing_rows(user, today),
         "needs": _needs(user),
         "expiring": _expiring(day),
         "info": {"count": board["count"], "hints": board["hints"]},
@@ -422,6 +439,10 @@ def text(content: dict) -> str:
         _("Aufgaben"),
         [f"{t['title']} · {t['note']}" for t in todos[:SHOWN]],
         len(todos) - SHOWN,
+    )
+    section(
+        _("Zusagen"),
+        [_commitment_line(c) for c in content.get("commitments") or []],
     )
     needs = content["needs"]
     total = needs["proposals"] + needs["notices"]
