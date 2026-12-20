@@ -5,6 +5,7 @@ from .views import (
     brands,
     business_review,
     capability_checks,
+    capability_observations,
     cases,
     commitments,
     contribution,
@@ -145,6 +146,18 @@ urlpatterns = [
     ),
     path("faelle/", cases.cases, name="cases"),
     path("faelle/<int:pk>/", cases.case, name="case"),
+    path("funktionsluecken/", capability_observations.index, name="capability_gaps"),
+    path("funktionsluecken/<int:pk>/", capability_observations.detail, name="capability_gap"),
+    path(
+        "funktionsluecken/befunde/<int:task_id>/",
+        capability_observations.confirm,
+        name="capability_observation",
+    ),
+    path(
+        "funktionsluecken/<int:pk>/zusammenfuehren/",
+        capability_observations.merge,
+        name="capability_gap_merge",
+    ),
     path(
         "faehigkeitspruefung/<slug:kind>/<int:pk>/",
         capability_checks.check,

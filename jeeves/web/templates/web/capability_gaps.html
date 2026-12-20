@@ -1,0 +1,15 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{% translate "Gesammelte Funktionslücken" %} · Jeeves{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>{% translate "Gesammelte Funktionslücken" %}</h2>
+  {% for group in page %}
+    <div class="item"><a href="{% url 'web:capability_gap' group.pk %}">{{ group.title }}</a>
+      <span class="muted">{% blocktranslate count n=group.source_count %}{{ n }} Quelle{% plural %}{{ n }} Quellen{% endblocktranslate %}</span>
+    </div>
+  {% empty %}
+    <p>{% translate "Bestätigte Befunde aus der Fähigkeitsprüfung erscheinen hier." %}</p>
+  {% endfor %}
+  {% include "web/_capability_gap_pages.html" with page=page only %}
+</section>
+{% endblock %}
