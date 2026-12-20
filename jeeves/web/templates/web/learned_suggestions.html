@@ -1,0 +1,12 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{% translate "Vorschläge aus deinen Entscheidungen" %} · Jeeves{% endblock %}
+{% block content %}
+<section class="card agenda">
+  <h2>{% translate "Vorschläge aus deinen Entscheidungen" %}</h2>
+  <p class="muted small">{% blocktranslate with n=min_decisions p=min_agreement %}Wenn du mindestens {{ n }} vergleichbare Fälle in 90 Tagen zu mindestens {{ p }} % gleich entschieden hast, schlage ich eine Regel vor. Freigaben per Regel, abgelaufene und unvollständige Fälle zählen nicht; verschiedene Kontexte zählen getrennt. Nichts gilt, bevor du übernimmst, und jede Übernahme lässt sich zurücknehmen.{% endblocktranslate %}</p>
+  <p class="muted small">{% translate "Pilot:" %} {% for skill, field in pilots.items %}<span class="tag">{{ skill }} · {{ field }}</span> {% endfor %}</p>
+  <form method="post" action="{% url 'web:learned_detect' %}">{% csrf_token %}<button class="btn">{% translate "Jetzt nach Mustern suchen" %}</button></form>
+  {% for r in rows %}<div class="a"><span class="time"><span class="tag{% if r.status == 'open' %} cat-B{% elif r.status == 'accepted' %} ok{% endif %}">{{ r.get_status_display }}</span></span><span><a href="{% url 'web:learned_suggestion' r.pk %}">{{ r.value }}</a> <span class="muted small">{{ r.skill }} · {% blocktranslate with a=r.evidence.approved n=r.evidence.decisions %}{{ a }} von {{ n }} gleich{% endblocktranslate %}{% for c in r.contexts %} <span class="tag ctx">{{ c }}</span>{% endfor %}{% if r.muted_until %} · {% translate "still bis" %} {{ r.muted_until|date:"d.m.Y" }}{% endif %}</span>{% if r.pk in regressions %} <span class="tag cat-C">{% translate "Regression" %}</span>{% endif %}</span></div>
+  {% empty %}<p class="muted small">{% translate "Noch kein Muster gefunden." %}</p>{% endfor %}
+</section>
+{% endblock %}

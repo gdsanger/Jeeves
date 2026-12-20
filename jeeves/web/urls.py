@@ -7,6 +7,7 @@ from .views import (
     cases,
     commitments,
     contribution,
+    learning,
     mail,
     matters,
     meeting_prep,
@@ -240,6 +241,14 @@ urlpatterns = [
     path("gedaechtnis/<int:pk>/<str:decision>/", views.fact_decide, name="fact_decide"),
     path("leitstand/", views.control_room, name="control_room"),
     path("leitstand/beitrag/", contribution.contribution_report, name="contribution"),
+    path("leitstand/muster/", learning.suggestions_page, name="learned_suggestions"),
+    path("leitstand/muster/pruefen/", learning.suggestions_detect, name="learned_detect"),
+    path("leitstand/muster/<int:pk>/", learning.suggestion_detail, name="learned_suggestion"),
+    path(
+        "leitstand/muster/<int:pk>/<str:action>/",
+        learning.suggestion_action,
+        name="learned_suggestion_action",
+    ),
     path(
         "leitstand/regel-simulation/",
         rule_simulation.rule_simulation_start,

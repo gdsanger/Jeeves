@@ -281,6 +281,10 @@ def condense_experience() -> None:
     memory.condense_experience()
     # Decisions by skill version (ADR 0116), from the same audit log, by code.
     decisions.rebuild_recent()
+    # Repeated, consistent decisions become rule suggestions (ADR 0127); nothing is activated.
+    from . import learned_rules
+
+    learned_rules.detect_all()
     # Facts without a vector (host was down, older facts) are embedded here, one batch an
     # hour, so the memory page can point out similar facts (ADR 0050).
     memory.embed_pending_facts()

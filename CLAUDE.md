@@ -463,6 +463,16 @@ Contract tests that guard these rules are named after the rule
   `jeeves.orchestration.rule_simulation` on facts rebuilt from stored runs (a missing fact
   skips the case), bound to the candidate and the active rules; it calls no provider or tool,
   creates no proposal and activates nothing (ADR 0118).
+- Rule suggestions from repeated decisions come only from `jeeves.orchestration.learned_rules`
+  (pilot `incoming-invoice-to-kigis` by `result.supplier`): code counts human approvals,
+  edits and rejections of 90 days with complete records, per key and contexts (never by-rule,
+  expired or incomplete ones); at least ten and 90 % unchanged. The candidate only sets a
+  category, never a target; any edit needs a new preview through `rule_simulation`. A rule is
+  written only on the person's click after the constraints are checked again (fresh preview of
+  exactly this candidate, pattern still holding, exceptions confirmed); the previous rule set
+  and the actor are kept; decline and mute hold for the chosen period; revert disables the rule
+  and future runs follow the rules as before. Regressions after activation are shown
+  (ADR 0127).
 - An unclear proposal closes by a person's click as "Erledigt" (`dismissed`) or "Verwerfen"
   (`rejected`). An agent that ends not ok carries its case: unclear proposals of its steps are
   folded into its proposal by code, pending ones stay (ADR 0051).

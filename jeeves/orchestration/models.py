@@ -1721,3 +1721,65 @@ class WeeklyReview(models.Model):
     @property
     def urn(self) -> URN:
         return URN("jeeves", "weekly-review", str(self.pk))
+
+
+class LearnedSuggestion(models.Model):
+    """A rule suggested from repeated, consistent human decisions (ADR 0127).
+
+    One row per pattern (skill, result field and value, contexts). Built only by
+    ``jeeves.orchestration.learned_rules``: evidence by code from ``Decision`` rows, a candidate
+    rule that only sets a category, a preview through the rule simulation. A rule is written
+    only by the person's click, after the approval constraints are checked again; the rule set
+    before it is kept, so reverting restores it for future runs."""
+
+    class Status(models.TextChoices):
+        OPEN = "open", _("Zu prüfen")
+        ACCEPTED = "accepted", _("Übernommen")
+        DECLINED = "declined", _("Abgelehnt")
+        MUTED = "muted", _("Stummgeschaltet")
+        REVERTED = "reverted", _("Zurückgenommen")
+
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+"
+    )
+    skill = models.CharField(_("Skill"), max_length=64)
+    field = models.CharField(_("Merkmal"), max_length=100)
+    value = models.CharField(_("Wert"), max_length=300)
+    contexts = models.JSONField(_("Kontexte"), default=list, blank=True)
+    key = models.CharField(max_length=64)
+    status = models.CharField(
+        _("Status"), max_length=10, choices=Status.choices, default=Status.OPEN
+    )
+    evidence = models.JSONField(default=dict)
+    evidence_hash = models.CharField(max_length=64)
+    candidate = models.JSONField(_("Kandidat"), default=list)
+    simulation = models.ForeignKey(
+        "RuleSimulation", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    rule_id_created = models.PositiveIntegerField(null=True, blank=True)
+    previous_rules = models.JSONField(_("Regeln vorher"), default=list, blank=True)
+    muted_until = models.DateField(_("Stumm bis"), null=True, blank=True)
+    activated_at = models.DateTimeField(null=True, blank=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = _("Gelernter Vorschlag")
+        verbose_name_plural = _("Gelernte Vorschläge")
+        ordering = ["-updated_at", "-pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["on_behalf_of", "key"], name="learned_suggestion_once_per_pattern"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.skill}: {self.field} = {self.value}"
+
+    @property
+    def urn(self) -> URN:
+        return URN("jeeves", "learned-suggestion", str(self.pk))
