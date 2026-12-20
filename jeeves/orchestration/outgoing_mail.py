@@ -29,6 +29,8 @@ approves that proposal in the app; then Jeeves sends it, once.
 - **From a matter** (``origin="matter"``, ADR 0108): the text the skill ``matter-mail`` wrote,
   handed over by code (``jeeves.orchestration.matter_writing``); mailbox and recipient are the
   person's pick on the matter page, the proposal points to the skill run (``run_urn``).
+- **After a meeting** (``origin="meeting"``, ADR 0123): text built by code from the points the
+  person took and edited by them, to a contact address of the meeting they picked.
 - **Files** (``attach_uploaded``, ADR 0098): a person uploads files on the proposal page (or
   with "Neue Mail") before approving. They are stored like every upload and go into the action
   as markers in the target argument ``attachments``; nothing is indexed or offered for them,
@@ -64,6 +66,7 @@ ORIGINS = {
     "chat": "Aus dem Chat",
     "app": "In der App geschrieben",
     "matter": "Am Vorgang geschrieben",
+    "meeting": "Nach einer Besprechung",
 }
 
 

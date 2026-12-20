@@ -1,0 +1,71 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{% firstof meeting.title _("Besprechung") %} · Jeeves{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>{% firstof meeting.title _("Besprechung") %} <span class="muted">· {{ meeting.starts_at|date:"l, d.m." }} {{ meeting.starts_at|time:"H:i" }}–{{ meeting.ends_at|time:"H:i" }}</span></h2>
+  <p class="small">{% if meeting.matter %}{% translate "Vorgang" %}: <a href="{% url 'web:matter' meeting.matter.pk %}">{{ meeting.matter.title }}</a>{% endif %}{% if meeting.contacts %}{% if meeting.matter %} · {% endif %}{% translate "Kontakte" %}: {{ meeting.contacts|join:", " }}{% endif %}
+    {% if event %}· <a href="{% url 'web:meeting_link' event.pk %}?aendern=1">{% translate "Verknüpfung ändern" %}</a>{% endif %}
+    · <a href="{% url 'web:meetings' %}">{% translate "Alle Besprechungen" %}</a></p>
+  <p class="muted small">{% blocktranslate with t=prep.built_at|time:"H:i" %}Zusammengestellt um {{ t }} aus dem, was Jeeves schon kennt. Jeder Eintrag zeigt sein Datum; ältere als 30 Tage sind markiert.{% endblocktranslate %}</p>
+  {% include "web/_freshness.html" with rows=prep.calendar %}
+</section>
+
+<section class="card" id="kommunikation">
+  <h2>{% translate "Letzte Kommunikation" %}<span class="count">{{ prep.communication|length }}</span></h2>
+  {% for c in prep.communication %}<div class="a"><span class="time">{% if c.at %}{{ c.at|date:"d.m." }}{% endif %}</span><span><a href="{{ c.path }}">{{ c.title }}</a> <span class="muted small">{% if c.kind == "sent" %}{% translate "an" %} {% elif c.kind == "mail" %}{% translate "von" %} {% endif %}{{ c.who }}</span>{% if c.old %} <span class="tag late">{% blocktranslate with d=c.days %}vor {{ d }} Tagen{% endblocktranslate %}</span>{% endif %}</span></div>
+  {% empty %}<p class="muted small">{% translate "Nichts gefunden. Mails finde ich nur über Adressen oder den Vorgang." %}</p>{% endfor %}
+</section>
+
+<section class="card" id="zusagen">
+  <h2>{% translate "Offene Zusagen" %}<span class="count">{{ prep.promises|length }}</span></h2>
+  {% for z in prep.promises %}{% with c=z.commitment %}<div class="a"><span class="time">{% if c.due_on %}{{ c.due_on|date:"d.m." }}{% endif %}</span><span><a href="{{ z.path }}">{{ c.what }}</a> <span class="muted small">{{ c.get_direction_display }} · {{ c.counterparty }}</span>{% if z.overdue %} <span class="tag cat-C">{% translate "überfällig" %}</span>{% endif %}</span></div>{% endwith %}
+  {% empty %}<p class="muted small">{% translate "Keine offene Zusage." %}</p>{% endfor %}
+</section>
+
+<section class="card" id="offen">
+  <h2>{% translate "Offene Punkte" %}<span class="count">{{ prep.issues|length }}</span></h2>
+  {% for i in prep.issues %}<div class="a"><span class="time">{% if i.kind == "todo" %}{% translate "Aufgabe" %}{% else %}{% translate "Support" %}{% endif %}</span><span><a href="{{ i.path }}">{{ i.title }}</a> <span class="muted small">{% blocktranslate with d=i.at|date:"d.m." %}seit {{ d }}{% endblocktranslate %}</span>{% if i.old %} <span class="tag late">{% translate "älter als 30 Tage" %}</span>{% endif %}</span></div>
+  {% empty %}<p class="muted small">{% if meeting.matter %}{% translate "Am Vorgang ist nichts offen." %}{% else %}{% translate "Offene Aufgaben und Support-Fälle zeige ich nur mit einem Vorgang." %}{% endif %}</p>{% endfor %}
+</section>
+
+<section class="card" id="entscheidungen">
+  <h2>{% translate "Frühere Entscheidungen" %}<span class="count">{{ prep.decisions|length }}</span></h2>
+  {% for d in prep.decisions %}<div class="a"><span class="time">{{ d.at|date:"d.m." }}</span><span>{{ d.point.text }} <a class="muted small" href="{{ d.path }}">{% firstof d.point.meeting.title _("Besprechung") %}</a></span></div>
+  {% empty %}<p class="muted small">{% translate "Noch keine festgehaltene Entscheidung." %}</p>{% endfor %}
+</section>
+
+<section class="card" id="notizen">
+  <h2>{% translate "Notizen und Mitschrift" %}</h2>
+  <p class="muted small">{% translate "Markiere Zeilen, dann entwerfe ich daraus Punkte: „Entscheidung:“, „Aufgabe:“, „Zusage:“ (du sagst zu) oder „Erwartet:“ (andere sagen zu). „@Name“ oder „an Name“ nennt die Person, „bis 15.1.“ das Datum. Erneutes Speichern legt nichts doppelt an." %}</p>
+  <form method="post" action="{% url 'web:meeting_notes' meeting.pk %}" enctype="multipart/form-data">{% csrf_token %}
+    {{ notes_form.non_field_errors }}
+    {{ notes_form.as_p }}
+    <button class="btn ok">{% translate "Speichern und Punkte entwerfen" %}</button>
+  </form>
+</section>
+
+<section class="card" id="punkte">
+  <h2>{% translate "Entwürfe zur Prüfung" %}</h2>
+  {% for kind, rows in points.items %}
+  <h3 class="sub">{% if kind == "decision" %}{% translate "Entscheidungen" %}{% elif kind == "todo" %}{% translate "Aufgaben" %}{% else %}{% translate "Zusagen" %}{% endif %}</h3>
+  {% for p in rows %}<div class="a">
+    <span class="time">{% if p.status == "taken" %}<span class="tag ok">{% translate "übernommen" %}</span>{% elif p.status == "dismissed" %}<span class="tag">{% translate "verworfen" %}</span>{% else %}<span class="tag cat-B">{% translate "Entwurf" %}</span>{% endif %}</span>
+    <span>{{ p.text }}{% if p.who %} <span class="muted small">· {{ p.who }}</span>{% endif %}{% if p.due_on %} <span class="muted small">· {% translate "bis" %} {{ p.due_on|date:"d.m.Y" }}</span>{% endif %}{% if p.kind == "promise" %} <span class="muted small">· {% if p.direction == "theirs" %}{% translate "warte auf andere" %}{% else %}{% translate "ich sage zu" %}{% endif %}</span>{% endif %}
+      {% if p.status == "draft" %}<form method="post" action="{% url 'web:meeting_point' meeting.pk p.pk 'uebernehmen' %}" class="inline">{% csrf_token %}{% if p.kind == "promise" %}<input name="who" value="{{ p.who }}" placeholder="{% translate 'Wer?' %}" maxlength="200">{% endif %}<button class="btn ok">{% if p.kind == "todo" %}{% translate "Als Aufgabe anlegen" %}{% elif p.kind == "promise" %}{% translate "Als Zusage anlegen" %}{% else %}{% translate "Festhalten" %}{% endif %}</button></form>
+      <form method="post" action="{% url 'web:meeting_point' meeting.pk p.pk 'verwerfen' %}" class="inline">{% csrf_token %}<button class="btn no">{% translate "Verwerfen" %}</button></form>{% endif %}
+    </span>
+  </div>{% empty %}<p class="muted small">{% translate "Keine." %}</p>{% endfor %}
+  {% endfor %}
+</section>
+
+<section class="card" id="nachbereitung">
+  <h2>{% translate "Mail zur Nachbereitung" %}</h2>
+  {% if not mail_form.fields.to.choices %}<p class="muted small">{% translate "Für eine Mail braucht die Besprechung einen Kontakt mit Mailadresse." %}</p>
+  {% else %}<p class="muted small">{% translate "Entwurf aus den übernommenen Punkten. Du wählst Empfänger und Postfach; die Mail geht erst nach deiner Freigabe hinaus." %}{% if draft.empty %} {% translate "Noch ist kein Punkt übernommen." %}{% endif %}</p>
+  <form method="post" action="{% url 'web:meeting_mail' meeting.pk %}">{% csrf_token %}
+    {{ mail_form.non_field_errors }}
+    {{ mail_form.as_p }}
+    <button class="btn">{% translate "Zur Freigabe vorschlagen" %}</button>
+  </form>{% endif %}
+</section>
+{% endblock %}

@@ -10,6 +10,7 @@
       {% if e.private %}<span class="tag" title="{% translate 'Als privat markiert' %}">{% translate "privat" %}</span>{% endif %}
       {% if e.show_as == "tentative" %}<span class="tag">{% translate "vorläufig" %}</span>{% elif e.show_as == "oof" %}<span class="tag cat-B">{% translate "abwesend" %}</span>{% elif row.free %}<span class="tag">{% translate "frei" %}</span>{% endif %}
       {% if e.join_url %}<a class="tag ctx" href="{{ e.join_url }}" target="_blank" rel="noopener noreferrer">{% translate "Online beitreten" %}</a>{% endif %}
+      {% if row.mode != "all_day" %}<a class="tag" href="{% url 'web:meeting_link' e.pk %}">{% translate "Vorbereiten" %}</a>{% endif %}
       <span class="muted small">{% if e.location %}{{ e.location }} · {% endif %}{{ row.source }}</span>
     </span>
   </div>
@@ -35,7 +36,7 @@
   {% if day.empty %}<p class="muted small">{% if day.today %}{% translate "Heute steht nichts an." %}{% else %}{% translate "Morgen steht nichts an." %}{% endif %}</p>{% endif %}
   {% endfor %}
   {% if agenda.calendars %}
-  <p class="muted small">{% translate "Termine nur gelesen, alle 5 Minuten." %}</p>
+  <p class="muted small">{% translate "Termine nur gelesen, alle 5 Minuten." %} <a href="{% url 'web:meetings' %}">{% translate "Besprechungen vorbereiten" %}</a></p>
   {% include "web/_freshness.html" with rows=agenda.freshness %}
   {% else %}
   <p class="muted small">{% translate "Noch kein Kalender eingerichtet: bei einer Microsoft-365-Verbindung „Werkzeuge abgleichen“ und „list_calendar_events“ als „Lesend“ einstufen." %}</p>

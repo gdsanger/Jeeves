@@ -90,6 +90,7 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0119](0119-promises-tracked-by-hand.md) | Promises are tracked by hand first | Proposed |
 | [0120](0120-candidate-promises-from-mail.md) | Candidate promises are suggested from mail, only on a click | Proposed |
 | [0121](0121-day-plan-from-real-availability.md) | The day plan is built by code from real availability | Proposed |
+| [0123](0123-meetings-prepared-from-linked-sources.md) | Meetings are prepared from linked sources, notes become follow-ups by a click | Proposed |
 | [0122](0122-home-page-as-daily-workspace.md) | The home page is a daily workspace | Proposed |
 | [0112](0112-invoice-totals-per-currency.md) | Open invoice totals per currency, never added across currencies | Proposed |
 | [0111](0111-long-pages-and-texts-to-copy.md) | Long web pages reach prompts as excerpts; the case worker drafts texts to copy | Proposed |

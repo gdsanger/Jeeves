@@ -1,0 +1,14 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{% translate "Termin verknüpfen" %} · Jeeves{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>{% firstof event.title _("Belegt") %} <span class="muted">· {{ event.starts_at|date:"l, d.m." }} {{ event.starts_at|time:"H:i" }}–{{ event.ends_at|time:"H:i" }}</span></h2>
+  <p class="muted small">{% translate "Nur was du hier wählst, zählt: ein Vorgang und/oder Kontakte. Ich lese keine Teilnehmer aus dem Termin und schlage keine Kontakte vor." %}{% if event.private %} {% translate "Der Termin ist als privat markiert." %}{% endif %}</p>
+  <form method="post">{% csrf_token %}
+    {{ form.non_field_errors }}
+    {{ form.as_p }}
+    <button class="btn ok">{% if meeting %}{% translate "Verknüpfung ändern" %}{% else %}{% translate "Verknüpfen und vorbereiten" %}{% endif %}</button>
+    {% if meeting %}<a href="{% url 'web:meeting' meeting.pk %}">{% translate "Zurück zur Vorbereitung" %}</a>{% else %}<a href="{% url 'web:meetings' %}">{% translate "Abbrechen" %}</a>{% endif %}
+  </form>
+</section>
+{% endblock %}
