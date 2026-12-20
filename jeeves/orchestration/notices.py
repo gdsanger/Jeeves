@@ -293,6 +293,17 @@ def _name(value) -> str:
     return _text(value.get("name"), 100) if isinstance(value, dict) else ""
 
 
+_REF_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$")
+
+
+def _ref_id(value) -> str:
+    """The id of a ``{"id", "name"}`` reference (a partner, a project) as text, or ""; matched
+    against an entity's identifiers on its page (ADR 0125)."""
+    ref = value.get("id") if isinstance(value, dict) else None
+    text = str(ref) if isinstance(ref, (str, int)) and not isinstance(ref, bool) else ""
+    return text if _REF_ID.match(text) else ""
+
+
 def _iso_date(value) -> str:
     if not isinstance(value, str):
         return ""
@@ -352,6 +363,7 @@ def parse_kigis_invoice(entry: dict, connection: Connection | None = None) -> No
         data={
             "number": number,
             "partner": partner,
+            "partner_id": _ref_id(entry.get("partner")),
             "open_amount": _amount(entry.get("offener_betrag"))
             or _amount(entry.get("summe_brutto")),
             "currency": currency_code(entry.get("waehrung")),
@@ -385,6 +397,7 @@ def parse_kigis_task(entry: dict, connection: Connection | None = None) -> Notic
             "status": _text(entry.get("status"), 20),
             "priority": priority,
             "due": _iso_date(entry.get("faellig_am")),
+            "partner_id": _ref_id(entry.get("partner")),
         },
     )
 
@@ -505,6 +518,7 @@ def _agira_item(entry: dict, *, closed: bool) -> NoticeData | None:
             "id": item_id,
             "status": status,
             "project": project,
+            "project_id": _ref_id(entry.get("project")),
             "type": item_type,
             "updated_at": _iso_datetime(entry.get("updated_at")),
             "closed_at": _iso_datetime(entry.get("closed_at")),

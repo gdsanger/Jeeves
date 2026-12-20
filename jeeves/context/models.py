@@ -210,3 +210,143 @@ class MatterItem(models.Model):
 
     def __str__(self) -> str:
         return f"{self.matter_id}: {self.urn}"
+
+
+class Entity(models.Model):
+    """A person, organization or project Christian deals with (ADR 0125).
+
+    One entity lives in exactly one context label (``privat``, ``perculasoft`` …): personal and
+    business contacts stay apart by default, so the same human known privately and from a
+    customer is two entities. Stable identifiers (``EntityIdentifier``) tell entities apart, a
+    name never does: two people called "Anna Maier" stay two entities until a person merges them.
+
+    A merge only points the merged entity at the one it was merged into (``merged_into``);
+    identifiers and relations stay where they are, so undoing a merge restores both histories.
+    Written only through ``jeeves.orchestration.entities``; read through
+    ``jeeves.context.entities``.
+    """
+
+    class Kind(models.TextChoices):
+        PERSON = "person", _("Person")
+        ORGANIZATION = "organization", _("Organisation")
+        PROJECT = "project", _("Projekt")
+
+    class State(models.TextChoices):
+        CANDIDATE = "candidate", _("Zu prüfen")
+        CONFIRMED = "confirmed", _("Bestätigt")
+
+    kind = models.CharField(_("Art"), max_length=12, choices=Kind.choices)
+    name = models.CharField(_("Name"), max_length=200)
+    context = models.CharField(_("Kontext"), max_length=40, db_index=True)
+    notes = models.TextField(_("Notizen"), blank=True)
+    state = models.CharField(
+        _("Zustand"), max_length=10, choices=State.choices, default=State.CANDIDATE
+    )
+    merged_into = models.ForeignKey(
+        "self", on_delete=models.PROTECT, null=True, blank=True, related_name="merged"
+    )
+    merged_at = models.DateTimeField(null=True, blank=True)
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = _("Person, Organisation oder Projekt")
+        verbose_name_plural = _("Personen, Organisationen und Projekte")
+        ordering = ["name", "pk"]
+        indexes = [models.Index(fields=["on_behalf_of", "kind", "context"])]
+
+    def __str__(self) -> str:
+        return self.name
+
+    @property
+    def urn(self) -> URN:
+        return URN("jeeves", "entity", str(self.pk))
+
+
+class EntityIdentifier(models.Model):
+    """A stable identifier of an entity: an id in a business application (``kigis:partner``,
+    ``kigis:kontakt``, ``kigis:projekt``, ``agira:project``) or a mail address (``email``).
+
+    Unique per person, context, scheme and value, so a repeated import finds the entity it
+    created before instead of creating another one."""
+
+    entity = models.ForeignKey(Entity, on_delete=models.CASCADE, related_name="identifiers")
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    context = models.CharField(max_length=40)
+    scheme = models.CharField(_("Art"), max_length=30)
+    value = models.CharField(_("Wert"), max_length=320)
+    source_urn = models.CharField(_("Herkunft"), max_length=200, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("Kennung")
+        verbose_name_plural = _("Kennungen")
+        ordering = ["scheme", "value"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["on_behalf_of", "context", "scheme", "value"], name="entity_identifier_once"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.scheme}:{self.value}"
+
+
+class EntityRelation(models.Model):
+    """A typed relation from an entity to another entity or to an item (by URN).
+
+    ``works_at`` (person → organization), ``member_of`` (person → project), ``project_of``
+    (project → organization), ``concerns`` (an item such as a promise or matter → the entity)
+    and ``same_as`` (a merge suggestion between two entities of the same name). Imports create
+    relations as candidates; a person confirms or dismisses them. Unique per entity, relation
+    and target, so a repeated import never adds a second row, and a dismissed relation is not
+    brought back by one.
+    """
+
+    class Relation(models.TextChoices):
+        WORKS_AT = "works_at", _("arbeitet bei")
+        MEMBER_OF = "member_of", _("arbeitet mit an")
+        PROJECT_OF = "project_of", _("Projekt von")
+        CONCERNS = "concerns", _("betrifft")
+        SAME_AS = "same_as", _("vielleicht dieselbe wie")
+
+    class State(models.TextChoices):
+        CANDIDATE = "candidate", _("Zu prüfen")
+        CONFIRMED = "confirmed", _("Bestätigt")
+        DISMISSED = "dismissed", _("Verworfen")
+
+    class Origin(models.TextChoices):
+        PERSON = "person", _("Von dir")
+        KIGIS = "kigis", _("Import aus KiGis")
+        AGIRA = "agira", _("Import aus Agira")
+        NAME = "name", _("Gleicher Name")
+
+    entity = models.ForeignKey(Entity, on_delete=models.CASCADE, related_name="relations")
+    relation = models.CharField(_("Beziehung"), max_length=12, choices=Relation.choices)
+    target_urn = models.CharField(_("Ziel"), max_length=200, db_index=True)
+    state = models.CharField(_("Zustand"), max_length=10, choices=State.choices)
+    origin = models.CharField(_("Herkunft"), max_length=10, choices=Origin.choices)
+    source_urn = models.CharField(_("Quelle"), max_length=200, blank=True)
+    external_id = models.CharField(_("Externe Kennung"), max_length=200, blank=True)
+    valid_from = models.DateField(_("Gültig ab"), null=True, blank=True)
+    valid_to = models.DateField(_("Gültig bis"), null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = _("Beziehung")
+        verbose_name_plural = _("Beziehungen")
+        ordering = ["relation", "pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["entity", "relation", "target_urn"], name="entity_relation_once"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.entity_id} {self.relation} {self.target_urn}"

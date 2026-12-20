@@ -1,0 +1,103 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{{ entity.name }} · Jeeves{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>{{ entity.name }} <span class="tag">{{ entity.get_kind_display }}</span> <span class="tag ctx">{{ entity.context }}</span>{% if entity.state == "candidate" %} <span class="tag cat-B">{% translate "zu prüfen" %}</span>{% endif %}</h2>
+  {% if entity.notes %}<p class="small">{{ entity.notes|linebreaksbr }}</p>{% endif %}
+  <p class="small">{% for i in identifiers %}<span class="tag" title="{% if i.source_urn %}{{ i.source_urn }}{% endif %}">{{ i.scheme }}: {{ i.value }}</span> {% empty %}<span class="muted">{% translate "Noch keine Kennung." %}</span>{% endfor %}</p>
+  <p class="muted small">{% translate "Alles hier stammt aus Jeeves' eigenen Daten und den zuletzt gelesenen Kacheln; beim Öffnen frage ich keine Fachanwendung. Nur Mails aus Postfächern dieses Kontexts." %} · <a href="{% url 'web:entities' %}?kontext={{ entity.context|urlencode }}">{% translate "Alle im Kontext" %}</a></p>
+  <div class="btns">
+    {% if entity.state == "candidate" %}<form method="post" action="{% url 'web:entity_action' entity.pk 'bestaetigen' %}" class="inline">{% csrf_token %}<button class="btn ok">{% translate "Bestätigen" %}</button></form>{% endif %}
+    <details><summary class="btn">{% translate "Bearbeiten" %}</summary>
+      <form method="post" action="{% url 'web:entity_action' entity.pk 'bearbeiten' %}">{% csrf_token %}<p><input type="text" name="name" value="{{ entity.name }}" maxlength="200" required></p><p><textarea name="notes" rows="3">{{ entity.notes }}</textarea></p><button class="btn ok">{% translate "Speichern" %}</button></form>
+      <form method="post" action="{% url 'web:entity_action' entity.pk 'mail' %}" class="inline">{% csrf_token %}<input type="email" name="email" placeholder="{% translate 'weitere Mailadresse' %}" required><button class="btn">{% translate "Hinzufügen" %}</button></form>
+    </details>
+  </div>
+</section>
+
+{% if suggestions %}<section class="card" id="dubletten">
+  <h2>{% translate "Vielleicht dieselbe" %}<span class="count">{{ suggestions|length }}</span></h2>
+  <p class="muted small">{% translate "Gleicher Name, aber keine gemeinsame Kennung. Zusammenführen lässt sich rückgängig machen; „Getrennt lassen“ fragt nicht noch einmal." %}</p>
+  {% for s in suggestions %}<div class="item"><div class="t"><a href="{% url 'web:entity' s.entity.pk %}">{{ s.entity.name }}</a> <span class="muted small">{% for i in s.entity.identifiers.all %}{{ i.scheme }}: {{ i.value }} {% endfor %}</span>
+    <form method="post" action="{% url 'web:entity_relation' entity.pk s.relation.pk 'bestaetigen' %}" class="inline">{% csrf_token %}<button class="btn ok">{% translate "Zusammenführen" %}</button></form>
+    <form method="post" action="{% url 'web:entity_relation' entity.pk s.relation.pk 'verwerfen' %}" class="inline">{% csrf_token %}<button class="btn no">{% translate "Getrennt lassen" %}</button></form></div></div>{% endfor %}
+</section>{% endif %}
+
+{% if merged %}<section class="card" id="zusammengefuehrt">
+  <h2>{% translate "Zusammengeführt" %}</h2>
+  {% for m in merged %}<div class="a"><span class="time">{{ m.merged_at|date:"d.m.Y" }}</span><span>{{ m.name }} <span class="muted small">{% for i in m.identifiers.all %}{{ i.scheme }}: {{ i.value }} {% endfor %}</span>
+    <form method="post" action="{% url 'web:entity_action' entity.pk 'trennen' %}" class="inline">{% csrf_token %}<input type="hidden" name="merged" value="{{ m.pk }}"><button class="btn no">{% translate "Rückgängig" %}</button></form></span></div>{% endfor %}
+</section>{% endif %}
+
+{% if entity.kind == "organization" %}<section class="card" id="kontakte">
+  <h2>{% translate "Ansprechpartner" %}<span class="count">{{ contacts|length }}</span></h2>
+  {% include "web/_entity_rows.html" with rows=contacts entity=entity csrf_token=csrf_token only %}
+</section>{% endif %}
+{% if entity.kind != "project" %}<section class="card" id="projekte">
+  <h2>{% translate "Projekte" %}<span class="count">{{ projects|length }}</span></h2>
+  {% include "web/_entity_rows.html" with rows=projects entity=entity csrf_token=csrf_token only %}
+</section>{% endif %}
+{% if entity.kind != "organization" %}<section class="card" id="firmen">
+  <h2>{% translate "Organisationen" %}<span class="count">{{ organizations|length }}</span></h2>
+  {% include "web/_entity_rows.html" with rows=organizations entity=entity csrf_token=csrf_token only %}
+</section>{% endif %}
+{% if entity.kind == "project" %}<section class="card" id="mitglieder">
+  <h2>{% translate "Beteiligte" %}<span class="count">{{ members|length }}</span></h2>
+  {% include "web/_entity_rows.html" with rows=members entity=entity csrf_token=csrf_token only %}
+  <p class="small">{% if agira_error %}<span class="muted">{% translate "Agira-Projekte" %} {{ agira_error }}</span>{% elif not agira_projects %}<a href="?agira=1#mitglieder">{% translate "Agira-Projekt verknüpfen" %}</a>{% else %}
+    <form method="post" action="{% url 'web:entity_action' entity.pk 'agira' %}" class="inline">{% csrf_token %}<select name="project">{% for p in agira_projects %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select><button class="btn">{% translate "Agira-Projekt verknüpfen" %}</button></form>{% endif %}</p>
+</section>{% endif %}
+
+{% if relation_choices and candidates %}<section class="card">
+  <h2>{% translate "Beziehung ergänzen" %}</h2>
+  <form method="post" action="{% url 'web:entity_action' entity.pk 'beziehung' %}" class="btns">{% csrf_token %}
+    <select name="relation">{% for value, label in relation_choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select>
+    <select name="target">{% for c in candidates %}<option value="{{ c.pk }}">{{ c.name }} ({{ c.get_kind_display }})</option>{% endfor %}</select>
+    <button class="btn">{% translate "Verknüpfen" %}</button>
+  </form>
+  <p class="muted small">{% translate "Nur Einträge desselben Kontexts." %}</p>
+</section>{% endif %}
+
+{% if entity.kind != "person" or invoices.rows %}<section class="card" id="rechnungen">
+  <h2>{% translate "Offene Rechnungen" %}<span class="count">{{ invoices.rows|length }}</span></h2>
+  {% for t in invoices.totals %}<p class="small"><strong>{{ t.sum|floatformat:"2g" }} {% if t.currency %}{{ t.label }}{% else %}<em class="tag late">{% translate "Währung fehlt" %}</em>{% endif %}</strong> · {% blocktranslate count n=t.count %}{{ n }} Rechnung{% plural %}{{ n }} Rechnungen{% endblocktranslate %}{% if t.overdue_count %} · <span class="tag cat-C">{% blocktranslate with s=t.overdue_sum|floatformat:"2g" l=t.label %}{{ s }} {{ l }} überfällig{% endblocktranslate %}</span>{% endif %}</p>{% endfor %}
+  {% for r in invoices.rows %}<div class="a"><span class="time">{% if r.due %}{{ r.due|date:"d.m." }}{% endif %}</span><span>{% if r.notice.url %}<a href="{{ r.notice.url }}" rel="noopener">{{ r.notice.title }}</a>{% else %}{{ r.notice.title }}{% endif %}{% if r.overdue %} <span class="tag cat-C">{% translate "überfällig" %}</span>{% endif %} <span class="muted small">KiGis</span></span></div>
+  {% empty %}<p class="muted small">{% translate "Keine offene Rechnung zu dieser KiGis-ID (oder noch keine KiGis-ID)." %}</p>{% endfor %}
+  {% if invoices.seen_at %}<p class="muted small">{% blocktranslate with t=invoices.seen_at|date:"d.m. H:i" %}Stand der KiGis-Kachel: {{ t }}{% endblocktranslate %}</p>{% endif %}
+</section>{% endif %}
+
+<section class="card" id="offen">
+  <h2>{% translate "Offene Punkte" %}<span class="count">{{ issues|length }}</span></h2>
+  {% for f in issues %}{% include "web/_entity_fact.html" with f=f only %}
+  {% empty %}<p class="muted small">{% translate "Nichts offen: keine Agira-Issues der verknüpften Projekte, keine KiGis-Aufgaben, keine verknüpften Support-Fälle." %}</p>{% endfor %}
+</section>
+
+<section class="card" id="zusagen">
+  <h2>{% translate "Zusagen" %}<span class="count">{{ promises|length }}</span></h2>
+  {% for f in promises %}<div class="a"><span class="time">{% if f.at %}{{ f.at|date:"d.m." }}{% endif %}</span><span><a href="{{ f.path }}">{{ f.title }}</a> <span class="muted small">{{ f.commitment.get_direction_display }} · {{ f.commitment.counterparty }} · {{ f.origin }}</span>
+    {% if f.suggested %}<form method="post" action="{% url 'web:entity_action' entity.pk 'zusage' %}" class="inline">{% csrf_token %}<input type="hidden" name="commitment" value="{{ f.commitment.pk }}"><button class="btn">{% translate "Verknüpfen" %}</button></form>{% endif %}</span></div>
+  {% empty %}<p class="muted small">{% translate "Keine offene Zusage." %}</p>{% endfor %}
+  {% if open_promises %}<form method="post" action="{% url 'web:entity_action' entity.pk 'zusage' %}" class="btns">{% csrf_token %}<select name="commitment">{% for c in open_promises %}<option value="{{ c.pk }}">{{ c.what|truncatechars:80 }} · {{ c.counterparty }}</option>{% endfor %}</select><button class="btn">{% translate "Zusage verknüpfen" %}</button></form>{% endif %}
+</section>
+
+<section class="card" id="kommunikation">
+  <h2>{% translate "Letzte Kommunikation" %}<span class="count">{{ communication|length }}</span></h2>
+  {% for f in communication %}{% include "web/_entity_fact.html" with f=f only %}
+  {% empty %}<p class="muted small">{% translate "Keine Mail an oder von den bekannten Adressen in Postfächern dieses Kontexts." %}</p>{% endfor %}
+</section>
+
+{% if matters %}<section class="card"><h2>{% translate "Vorgänge" %}</h2>
+  {% for m in matters %}<div class="a"><span class="time">{{ m.get_status_display }}</span><span><a href="{% url 'web:matter' m.pk %}">{{ m.title }}</a></span></div>{% endfor %}
+</section>{% endif %}
+
+{% if own_relations or identifiers %}<section class="card" id="aufteilen">
+  <h2>{% translate "Aufteilen" %}</h2>
+  <p class="muted small">{% translate "Steckt hier versehentlich eine zweite Person oder Firma drin? Wähle, was zum neuen Eintrag wandert." %}</p>
+  <form method="post" action="{% url 'web:entity_action' entity.pk 'aufteilen' %}">{% csrf_token %}
+    {% for i in identifiers %}{% if i.entity_id == entity.pk %}<p class="small"><label><input type="checkbox" name="identifier" value="{{ i.pk }}"> {{ i.scheme }}: {{ i.value }}</label></p>{% endif %}{% endfor %}
+    {% for r in own_relations %}<p class="small"><label><input type="checkbox" name="relation" value="{{ r.pk }}"> {{ r.get_relation_display }} {{ r.target_urn }}</label></p>{% endfor %}
+    <p><input type="text" name="name" placeholder="{% translate 'Name des neuen Eintrags' %}" maxlength="200" required></p>
+    <button class="btn">{% translate "Aufteilen" %}</button>
+  </form>
+</section>{% endif %}
+{% endblock %}

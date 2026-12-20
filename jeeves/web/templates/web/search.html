@@ -5,7 +5,7 @@
   <h2>{% translate "Suche" %}</h2>
   <p class="muted small">{% translate "Sucht überall: Mails, Dateien, Outline und GitHub (Wiki, Issues) im Kontext, dazu Vorgänge, Aufgaben, Support-Fälle, Recherchen und das Gedächtnis. Stichwörter findet Jeeves wörtlich, Fragen nach ihrer Bedeutung." %}</p>
   <form method="get" action="{% url 'web:search' %}">
-    <div class="btns"><input type="search" name="q" value="{{ query }}" placeholder="{% translate 'z. B. „Allianz“ oder „Was habe ich mit der Allianz zu tun?“' %}" style="flex:1" autofocus><button class="btn primary">{% translate "Suchen" %}</button></div>
+    <div class="btns"><input type="search" name="q" value="{{ query }}" placeholder="{% translate 'z. B. „Allianz“ oder „Was habe ich mit der Allianz zu tun?“' %}" style="flex:1" autofocus>{% if contexts %}<select name="kontext" aria-label="{% translate 'Kontext' %}"><option value="">{% translate "alle Kontexte" %}</option>{% for c in contexts %}<option value="{{ c }}"{% if c == result.context %} selected{% endif %}>{{ c }}</option>{% endfor %}</select>{% endif %}<button class="btn primary">{% translate "Suchen" %}</button></div>
   </form>
   {% if query and result.terms %}<p class="muted small search-terms">{% translate "Stichwörter:" %} {% for t in result.terms %}<span class="tag">{{ t }}</span>{% endfor %} · {% translate "dazu inhaltlich Ähnliches zur ganzen Frage." %}</p>{% endif %}
 </section>
@@ -29,6 +29,16 @@
   {% for hit in result.matters %}<div class="item">
     <div class="t"><a href="{% url 'web:matter' hit.obj.pk %}">{{ hit.obj.title }}</a> <span class="tag">{{ hit.obj.get_status_display }}</span>{% for c in hit.obj.contexts %}<span class="tag ctx">{{ c }}</span> {% endfor %}</div>
     {% if hit.via %}<div class="s">{% blocktranslate with t=hit.via|truncatechars:80 %}Enthält „{{ t }}“{% endblocktranslate %}</div>{% elif hit.snippet %}<div class="s">{{ hit.snippet }}</div>{% endif %}
+  </div>{% endfor %}
+</section>
+{% endif %}
+
+{% if result.entities %}
+<section class="card">
+  <h2>{% translate "Personen, Firmen, Projekte" %}<span class="count">{{ result.entities|length }}</span></h2>
+  {% for hit in result.entities %}<div class="item">
+    <div class="t"><a href="{% url 'web:entity' hit.obj.pk %}">{{ hit.obj.name }}</a> <span class="tag">{{ hit.obj.get_kind_display }}</span><span class="tag ctx">{{ hit.obj.context }}</span>{% if hit.obj.state == "candidate" %} <span class="tag">{% translate "zu prüfen" %}</span>{% endif %} <span class="muted small">{% for i in hit.obj.identifiers.all|slice:":2" %}{{ i.value }} {% endfor %}</span></div>
+    {% if hit.snippet %}<div class="s">{{ hit.snippet }}</div>{% endif %}
   </div>{% endfor %}
 </section>
 {% endif %}

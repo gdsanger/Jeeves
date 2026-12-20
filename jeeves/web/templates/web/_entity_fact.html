@@ -1,0 +1,1 @@
+{% load i18n %}<div class="a"><span class="time">{% if f.at %}{{ f.at|date:"d.m." }}{% endif %}</span><span>{% if f.path %}<a href="{{ f.path }}">{{ f.title }}</a>{% elif f.url %}<a href="{{ f.url }}" rel="noopener">{{ f.title }}</a>{% else %}{{ f.title }}{% endif %} <span class="muted small">{{ f.origin }}</span></span></div>

@@ -56,6 +56,7 @@ from jeeves.orchestration import (
 )
 from jeeves.orchestration import autonomy as autonomy_degree
 from jeeves.orchestration import briefing as morning
+from jeeves.orchestration import entities as entity_service
 from jeeves.orchestration import house as home_assistant
 from jeeves.orchestration import info as info_mails
 from jeeves.orchestration import matters as matter_service
@@ -618,7 +619,11 @@ def context_search(request):
 def search_page(request):
     """The global search (ADR 0095): one field in the header, hits from every area of the app,
     grouped by area. Read only; the context page keeps the filters and the full hit list."""
-    result = global_search.search(request.GET.get("q") or "", user=request.user)
+    result = global_search.search(
+        request.GET.get("q") or "",
+        user=request.user,
+        context_label=request.GET.get("kontext") or "",
+    )
     return render(
         request,
         "web/search.html",
@@ -627,6 +632,7 @@ def search_page(request):
             "query": result.query,
             "result": result,
             "kind_labels": KIND_LABELS,
+            "contexts": entity_service.known_contexts(request.user),
         },
     )
 
