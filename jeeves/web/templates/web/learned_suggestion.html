@@ -1,0 +1,48 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{{ row.value }} · {% translate "Vorschlag" %} · Jeeves{% endblock %}
+{% block content %}
+<section class="card agenda">
+  <h2>{{ row.value }} <span class="tag">{{ row.get_status_display }}</span></h2>
+  <p class="small">{% blocktranslate with s=row.skill f=row.field %}Skill {{ s }}, Merkmal {{ f }}{% endblocktranslate %}{% for c in row.contexts %} <span class="tag ctx">{{ c }}</span>{% empty %} · <span class="muted">{% translate "ohne Kontext" %}</span>{% endfor %}</p>
+  <p class="small">{% blocktranslate with a=row.evidence.approved n=row.evidence.decisions p=row.evidence.agreement %}{{ a }} von {{ n }} Fällen in 90 Tagen hast du unverändert freigegeben ({{ p }} %).{% endblocktranslate %} <a class="muted small" href="{% url 'web:learned_suggestions' %}">{% translate "Alle Vorschläge" %}</a></p>
+</section>
+
+<section class="card agenda">
+  <h2>{% translate "Beispiele" %}<span class="count">{{ row.evidence.examples|length }}</span></h2>
+  {% for e in row.evidence.examples %}<div class="a"><span class="time">{{ e.when|slice:":10" }}</span><span><a href="{% url 'web:proposal' e.proposal %}">{{ e.title }}</a></span></div>{% endfor %}
+  <h3 class="sub">{% translate "Ausnahmen" %}</h3>
+  {% for e in row.evidence.exceptions %}<div class="a"><span class="time">{{ e.when|slice:":10" }}</span><span><a href="{% url 'web:proposal' e.proposal %}">{{ e.title }}</a> <span class="tag cat-C">{% if e.outcome == "edited" %}{% translate "geändert" %}{% else %}{% translate "abgelehnt" %}{% endif %}</span></span></div>{% empty %}<p class="muted small">{% translate "Keine." %}</p>{% endfor %}
+</section>
+
+{% if monitor %}<section class="card agenda">
+  <h2>{% translate "Seit dem Übernehmen" %}</h2>
+  <p class="small">{% blocktranslate with t=monitor.total a=monitor.automatic f=monitor.failed c=monitor.changed %}{{ t }} Fälle, davon {{ a }} automatisch, {{ f }} fehlgeschlagen, {{ c }} von dir geändert oder abgelehnt.{% endblocktranslate %}{% if monitor.regression %} <span class="tag cat-C">{% translate "Regression: bitte prüfen oder zurücknehmen" %}</span>{% endif %} <a href="{% url 'web:contribution' %}">{% translate "Beitrag je Skill-Version" %}</a></p>
+  {% if row.status == "accepted" %}<form method="post" action="{% url 'web:learned_suggestion_action' row.pk 'zuruecknehmen' %}">{% csrf_token %}<button class="btn no">{% translate "Zurücknehmen" %}</button></form>{% endif %}
+</section>{% endif %}
+
+{% if row.status == "open" %}
+<section class="card">
+  <h2>{% translate "Regel-Kandidat" %}</h2>
+  <p class="muted small">{% translate "Nur Bedingungen und Kategorie; ein Ziel setzt eine gelernte Regel nie. Jede Änderung braucht eine neue Vorschau." %}</p>
+  <form method="post" action="{% url 'web:learned_suggestion_action' row.pk 'bearbeiten' %}">{% csrf_token %}<textarea name="candidate" rows="14" style="width:100%;font-family:monospace">{{ candidate }}</textarea><button class="btn">{% translate "Kandidat speichern" %}</button></form>
+</section>
+
+<section class="card">
+  <h2>{% translate "Erwartete Wirkung" %}</h2>
+  {% if simulation %}<p class="small">{% blocktranslate with c=simulation.comparable n=simulation.changes.newly_automatic k=simulation.changes.conflicts %}{{ c }} vergleichbare Läufe; {{ n }} wären automatisch gelaufen; {{ k }} davon hattest du geändert oder abgelehnt.{% endblocktranslate %} <a href="{% url 'web:rule_simulation' row.simulation.pk %}">{% translate "Details" %}</a></p>
+  {% else %}<p class="muted small">{% translate "Noch keine aktuelle Vorschau für diesen Kandidaten." %}</p>{% endif %}
+  <form method="post" action="{% url 'web:learned_suggestion_action' row.pk 'vorschau' %}" class="inline">{% csrf_token %}<button class="btn">{% translate "Vorschau berechnen" %}</button></form>
+  {% if problems %}<ul class="small">{% for p in problems %}<li>{{ p }}</li>{% endfor %}</ul>{% endif %}
+  <form method="post" action="{% url 'web:learned_suggestion_action' row.pk 'uebernehmen' %}" class="inline">{% csrf_token %}{% if simulation and simulation.changes.conflicts %}<label class="small"><input type="checkbox" name="conflicts_seen"> {% translate "Ich habe die Ausnahmen gesehen und will trotzdem übernehmen." %}</label> {% endif %}<button class="btn ok"{% if blocking %} disabled{% endif %}>{% translate "Übernehmen" %}</button></form>
+</section>
+{% endif %}
+
+{% if row.status == "open" or row.status == "muted" %}<section class="card">
+  <h2>{% translate "Nicht jetzt" %}</h2>
+  <form method="post" class="btns">{% csrf_token %}
+    <select name="days">{% for d in mute_days %}<option value="{{ d }}"{% if d == 90 %} selected{% endif %}>{% blocktranslate %}{{ d }} Tage{% endblocktranslate %}</option>{% endfor %}</select>
+    <button class="btn no" formaction="{% url 'web:learned_suggestion_action' row.pk 'ablehnen' %}">{% translate "Ablehnen" %}</button>
+    <button class="btn" formaction="{% url 'web:learned_suggestion_action' row.pk 'stumm' %}">{% translate "Stummschalten" %}</button>
+  </form>
+</section>{% endif %}
+{% endblock %}
