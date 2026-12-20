@@ -21,7 +21,7 @@ from jeeves.orchestration import office, sources
 from jeeves.orchestration import service as orchestration
 from jeeves.orchestration.models import WebResearch
 
-from .forms import BrandForm
+from ..forms import BrandForm
 
 PROBLEMS = {
     "pick_brand": gettext_lazy("Bitte ein Erscheinungsbild wählen."),

@@ -93,7 +93,7 @@ from jeeves.skills.models import SkillDraft, SkillRun
 from jeeves.storage import service as storage
 from jeeves.storage.models import Upload
 
-from .forms import (
+from ..forms import (
     KIND_LABELS,
     CaseBriefForm,
     ForwardForm,

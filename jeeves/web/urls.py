@@ -1,6 +1,7 @@
 from django.urls import path
 
-from . import brand_views, case_views, research_views, views
+from . import views
+from .views import brands, cases, research
 
 app_name = "web"
 
@@ -77,23 +78,23 @@ urlpatterns = [
         views.proposal_kigis_send,
         name="proposal_kigis_send",
     ),
-    path("faelle/", case_views.cases, name="cases"),
-    path("faelle/<int:pk>/", case_views.case, name="case"),
-    path("recherchen/", research_views.research_list, name="researches"),
-    path("recherchen/<int:pk>/word/", brand_views.research_word, name="research_word"),
-    path("erscheinungsbild/", brand_views.brands, name="brands"),
-    path("erscheinungsbild/<int:pk>/", brand_views.brand, name="brand"),
-    path("erscheinungsbild/<int:pk>/logo/", brand_views.brand_logo, name="brand_logo"),
-    path("erscheinungsbild/probe/<str:label>/", brand_views.brand_sample, name="brand_sample"),
-    path("recherchen/<int:pk>/", research_views.research, name="research"),
+    path("faelle/", cases.cases, name="cases"),
+    path("faelle/<int:pk>/", cases.case, name="case"),
+    path("recherchen/", research.research_list, name="researches"),
+    path("recherchen/<int:pk>/word/", brands.research_word, name="research_word"),
+    path("erscheinungsbild/", brands.brands, name="brands"),
+    path("erscheinungsbild/<int:pk>/", brands.brand, name="brand"),
+    path("erscheinungsbild/<int:pk>/logo/", brands.brand_logo, name="brand_logo"),
+    path("erscheinungsbild/probe/<str:label>/", brands.brand_sample, name="brand_sample"),
+    path("recherchen/<int:pk>/", research.research, name="research"),
     path(
         "recherchen/<int:pk>/export/<str:fmt>/",
-        research_views.research_export,
+        research.research_export,
         name="research_export",
     ),
     path(
         "recherchen/<int:pk>/<str:action>/",
-        research_views.research_action,
+        research.research_action,
         name="research_action",
     ),
     path("support/", views.support_cases, name="support_cases"),
@@ -120,10 +121,10 @@ urlpatterns = [
     path("vorgaenge/neu/", views.matter_create, name="matter_create"),
     path("vorgaenge/zuordnen/", views.matter_attach_source, name="matter_attach_source"),
     path("vorgaenge/<int:pk>/", views.matter_detail, name="matter"),
-    path("vorgaenge/<int:pk>/word/", brand_views.matter_word, name="matter_word"),
+    path("vorgaenge/<int:pk>/word/", brands.matter_word, name="matter_word"),
     path(
         "vorgaenge/<int:pk>/brief/<int:run_id>/word/",
-        brand_views.matter_letter_word,
+        brands.matter_letter_word,
         name="matter_letter_word",
     ),
     path(
@@ -134,15 +135,15 @@ urlpatterns = [
     path("vorgaenge/<int:pk>/<str:action>/", views.matter_action, name="matter_action"),
     path("kontext/quelle/<str:urn>/", views.source_detail, name="source"),
     path("kontext/quelle/<str:urn>/original/", views.source_original, name="source_original"),
-    path("kontext/quelle/<str:urn>/word/", brand_views.source_word, name="source_word"),
+    path("kontext/quelle/<str:urn>/word/", brands.source_word, name="source_word"),
     path(
         "kontext/quelle/<str:urn>/brief/<int:run_id>/word/",
-        brand_views.source_letter_word,
+        brands.source_letter_word,
         name="source_letter_word",
     ),
     path(
         "kontext/quelle/<str:urn>/gegliedert/<int:run_id>/word/",
-        brand_views.source_structured_word,
+        brands.source_structured_word,
         name="source_structured_word",
     ),
     path("kontext/quelle/<str:urn>/<str:action>/", views.source_action, name="source_action"),
