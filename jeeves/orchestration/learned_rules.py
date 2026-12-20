@@ -3,18 +3,20 @@
 Pilot: incoming invoices to KiGis (``incoming-invoice-to-kigis``), keyed by the supplier the
 skill read. Code (no model) reads the recorded human decisions (``Decision``, ADR 0116):
 
-- **Comparable decisions** are approvals, edits and rejections by a person in the last 90 days
+- **Comparable decisions** are approvals, edits and rejections by a person in the window
   whose run and version are known and whose run finished ok with the key in its result.
   Approvals by rule, expired, dismissed and folded proposals are left out, and so are
   incomplete records. Decisions are grouped by key value *and* the run's contexts, so a
   private and a business case never count for each other.
-- **A pattern** is at least ten comparable decisions with at least 90 % approved unchanged
-  (``JEEVES_LEARNING_MIN_DECISIONS``, ``JEEVES_LEARNING_MIN_AGREEMENT``). Nine are not enough.
+- **A pattern** is at least ten comparable decisions with at least 90 % approved unchanged.
+  Nine are not enough. Window (90 days), count and share are the person's thresholds
+  (``LearningSettings``, set in the app within ``BOUNDS``); without them the defaults
+  ``JEEVES_LEARNING_WINDOW_DAYS``, ``_MIN_DECISIONS`` and ``_MIN_AGREEMENT`` apply.
 - **The candidate** is one rule in a fixed shape: the key and the contexts as conditions, a
   category as the only effect. It never sets a target. The person may edit it (conditions,
   category); any edit drops the preview.
 - **Preview** through ``rule_simulation`` (ADR 0118): the active rules against the active rules
-  plus the candidate, over the same 90 days.
+  plus the candidate, over the same window.
 - **Accept** writes the rule only on the person's click and only if the constraints hold at
   that moment: a pilot skill, a fresh preview of exactly this candidate against the rules
   active now, the pattern still holding, and, where the preview would have run a case the
@@ -31,6 +33,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from dataclasses import dataclass
 from datetime import timedelta
 
 from django.conf import settings
@@ -43,10 +46,9 @@ from jeeves.rules.models import Rule
 from jeeves.skills.models import SkillRun
 
 from . import rule_simulation
-from .models import Decision, LearnedSuggestion
+from .models import Decision, LearnedSuggestion, LearningSettings
 
 PILOTS = {"incoming-invoice-to-kigis": "result.supplier"}
-WINDOW_DAYS = 90
 MUTE_DAYS = (30, 90, 180)
 EXAMPLES = 10
 HUMAN = (Decision.Outcome.APPROVED, Decision.Outcome.EDITED, Decision.Outcome.REJECTED)
@@ -59,12 +61,60 @@ class LearningError(Exception):
         self.reason = reason
 
 
-def min_decisions() -> int:
-    return getattr(settings, "JEEVES_LEARNING_MIN_DECISIONS", 10)
+# What the person may set. The lower ends keep a learned category-A rule a pattern, not a
+# coincidence.
+BOUNDS = {"window_days": (14, 365), "min_decisions": (5, 100), "min_agreement": (75, 100)}
 
 
-def min_agreement() -> float:
-    return getattr(settings, "JEEVES_LEARNING_MIN_AGREEMENT", 0.9)
+@dataclass(frozen=True)
+class Thresholds:
+    window_days: int
+    min_decisions: int
+    min_agreement: int  # percent
+
+    @property
+    def share(self) -> float:
+        return self.min_agreement / 100
+
+
+def default_thresholds() -> Thresholds:
+    return Thresholds(
+        window_days=settings.JEEVES_LEARNING_WINDOW_DAYS,
+        min_decisions=settings.JEEVES_LEARNING_MIN_DECISIONS,
+        min_agreement=round(settings.JEEVES_LEARNING_MIN_AGREEMENT * 100),
+    )
+
+
+def thresholds(user) -> Thresholds:
+    """The person's thresholds, or the defaults from the settings."""
+    row = LearningSettings.objects.filter(user=user).first()
+    if row is None:
+        return default_thresholds()
+    return Thresholds(row.window_days, row.min_decisions, row.min_agreement)
+
+
+def configure(
+    user, *, window_days: int, min_decisions: int, min_agreement: int, by_user
+) -> Thresholds:
+    """Set the person's thresholds within ``BOUNDS``. Open suggestions are judged by the new
+    ones from now on: one that no longer holds cannot be accepted (``pattern``)."""
+    values = {
+        "window_days": window_days,
+        "min_decisions": min_decisions,
+        "min_agreement": min_agreement,
+    }
+    for name, value in values.items():
+        low, high = BOUNDS[name]
+        if not isinstance(value, int) or not low <= value <= high:
+            raise LearningError(f"{name} out of bounds.", reason="bounds")
+    LearningSettings.objects.update_or_create(user=user, defaults=values)
+    audit.record(
+        action="orchestration.learning_configured",
+        on_behalf_of=user,
+        actor_user=by_user,
+        details=values,
+    )
+    return Thresholds(**values)
 
 
 def _key(skill: str, field: str, value: str, contexts: list[str]) -> str:
@@ -84,7 +134,7 @@ def _value(result, field: str) -> str:
     return " ".join(node.split())[:300] if isinstance(node, str) else ""
 
 
-def _groups(user, skill: str, field: str, now) -> dict[tuple, dict]:
+def _groups(user, skill: str, field: str, now, window_days: int) -> dict[tuple, dict]:
     """Comparable decisions of a pilot skill, grouped by key value and contexts."""
     rows = list(
         Decision.objects.filter(
@@ -92,7 +142,7 @@ def _groups(user, skill: str, field: str, now) -> dict[tuple, dict]:
             skill=skill,
             outcome__in=HUMAN,
             link_known=True,
-            proposed_at__gte=now - timedelta(days=WINDOW_DAYS),
+            proposed_at__gte=now - timedelta(days=window_days),
             proposed_at__lte=now,
         )
         .select_related("proposal")
@@ -135,10 +185,10 @@ def _run_pk(urn: str) -> int | None:
     return None
 
 
-def _evidence(group: dict) -> dict | None:
+def _evidence(group: dict, limits: Thresholds) -> dict | None:
     approved, exceptions = len(group["approved"]), len(group["exceptions"])
     total = approved + exceptions
-    if total < min_decisions() or approved / total < min_agreement():
+    if total < limits.min_decisions or approved / total < limits.share:
         return None
     return {
         "decisions": total,
@@ -146,7 +196,7 @@ def _evidence(group: dict) -> dict | None:
         "agreement": round(100 * approved / total),
         "examples": group["approved"][:EXAMPLES],
         "exceptions": group["exceptions"][:EXAMPLES],
-        "window_days": WINDOW_DAYS,
+        "window_days": limits.window_days,
     }
 
 
@@ -169,9 +219,10 @@ def detect(user, *, now=None) -> int:
     Returns how many suggestions are open afterwards."""
     now = now or timezone.now()
     today = timezone.localdate(now)
+    limits = thresholds(user)
     for skill, field in PILOTS.items():
-        for group in _groups(user, skill, field, now).values():
-            evidence = _evidence(group)
+        for group in _groups(user, skill, field, now, limits.window_days).values():
+            evidence = _evidence(group, limits)
             if evidence is None:
                 continue
             key = _key(skill, field, group["value"], group["contexts"])
@@ -296,7 +347,10 @@ def preview(row: LearnedSuggestion, *, by_user) -> LearnedSuggestion:
         raise LearningError("Only an open suggestion is previewed.", reason="status")
     try:
         simulation = rule_simulation.preview(
-            row.skill, _candidate_set(row), days=WINDOW_DAYS, user=by_user
+            row.skill,
+            _candidate_set(row),
+            days=thresholds(row.on_behalf_of).window_days,
+            user=by_user,
         )
     except rule_simulation.SimulationError as exc:
         raise LearningError("; ".join(exc.details) or "invalid", reason="invalid") from exc
@@ -329,10 +383,11 @@ def constraints(row: LearnedSuggestion, *, now=None, conflicts_seen: bool = Fals
         problems.append("preview")
     elif (row.simulation.result.get("changes") or {}).get("conflicts") and not conflicts_seen:
         problems.append("conflicts")
-    group = _groups(row.on_behalf_of, row.skill, row.field, now or timezone.now()).get(
-        (row.value, tuple(row.contexts or []))
-    )
-    if group is None or _evidence(group) is None:
+    limits = thresholds(row.on_behalf_of)
+    group = _groups(
+        row.on_behalf_of, row.skill, row.field, now or timezone.now(), limits.window_days
+    ).get((row.value, tuple(row.contexts or [])))
+    if group is None or _evidence(group, limits) is None:
         problems.append("pattern")
     return problems
 

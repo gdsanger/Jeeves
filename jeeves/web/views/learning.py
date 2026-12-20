@@ -30,6 +30,9 @@ PROBLEMS = {
     ),
     "pattern": gettext_lazy("Das Muster trägt nicht mehr (zu wenige oder uneinige Fälle)."),
     "days": gettext_lazy("Bitte einen Zeitraum wählen."),
+    "bounds": gettext_lazy(
+        "Zeitraum 14 bis 365 Tage, mindestens 5 bis 100 Entscheidungen, 75 bis 100 % gleich."
+    ),
 }
 
 
@@ -49,8 +52,9 @@ def suggestions_page(request):
             "nav": "control",
             "rows": service.listing(request.user)[:100],
             "regressions": {r.pk for r in service.regressions(request.user)},
-            "min_decisions": service.min_decisions(),
-            "min_agreement": round(service.min_agreement() * 100),
+            "limits": service.thresholds(request.user),
+            "defaults": service.default_thresholds(),
+            "bounds": service.BOUNDS,
             "pilots": service.PILOTS,
         },
     )
@@ -61,6 +65,30 @@ def suggestions_page(request):
 def suggestions_detect(request):
     count = service.detect(request.user)
     messages.success(request, _("Geprüft. Offene Vorschläge: %(n)s") % {"n": count})
+    return redirect("web:learned_suggestions")
+
+
+@login_required
+@require_POST
+def suggestions_settings(request):
+    try:
+        values = {
+            name: int(request.POST.get(name, ""))
+            for name in ("window_days", "min_decisions", "min_agreement")
+        }
+        if request.POST.get("reset") == "1":
+            defaults = service.default_thresholds()
+            values = {
+                "window_days": defaults.window_days,
+                "min_decisions": defaults.min_decisions,
+                "min_agreement": defaults.min_agreement,
+            }
+        service.configure(request.user, **values, by_user=request.user)
+        messages.success(request, _("Gespeichert. Die nächste Suche nach Mustern nutzt sie."))
+    except ValueError:
+        messages.error(request, PROBLEMS["bounds"])
+    except service.LearningError as exc:
+        messages.error(request, PROBLEMS.get(exc.reason, _("Das ging nicht.")))
     return redirect("web:learned_suggestions")
 
 

@@ -244,6 +244,42 @@ class MonitorTests(Base):
         self.assertEqual(learning.regressions(self.user), [row])
 
 
+class ThresholdTests(Base):
+    def test_defaults_come_from_the_settings(self):
+        self.assertEqual(learning.thresholds(self.user), learning.Thresholds(90, 10, 90))
+
+    def test_own_thresholds_change_window_count_and_share(self):
+        learning.configure(
+            self.user, window_days=30, min_decisions=5, min_agreement=80, by_user=self.user
+        )
+        self.cases(4, others=1, days_ago=10)
+        self.case(days_ago=40)  # outside the 30-day window
+        self.assertEqual(learning.detect(self.user), 1)
+        row = LearnedSuggestion.objects.get()
+        self.assertEqual((row.evidence["decisions"], row.evidence["window_days"]), (5, 30))
+        self.assertTrue(
+            AuditEntry.objects.filter(action="orchestration.learning_configured").exists()
+        )
+
+    def test_stricter_thresholds_block_an_open_suggestion(self):
+        row = self.open_suggestion()
+        learning.preview(row, by_user=self.user)
+        learning.configure(
+            self.user, window_days=90, min_decisions=20, min_agreement=90, by_user=self.user
+        )
+        self.assertIn("pattern", learning.constraints(row))
+
+    def test_thresholds_outside_the_bounds_are_refused(self):
+        for values in (
+            {"window_days": 7, "min_decisions": 10, "min_agreement": 90},
+            {"window_days": 90, "min_decisions": 2, "min_agreement": 90},
+            {"window_days": 90, "min_decisions": 10, "min_agreement": 50},
+        ):
+            with self.assertRaises(learning.LearningError):
+                learning.configure(self.user, **values, by_user=self.user)
+        self.assertEqual(learning.thresholds(self.user), learning.default_thresholds())
+
+
 class ViewTests(Base):
     def setUp(self):
         super().setUp()
@@ -261,6 +297,17 @@ class ViewTests(Base):
         row.refresh_from_db()
         self.assertEqual(row.status, "accepted")
         self.assertContains(self.client.get(reverse("web:control_room")), "Vorschläge aus deinen")
+
+    def test_thresholds_are_set_and_reset_in_the_app(self):
+        url = reverse("web:learned_settings")
+        data = {"window_days": "30", "min_decisions": "8", "min_agreement": "85"}
+        self.client.post(url, data)
+        self.assertEqual(learning.thresholds(self.user), learning.Thresholds(30, 8, 85))
+        self.assertContains(self.client.get(reverse("web:learned_suggestions")), "in 30 Tagen")
+        self.client.post(url, {**data, "min_decisions": "1"})
+        self.assertEqual(learning.thresholds(self.user).min_decisions, 8)
+        self.client.post(url, {**data, "reset": "1"})
+        self.assertEqual(learning.thresholds(self.user), learning.default_thresholds())
 
     def test_other_users_suggestion_is_not_found(self):
         other = get_user_model().objects.create_user("x", password="pw")

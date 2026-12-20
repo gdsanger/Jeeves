@@ -251,6 +251,11 @@ JEEVES_GLOBAL_SEARCH_FACT_SIMILARITY = env.float(
 )
 JEEVES_GLOBAL_SEARCH_PER_AREA = env.int("JEEVES_GLOBAL_SEARCH_PER_AREA", default=5)
 JEEVES_EXPERIENCE_WINDOW_DAYS = 90
+# Rule suggestions from repeated decisions (ADR 0127): defaults until the person sets their own
+# thresholds in the app (Leitstand -> Vorschläge aus deinen Entscheidungen).
+JEEVES_LEARNING_WINDOW_DAYS = env.int("JEEVES_LEARNING_WINDOW_DAYS", default=90)
+JEEVES_LEARNING_MIN_DECISIONS = env.int("JEEVES_LEARNING_MIN_DECISIONS", default=10)
+JEEVES_LEARNING_MIN_AGREEMENT = env.float("JEEVES_LEARNING_MIN_AGREEMENT", default=0.9)
 # Health checks of Jeeves itself (ADR 0081), schedule jeeves:health. The interval also decides
 # when the dashboard calls the checks themselves stuck (3 intervals without a run).
 JEEVES_HEALTH_INTERVAL_MINUTES = 10

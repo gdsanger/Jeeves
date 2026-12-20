@@ -3,9 +3,19 @@
 {% block content %}
 <section class="card agenda">
   <h2>{% translate "Vorschläge aus deinen Entscheidungen" %}</h2>
-  <p class="muted small">{% blocktranslate with n=min_decisions p=min_agreement %}Wenn du mindestens {{ n }} vergleichbare Fälle in 90 Tagen zu mindestens {{ p }} % gleich entschieden hast, schlage ich eine Regel vor. Freigaben per Regel, abgelaufene und unvollständige Fälle zählen nicht; verschiedene Kontexte zählen getrennt. Nichts gilt, bevor du übernimmst, und jede Übernahme lässt sich zurücknehmen.{% endblocktranslate %}</p>
+  <p class="muted small">{% blocktranslate with n=limits.min_decisions p=limits.min_agreement d=limits.window_days %}Wenn du mindestens {{ n }} vergleichbare Fälle in {{ d }} Tagen zu mindestens {{ p }} % gleich entschieden hast, schlage ich eine Regel vor. Freigaben per Regel, abgelaufene und unvollständige Fälle zählen nicht; verschiedene Kontexte zählen getrennt. Nichts gilt, bevor du übernimmst, und jede Übernahme lässt sich zurücknehmen.{% endblocktranslate %}</p>
   <p class="muted small">{% translate "Pilot:" %} {% for skill, field in pilots.items %}<span class="tag">{{ skill }} · {{ field }}</span> {% endfor %}</p>
   <form method="post" action="{% url 'web:learned_detect' %}">{% csrf_token %}<button class="btn">{% translate "Jetzt nach Mustern suchen" %}</button></form>
+  <details><summary class="small">{% translate "Schwellen einstellen" %}</summary>
+    <form method="post" action="{% url 'web:learned_settings' %}" class="small">{% csrf_token %}
+      <label>{% translate "Zeitraum (Tage)" %} <input type="number" name="window_days" value="{{ limits.window_days }}" min="{{ bounds.window_days.0 }}" max="{{ bounds.window_days.1 }}" required></label>
+      <label>{% translate "Mindestens Entscheidungen" %} <input type="number" name="min_decisions" value="{{ limits.min_decisions }}" min="{{ bounds.min_decisions.0 }}" max="{{ bounds.min_decisions.1 }}" required></label>
+      <label>{% translate "Mindestens gleich (%)" %} <input type="number" name="min_agreement" value="{{ limits.min_agreement }}" min="{{ bounds.min_agreement.0 }}" max="{{ bounds.min_agreement.1 }}" required></label>
+      <button class="btn">{% translate "Speichern" %}</button>
+      <button class="btn" name="reset" value="1">{% blocktranslate with d=defaults.window_days n=defaults.min_decisions p=defaults.min_agreement %}Standard ({{ d }} Tage, {{ n }}, {{ p }} %){% endblocktranslate %}</button>
+      <p class="muted">{% translate "Gilt ab der nächsten Suche. Offene Vorschläge, die die neuen Schwellen nicht mehr erfüllen, lassen sich nicht übernehmen." %}</p>
+    </form>
+  </details>
   {% for r in rows %}<div class="a"><span class="time"><span class="tag{% if r.status == 'open' %} cat-B{% elif r.status == 'accepted' %} ok{% endif %}">{{ r.get_status_display }}</span></span><span><a href="{% url 'web:learned_suggestion' r.pk %}">{{ r.value }}</a> <span class="muted small">{{ r.skill }} · {% blocktranslate with a=r.evidence.approved n=r.evidence.decisions %}{{ a }} von {{ n }} gleich{% endblocktranslate %}{% for c in r.contexts %} <span class="tag ctx">{{ c }}</span>{% endfor %}{% if r.muted_until %} · {% translate "still bis" %} {{ r.muted_until|date:"d.m.Y" }}{% endif %}</span>{% if r.pk in regressions %} <span class="tag cat-C">{% translate "Regression" %}</span>{% endif %}</span></div>
   {% empty %}<p class="muted small">{% translate "Noch kein Muster gefunden." %}</p>{% endfor %}
 </section>

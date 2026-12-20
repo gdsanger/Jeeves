@@ -17,13 +17,17 @@ already say it; Jeeves should propose the rule, show why, and make it easy to ta
 - **Pilot: incoming invoices to KiGis**, keyed by the supplier the skill read
   (`incoming-invoice-to-kigis`, `result.supplier`). Other skills follow after the pilot.
 - **Only in `jeeves.orchestration.learned_rules`, by code.** No model decides anything.
-- **What counts:** approvals, edits and rejections by a person in the last 90 days, with a known
+- **What counts:** approvals, edits and rejections by a person in the window, with a known
   run and version and an ok run that holds the key. Approvals by rule, expired, dismissed and
   folded proposals and incomplete records are left out. Decisions are grouped by key value and
   the run's contexts, so private and business cases never count together.
-- **Threshold:** at least ten comparable decisions and at least 90 % approved unchanged
-  (`JEEVES_LEARNING_MIN_DECISIONS`, `JEEVES_LEARNING_MIN_AGREEMENT`, tuned after the pilot).
-  Nine are no pattern; nine of ten are.
+- **Threshold:** at least ten comparable decisions in 90 days and at least 90 % approved
+  unchanged; nine are no pattern, nine of ten are. These are defaults
+  (`JEEVES_LEARNING_WINDOW_DAYS`, `JEEVES_LEARNING_MIN_DECISIONS`,
+  `JEEVES_LEARNING_MIN_AGREEMENT`). The person sets their own in the app, within bounds that
+  keep a learned category-A rule a pattern rather than a coincidence: 14 to 365 days, 5 to 100
+  decisions, 75 to 100 %. New thresholds apply from the next detection; an open suggestion
+  that no longer meets them cannot be accepted.
 - **The suggestion** shows its examples, its exceptions (edited or rejected cases), the
   contexts and the expected impact from a rule simulation of the active rules plus the
   candidate. The candidate is one rule of a fixed shape: key and contexts as conditions, a

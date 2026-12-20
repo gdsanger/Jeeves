@@ -243,6 +243,11 @@ urlpatterns = [
     path("leitstand/beitrag/", contribution.contribution_report, name="contribution"),
     path("leitstand/muster/", learning.suggestions_page, name="learned_suggestions"),
     path("leitstand/muster/pruefen/", learning.suggestions_detect, name="learned_detect"),
+    path(
+        "leitstand/muster/einstellungen/",
+        learning.suggestions_settings,
+        name="learned_settings",
+    ),
     path("leitstand/muster/<int:pk>/", learning.suggestion_detail, name="learned_suggestion"),
     path(
         "leitstand/muster/<int:pk>/<str:action>/",

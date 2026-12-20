@@ -1723,6 +1723,28 @@ class WeeklyReview(models.Model):
         return URN("jeeves", "weekly-review", str(self.pk))
 
 
+class LearningSettings(models.Model):
+    """The person's thresholds for rule suggestions (ADR 0127): how far back decisions count,
+    how many comparable decisions a pattern needs and how many of them must be unchanged.
+    Without a row the defaults from the settings apply; bounds are checked in
+    ``jeeves.orchestration.learned_rules.configure``."""
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="learning_settings"
+    )
+    window_days = models.PositiveSmallIntegerField(_("Zeitraum in Tagen"))
+    min_decisions = models.PositiveSmallIntegerField(_("Mindestens Entscheidungen"))
+    min_agreement = models.PositiveSmallIntegerField(_("Mindestens gleich entschieden (%)"))
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = _("Einstellung Regelvorschläge")
+        verbose_name_plural = _("Einstellungen Regelvorschläge")
+
+    def __str__(self) -> str:
+        return str(self.user)
+
+
 class LearnedSuggestion(models.Model):
     """A rule suggested from repeated, consistent human decisions (ADR 0127).
 

@@ -466,7 +466,8 @@ Contract tests that guard these rules are named after the rule
 - Rule suggestions from repeated decisions come only from `jeeves.orchestration.learned_rules`
   (pilot `incoming-invoice-to-kigis` by `result.supplier`): code counts human approvals,
   edits and rejections of 90 days with complete records, per key and contexts (never by-rule,
-  expired or incomplete ones); at least ten and 90 % unchanged. The candidate only sets a
+  expired or incomplete ones); at least ten and 90 % unchanged (defaults; the person sets
+  window, count and share in the app within fixed bounds). The candidate only sets a
   category, never a target; any edit needs a new preview through `rule_simulation`. A rule is
   written only on the person's click after the constraints are checked again (fresh preview of
   exactly this candidate, pattern still holding, exceptions confirmed); the previous rule set
