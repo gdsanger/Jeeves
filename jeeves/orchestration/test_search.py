@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from jeeves.context import service as context
 from jeeves.context.models import Matter, MatterItem
@@ -87,6 +90,115 @@ class GlobalSearchTests(TestCase):
         self.assertIn("Allianz", piece)
         self.assertTrue(piece.startswith("…") and piece.endswith("…"))
         self.assertEqual(search.snippet("kurz", ["fehlt"]), "kurz")
+
+
+class RankingBeforeLimitTests(TestCase):
+    """The score is computed in PostgreSQL over every eligible row, before LIMIT (ADR 0095)."""
+
+    LIMIT = 5
+
+    @classmethod
+    def setUpTestData(cls):
+        users = get_user_model().objects
+        cls.user = users.create_user("christian")
+        cls.other = users.create_user("andere")
+        cls.now = timezone.now()
+
+    # (model, title field, body field, recency field) of the four ranked areas.
+    AREAS = {
+        "todos": (Todo, "title", "text", "created_at"),
+        "matters": (Matter, "title", "notes", "updated_at"),
+        "support_cases": (SupportCase, "issue_title", "request_text", "created_at"),
+        "researches": (WebResearch, "title", "question", "created_at"),
+    }
+
+    def _ranked(self, area, terms, user=None):
+        return getattr(search.search(" ".join(terms), user=user or self.user), area)
+
+    def _make(self, area, user=None, *, title="", body="", days_ago=0):
+        model, title_field, body_field, recency = self.AREAS[area]
+        obj = model.objects.create(
+            **{title_field: title, body_field: body, "on_behalf_of": user or self.user}
+        )
+        model.objects.filter(pk=obj.pk).update(**{recency: self.now - timedelta(days=days_ago)})
+        return obj
+
+    @override_settings(JEEVES_GLOBAL_SEARCH_PER_AREA=LIMIT)
+    def test_old_title_match_beats_thirty_newer_weak_matches_in_every_area(self):
+        expected = {}
+        for area, (model, title, body, _) in self.AREAS.items():
+            expected[area] = self._make(area, title="Allianz Hausrat", days_ago=100)
+            model.objects.bulk_create(
+                [
+                    model(on_behalf_of=self.user, **{title: f"Notiz {n}", body: "siehe Allianz"})
+                    for n in range(30)
+                ]
+            )
+        result = search.search("Allianz Hausrat", user=self.user)
+        for area, strong in expected.items():
+            with self.subTest(area=area):
+                hits = getattr(result, area)
+                self.assertEqual(len(hits), self.LIMIT)
+                self.assertEqual(hits[0].obj, strong)
+
+    def test_ties_go_to_the_newest_then_the_highest_pk(self):
+        for area in self.AREAS:
+            with self.subTest(area=area):
+                same = [self._make(area, body="Allianz", days_ago=5) for _ in range(3)]
+                newer = self._make(area, body="Allianz", days_ago=1)
+                hits = self._ranked(area, ["allianz"])
+                expected = [newer, *sorted(same, key=lambda o: o.pk, reverse=True)]
+                self.assertEqual([h.obj for h in hits], expected)
+                self.assertEqual([h.obj for h in self._ranked(area, ["allianz"])], expected)
+
+    def test_a_term_in_title_and_body_counts_two_not_three(self):
+        for area in self.AREAS:
+            with self.subTest(area=area):
+                both = self._make(area, title="Allianz", body="Allianz Allianz", days_ago=9)
+                two_terms = self._make(area, title="x", body="Allianz Hausrat", days_ago=1)
+                best = self._make(area, title="Allianz", body="Hausrat", days_ago=20)
+                hits = self._ranked(area, ["allianz", "hausrat"])
+                # best = 2 + 1; both = 2 + 0 and two_terms = 1 + 1 tie, the newer one first.
+                self.assertEqual([h.obj for h in hits], [best, two_terms, both])
+
+    def test_other_users_rows_never_appear_however_strong_or_new(self):
+        for area in self.AREAS:
+            with self.subTest(area=area):
+                mine = self._make(area, body="Allianz", days_ago=50)
+                theirs = self._make(area, user=self.other, title="Allianz", body="Allianz")
+                self.assertEqual([h.obj for h in self._ranked(area, ["allianz"])], [mine])
+                theirs_found = self._ranked(area, ["allianz"], user=self.other)
+                self.assertEqual([h.obj for h in theirs_found], [theirs])
+
+    def test_snippets_are_kept(self):
+        todo = self._make("todos", title="x", body="lang " * 80 + "die Allianz meldet sich")
+        [hit] = self._ranked("todos", ["allianz"])
+        self.assertEqual(hit.obj, todo)
+        self.assertIn("Allianz", hit.snippet)
+
+    def test_no_terms_find_nothing(self):
+        self._make("todos", body="Allianz")
+        self.assertEqual(self._ranked("todos", []), [])
+
+    def test_wildcards_are_literal(self):
+        self._make("todos", body="500 Äpfel")
+        literal = self._make("todos", body="50% Rabatt")
+        self.assertEqual([h.obj for h in self._ranked("todos", ["50%"])], [literal])
+
+    def test_long_query_at_the_input_limit(self):
+        target = self._make("todos", title="00", body="01", days_ago=3)
+        self._make("todos", body="02", days_ago=1)
+        terms = [f"{n:02d}" for n in range(150)]
+        self.assertLessEqual(len(" ".join(terms)), search.MAX_QUERY_CHARS)
+        hits = search._ranked(
+            Todo.objects.filter(on_behalf_of=self.user),
+            "title",
+            ["text", "description"],
+            terms,
+            self.LIMIT,
+            recency="created_at",
+        )
+        self.assertEqual(hits[0].obj, target)
 
 
 class SearchPageTests(TestCase):
