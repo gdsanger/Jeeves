@@ -90,6 +90,7 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0119](0119-promises-tracked-by-hand.md) | Promises are tracked by hand first | Proposed |
 | [0120](0120-candidate-promises-from-mail.md) | Candidate promises are suggested from mail, only on a click | Proposed |
 | [0121](0121-day-plan-from-real-availability.md) | The day plan is built by code from real availability | Proposed |
+| [0128](0128-capability-catalogue.md) | Machine-readable product capabilities | Proposed |
 | [0127](0127-repeated-choices-become-reversible-rule-suggestions.md) | Repeated, consistent decisions become reversible rule suggestions | Proposed |
 | [0126](0126-weekly-business-review-from-stored-data.md) | The weekly business review is computed by code from stored data, at the week's end | Proposed |
 | [0125](0125-people-organizations-and-projects.md) | People, organizations and projects are connected by stable ids, within one context | Proposed |
