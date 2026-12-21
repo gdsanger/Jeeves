@@ -827,10 +827,9 @@ def apply(
             stale = Notice.objects.select_for_update().filter(
                 source=watch.source, resolved_at__isnull=True
             )
-            resolved = (
-                Notice.objects.filter(pk__in=[n.pk for n in stale.exclude(key__in=keys)])
-                .update(resolved_at=now)
-            )
+            resolved = Notice.objects.filter(
+                pk__in=[n.pk for n in stale.exclude(key__in=keys)]
+            ).update(resolved_at=now)
     return opened, resolved
 
 

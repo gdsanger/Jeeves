@@ -27,8 +27,7 @@ code), approved by that click. A regression brings the error back as a new notic
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
-from datetime import timezone as dt_timezone
+from datetime import UTC, datetime
 
 from django.db import transaction
 from django.utils import timezone
@@ -75,7 +74,7 @@ def _reopened_at(notice: Notice) -> datetime | None:
         parsed = datetime.fromisoformat(value)
     except ValueError:
         return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=dt_timezone.utc)
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 NO_ACTION_DISMISSAL = "orchestration.notice_dismissed_no_action"

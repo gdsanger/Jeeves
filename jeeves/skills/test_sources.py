@@ -51,6 +51,7 @@ class NoActionEvidenceTests(SimpleTestCase):
     def test_unknown_reason_is_unsupported(self):
         self.assertFalse(sources.no_action_supported(self.details(handled=[True]), "other"))
 
+
 DETAILS = {
     "issue": {"shortId": "JEEVES-1A", "title": "TypeError: 'NoneType' object"},
     "event": {"stacktrace": "jeeves/orchestration/mail.py in sync_mailbox"},

@@ -185,9 +185,7 @@ def no_action_supported(evidence, reason_code) -> bool:
     return any(word in text for word in words)
 
 
-def sentry_issue(
-    inputs: dict, *, on_behalf_of, contexts=(), skill: str = "", run_urn=None
-) -> str:
+def sentry_issue(inputs: dict, *, on_behalf_of, contexts=(), skill: str = "", run_urn=None) -> str:
     short_id = inputs.get("sentry_issue")
     if not isinstance(short_id, str) or not short_id:
         return ""
