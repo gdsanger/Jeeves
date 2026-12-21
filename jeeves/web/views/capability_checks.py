@@ -16,6 +16,9 @@ _SOURCE_URL = {
     "proposal": "web:proposal",
 }
 
+# Where a usable capability is started on the source's own page.
+_USE_ANCHOR = {"proposal": "#wie-weiter"}
+
 
 @login_required
 @require_http_methods(["GET", "POST"])
@@ -30,7 +33,15 @@ def check(request, kind, pk):
         return redirect("web:capability_check", kind=kind, pk=pk)
     task = capability_checks.latest(source, request.user)
     result = task.result if task and task.status == Task.Status.DONE else {}
-    gap = result.get("status") == "gap"
+    status = result.get("status")
+    gap = status == "gap" or (
+        status in capability_observations.OVERRIDABLE and bool(result.get("evidence"))
+    )
+    use_url = ""
+    if status in capability_observations.MATCHES and capability_checks.usable(
+        source, result.get("capability_id")
+    ):
+        use_url = reverse(_SOURCE_URL[kind], args=[pk]) + _USE_ANCHOR.get(kind, "")
     return render(
         request,
         "web/capability_check.html",
@@ -38,8 +49,10 @@ def check(request, kind, pk):
             "source": source,
             "source_url": reverse(_SOURCE_URL[kind], args=[pk]),
             "task": task,
+            "use_url": use_url,
             "running": task is not None and task.status in Task.OPEN,
             "result": result,
+            "collectable": gap,
             "recorded": capability_observations.recorded(task, request.user) if gap else None,
             "groups": capability_observations.groups(request.user) if gap else (),
             "title_limit": capability_observations.TITLE_LIMIT,

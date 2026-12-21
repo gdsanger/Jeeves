@@ -30,9 +30,21 @@
     {% if result.evidence %}<blockquote>{{ result.evidence }}</blockquote>{% endif %}
     {% if recorded %}
       <p><a href="{% url 'web:capability_gap' recorded.gap_id %}">{% translate "Gesammelten Befund öffnen" %}</a></p>
-    {% elif result.status == "gap" %}
+    {% elif collectable %}
+      {% if result.status == "available" or result.status == "setup" %}
+      <h3>{% translate "Wie weiter?" %}</h3>
+      {% if use_url %}
+      <p><a class="btn primary" href="{{ use_url }}">{% translate "Fähigkeit hier nutzen" %}</a></p>
+      {% else %}
+      <p class="muted small">{% translate "Diese Fähigkeit lässt sich von hier nicht direkt starten." %}</p>
+      {% endif %}
+      <p class="small">{% translate "Passt sie nicht oder reicht sie nicht? Dann sammle den Befund trotzdem als Funktionslücke; daraus kannst du eine Verbesserung vorbereiten." %}</p>
+      {% elif result.status == "unclear" %}
+      <p class="small">{% translate "Siehst du trotzdem eine Lücke? Dann sammle deine Notiz als Funktionslücke; daraus kannst du eine Verbesserung vorbereiten." %}</p>
+      {% endif %}
       <form method="post" action="{% url 'web:capability_observation' task.pk %}">
         {% csrf_token %}
+        {% if result.status != "gap" %}<input type="hidden" name="override" value="1">{% endif %}
         <label for="gap-title">{% translate "Titel für einen neuen Eintrag" %}</label>
         <input id="gap-title" name="title" maxlength="{{ title_limit }}">
         {% if groups %}
@@ -42,12 +54,13 @@
             {% for group in groups %}<option value="{{ group.pk }}">{{ group.title }}</option>{% endfor %}
           </select>
         {% endif %}
-        <button class="btn">{% translate "Befund bestätigen und sammeln" %}</button>
+        <button class="btn">{% if result.status == "gap" %}{% translate "Befund bestätigen und sammeln" %}{% else %}{% translate "Trotzdem als Funktionslücke sammeln" %}{% endif %}</button>
       </form>
     {% endif %}
     <form method="post">
       {% csrf_token %}
       <label for="capability-hint">{% translate "Wo bist du nicht weitergekommen? (optional)" %}</label>
+      <p class="muted small">{% translate "Beschreibe, was Jeeves hätte tun sollen, z. B. „ein behandelter Anmeldefehler aus Sentry sollte gleich als ‚nichts zu tun‘ eingestuft werden statt als unklar“. Deine Notiz kannst du auch selbst als Funktionslücke sammeln." %}</p>
       <textarea id="capability-hint" name="hint" rows="3" maxlength="{{ hint_limit }}"></textarea>
       <button class="btn primary">{% translate "Fähigkeit prüfen" %}</button>
     </form>
