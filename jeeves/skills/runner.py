@@ -357,6 +357,7 @@ def run_skill(
         return _finish(run, status=SkillRun.Status.ERROR, error_type="input_invalid")
 
     envelope = _ask_model(skill, inputs, run, contexts, trusted_inputs)
+    evidence = sources.take_sentry_evidence(run.urn)
     if envelope is None:
         return _finish(run, status=SkillRun.Status.ERROR, error_type=run.error_type)
     if envelope["remember"] and not reads_web(skill):
@@ -401,6 +402,33 @@ def run_skill(
             summary=envelope["reasoning"],
             contexts=decision.contexts,
             unclear=True,
+        )
+        return _finish(run, proposal_urn=str(proposal.urn), **fields)
+
+    result = envelope["result"]
+    if (
+        skill.name == sources.NO_ACTION_SKILL
+        and isinstance(result, dict)
+        and result.get("disposition") == "no_action"
+    ):
+        # A handled, expected error: nothing to propose and nothing to resolve. The claim stands
+        # only if the issue details the prompt was built from support it; the caller (the job)
+        # then closes the case locally. No proposal, no target, no external write.
+        if sources.no_action_supported(evidence, result.get("reason_code")):
+            return _finish(run, **fields)
+        proposal = approvals.create(
+            skill=skill.name,
+            run_urn=run.urn,
+            category="C",
+            title=title,
+            actions=[],
+            on_behalf_of=on_behalf_of,
+            summary=envelope["reasoning"],
+            contexts=decision.contexts,
+            unclear=True,
+        )
+        fields.update(
+            status=SkillRun.Status.UNCLEAR, error_type="no_action_unsupported", category="C"
         )
         return _finish(run, proposal_urn=str(proposal.urn), **fields)
 

@@ -221,7 +221,10 @@ Contract tests that guard these rules are named after the rule
     it; if ticked, the same click approves one C proposal resolving the issue through Sentry's
     `update_issue`, arguments from code, ADR 0093). One Sentry error is one entry under "Braucht dich": the notice steps
     back once an analysis or its proposal exists; a dismissed notice stays dismissed until the
-    source resolves the case (ADR 0041).
+    source resolves the case (ADR 0041). The analysis may instead close a handled user error as
+    "nothing to do": code verifies the model's `no_action` claim against the same Sentry
+    details, then dismisses the notice locally, with no proposal and no external write; an
+    unsupported claim stays an unclear proposal (ADR 0140).
   - Model-written text is shown escaped; Markdown is rendered only by
     `jeeves.web.templatetags.jeeves_text`, which escapes first (ADR 0041).
   - A mail body is edited as HTML only by a person, before approval, through

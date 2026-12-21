@@ -19,6 +19,39 @@ from jeeves.skills.runner import run_skill
 
 from .tests import TempSkills, write_skill
 
+
+class NoActionEvidenceTests(SimpleTestCase):
+    """Code, not the model, decides whether "nothing to do" is supported. The shapes are
+    assumptions until checked against a sanitized deployed ``get_issue_details`` answer."""
+
+    def details(self, *, handled, text="Invalid credentials", level="warning"):
+        return {
+            "level": level,
+            "latestEvent": {
+                "message": text,
+                "entries": [{"type": "exception", "mechanism": {"handled": h}} for h in handled],
+            },
+        }
+
+    def test_handled_login_rejection_is_supported(self):
+        evidence = self.details(handled=[True])
+        self.assertTrue(sources.no_action_supported(evidence, "invalid_credentials"))
+
+    def test_unhandled_mixed_or_missing_evidence_stays_visible(self):
+        for evidence in (
+            self.details(handled=[True, False]),
+            self.details(handled=[False]),
+            self.details(handled=[]),
+            self.details(handled=[True], text="Authentication backend unreachable"),
+            self.details(handled=[True], level="fatal"),
+            None,
+        ):
+            self.assertFalse(sources.no_action_supported(evidence, "invalid_credentials"))
+
+    def test_unknown_reason_is_unsupported(self):
+        self.assertFalse(sources.no_action_supported(self.details(handled=[True]), "other"))
+
+
 DETAILS = {
     "issue": {"shortId": "JEEVES-1A", "title": "TypeError: 'NoneType' object"},
     "event": {"stacktrace": "jeeves/orchestration/mail.py in sync_mailbox"},
