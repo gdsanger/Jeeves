@@ -14,6 +14,7 @@ from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
+from jeeves.approvals.models import Proposal
 from jeeves.connections.models import Connection
 from jeeves.orchestration import (
     improvement_agents,
@@ -351,14 +352,14 @@ def prepare_issue(request, pk):
 @login_required
 @require_POST
 def prepare_agent(request, pk):
-    """Prepare the approval of one agent stage; it is sent only after the approval (ADR 0135)."""
+    """Start one agent stage: the click prepares and approves it (ADR 0135, ADR 0139)."""
     raw, pull = request.POST.get("revision", ""), request.POST.get("pull", "0")
     if not raw.isascii() or not raw.isdecimal() or len(raw) > 10:
         return redirect("web:improvement", pk=pk)
     if not pull.isascii() or not pull.isdecimal() or len(pull) > 10:
         return redirect("web:improvement", pk=pk)
     try:
-        approval = improvement_agents.prepare(
+        approval = improvement_agents.start(
             pk,
             user=request.user,
             role=request.POST.get("role", ""),
@@ -380,7 +381,24 @@ def prepare_agent(request, pk):
             request, _error(exc, errors, improvement_agents, Connection.Kind.GITHUB_ACTIONS)
         )
         return redirect("web:improvement", pk=pk)
-    return redirect("web:proposal", pk=approval.pk)
+    if approval.status == Proposal.Status.EXECUTED:
+        messages.success(
+            request,
+            _("Agent gestartet. Der Draft-PR erscheint hier, sobald GitHub ihn meldet.")
+            if request.POST.get("role") == "implement"
+            else _("Agent gestartet. Das Ergebnis steht als Kommentar auf GitHub."),
+        )
+    else:
+        messages.error(
+            request,
+            format_html(
+                '{} <a href="{}">{}</a>',
+                _("Der Agent wurde nicht gestartet oder Jeeves konnte es nicht bestätigen."),
+                reverse("web:proposal", args=[approval.pk]),
+                _("Freigabe öffnen"),
+            ),
+        )
+    return redirect(f"{reverse('web:improvement', args=[pk])}#agenten")
 
 
 @login_required

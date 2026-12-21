@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The Jeeves agent opens its draft PR with the workflow token, which starts no pull_request
+  # run; it dispatches this workflow on the PR branch instead (ADR 0139).
+  workflow_dispatch:
 
 # A new review revision supersedes an older CI run for the same pull request.
 concurrency:

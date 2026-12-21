@@ -28,14 +28,21 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Reads only: plans with Codex, implements with Claude (no token, no shell), packages a patch.
   agent:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      base: ${{ steps.base.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+
+      - name: Record the base revision
+        id: base
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Install Claude Code
         if: inputs.role == 'implement'
@@ -105,3 +112,121 @@ jobs:
           path: ${{ runner.temp }}/jeeves-agent-output/
           if-no-files-found: error
           retention-days: 7
+
+  # Writes, after the agents ended: the patch becomes one draft PR from jeeves/issue-<n>, the plan
+  # an issue comment (ADR 0139). No model runs in this job; merging stays with a person.
+  publish:
+    needs: agent
+    if: inputs.role == 'implement'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+      actions: write
+    outputs:
+      pull: ${{ steps.publish.outputs.pull }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.agent.outputs.base }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: jeeves-implement
+          path: ${{ runner.temp }}/jeeves-implement
+
+      - name: Open the draft pull request and post the plan
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JEEVES_AGENT_ISSUE: ${{ inputs.issue }}
+          JEEVES_AGENT_BASE: ${{ needs.agent.outputs.base }}
+          JEEVES_AGENT_DIR: ${{ runner.temp }}/jeeves-implement
+        run: python3 .github/jeeves-agent/publish.py
+
+  # Reads only: Codex reviews the new draft PR exactly as a review stage would.
+  auto-review:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Prepare the review context
+        id: context
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JEEVES_AGENT_ROLE: review
+          JEEVES_AGENT_ISSUE: ${{ inputs.issue }}
+          JEEVES_AGENT_PULL: ${{ needs.publish.outputs.pull }}
+        run: python3 .github/jeeves-agent/prepare.py
+
+      - name: Check out the exact base for the review
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.context.outputs.base }}
+          path: .jeeves-review-base
+          persist-credentials: false
+
+      - name: Review with Codex Sol
+        uses: openai/codex-action@v1
+        with:
+          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+          model: gpt-6.2-sol
+          effort: high
+          permission-profile: ":read-only"
+          prompt-file: .git/jeeves-agent-input/prompt.txt
+          output-file: ${{ runner.temp }}/jeeves-agent-output/codex.md
+
+      - name: Publish the review as a run artifact
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: jeeves-review
+          path: ${{ runner.temp }}/jeeves-agent-output/
+          if-no-files-found: error
+          retention-days: 7
+
+  # Writes one comment: the plan on the issue (plan stage) or the review on the PR.
+  comment:
+    needs: [agent, publish, auto-review]
+    if: >-
+      ${{ !cancelled() && (
+        (inputs.role == 'plan' && needs.agent.result == 'success') ||
+        (inputs.role == 'review' && needs.agent.result == 'success') ||
+        (inputs.role == 'implement' && needs.auto-review.result == 'success')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: jeeves-${{ inputs.role == 'plan' && 'plan' || 'review' }}
+          path: ${{ runner.temp }}/result
+
+      - name: Post the result
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROLE: ${{ inputs.role }}
+          TARGET: ${{ inputs.role == 'plan' && inputs.issue || (inputs.role == 'review' && inputs.pull || needs.publish.outputs.pull) }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [[ "$TARGET" =~ ^[1-9][0-9]{0,9}$ ]] || { echo "No target number."; exit 1; }
+          body="$RUNNER_TEMP/comment.md"
+          if [ "$ROLE" = plan ]; then title="Plan (Codex)"; else title="Review (Codex)"; fi
+          {
+            echo "### Jeeves · $title"
+            echo
+            head -c 60000 "$RUNNER_TEMP/result/codex.md"
+            echo
+            echo
+            echo "_[Workflow-Lauf]($RUN_URL)_"
+          } > "$body"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$TARGET/comments" \
+            -F "body=@$body" --silent

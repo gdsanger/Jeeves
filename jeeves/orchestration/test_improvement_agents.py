@@ -345,12 +345,74 @@ class ImprovementAgentTests(TestCase):
         self.assertEqual(self.client.get(url).status_code, 405)
         strict = Client(enforce_csrf_checks=True)
         strict.force_login(self.user)
-        data = {"revision": self.improvement.revision, "role": "plan"}
+        data = {"revision": self.improvement.revision, "role": "implement"}
         self.assertEqual(strict.post(url, data).status_code, 403)
-        self.assertEqual(Proposal.objects.filter(skill="improvement-agent-plan").count(), 0)
-        response = self.client.post(url, data)
-        approval = Proposal.objects.get(skill="improvement-agent-plan")
-        self.assertRedirects(response, reverse("web:proposal", args=[approval.pk]))
+        self.assertEqual(Proposal.objects.filter(skill="improvement-agent-implement").count(), 0)
         response = self.client.post(url, {"revision": self.improvement.revision, "role": "ship"})
         self.assertRedirects(response, reverse("web:improvement", args=[self.improvement.pk]))
-        self.assertEqual(Proposal.objects.filter(skill="improvement-agent-plan").count(), 1)
+        self.assertFalse(Proposal.objects.filter(skill__startswith="improvement-agent").exists())
+
+    def start(self, client, role="implement", pull=0):
+        with patch("jeeves.connections.tools.client_for", return_value=client):
+            return self.client.post(
+                reverse("web:improvement_agent", args=[self.improvement.pk]),
+                {"revision": self.improvement.revision, "role": role, "pull": pull},
+                follow=True,
+            )
+
+    def test_one_click_starts_the_implementation(self):
+        """ADR 0139: the click prepares and approves the stage; it is dispatched once."""
+        self.publish()
+        page = self.client.get(reverse("web:improvement", args=[self.improvement.pk]))
+        self.assertContains(page, "Umsetzen lassen")
+        self.assertNotContains(page, "Plan (einzeln)")
+        client = Mock()
+        client.call_tool.return_value = run_result("implement")
+        response = self.start(client)
+        client.call_tool.assert_called_once_with(
+            "dispatch_agent", {"repo": REPO, "role": "implement", "issue": 42, "pull": 0}
+        )
+        self.assertRedirects(
+            response, reverse("web:improvement", args=[self.improvement.pk]) + "#agenten"
+        )
+        self.assertContains(response, "Agent gestartet")
+        approval = Proposal.objects.get(skill="improvement-agent-implement")
+        self.assertEqual(approval.category, "C")
+        self.assertEqual(approval.status, Proposal.Status.EXECUTED)
+        self.assertEqual(approval.decided_by, self.user)
+        self.assertEqual(
+            improvement_agents.state(self.improvement, "implement")["status"], "dispatched"
+        )
+        # A second click dispatches nothing.
+        response = self.start(client)
+        client.call_tool.assert_called_once()
+        self.assertContains(response, "schon ausgelöst")
+        self.assertEqual(Proposal.objects.filter(skill="improvement-agent-implement").count(), 1)
+
+    def test_one_click_approves_a_pending_stage_and_reports_a_refusal(self):
+        self.publish()
+        pending = self.prepare("implement")
+        self.actions.daily_write_limit = 0
+        self.actions.save(update_fields=["daily_write_limit"])
+        client = Mock()
+        response = self.start(client)
+        client.call_tool.assert_not_called()
+        pending.refresh_from_db()
+        self.assertEqual(pending.decided_by, self.user)
+        self.assertEqual(pending.executions.get().status, ActionExecution.Status.REFUSED)
+        self.assertContains(response, "nicht gestartet")
+        self.assertContains(response, reverse("web:proposal", args=[pending.pk]))
+
+    def test_an_earlier_separate_plan_stays_visible(self):
+        self.publish()
+        plan = self.prepare("plan")
+        overview = improvement_agents.overview(self.improvement)
+        self.assertEqual([s["role"] for s in overview["stages"]], ["plan", "implement"])
+        self.assertEqual(overview["stages"][0]["approval"], plan)
+
+    def test_one_click_review_of_an_unlinked_pull_is_refused(self):
+        self.publish()
+        client = Mock()
+        response = self.start(client, role="review", pull=5)
+        client.call_tool.assert_not_called()
+        self.assertContains(response, "offenen Pull Request")

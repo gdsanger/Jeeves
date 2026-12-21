@@ -157,9 +157,10 @@ Contract tests that guard these rules are named after the rule
     `todo-to-github-issue`), never from a model. The read-only `github` token never writes. A
     case links its GitHub issue from the action's output and reads its state from the synced
     context (ADR 0106).
-  - An agent stage of a published improvement (`plan`, `implement`, `review`) is started only by
-    `jeeves.orchestration.improvement_agents`: one category C approval per stage (and per open
-    pull request for a review), prepared by a click, sent only after approval through the
+  - An agent stage of a published improvement (`implement`, `review`; a separate `plan` is no
+    longer offered) is started only by `jeeves.orchestration.improvement_agents`: one category C
+    approval per stage (and per open pull request for a review), prepared and approved by the
+    person's one click on the improvement page (ADR 0139), sent once through the
     built-in tool `dispatch_agent` of a `gh_actions` connection (own token, Actions only,
     `config.repo` must equal the improvement repository and the repository of the verified J24
     issue). Workflow `jeeves-agent.yml` and ref `main` are fixed; GitHub gets only role, issue
@@ -167,7 +168,11 @@ Contract tests that guard these rules are named after the rule
     a positive integer `workflow_run_id` counts as a run, its link is built by code; any other
     end after the request left is uncertain and is never retried or prepared again; only a
     refusal before sending allows a new approval. These approvals are never corrected or
-    reproposed through the generic views (ADR 0135).
+    reproposed through the generic views (ADR 0135). In the workflow models run only in jobs
+    without write permissions (Claude without token or shell); a model-free job turns the patch
+    into one draft pull request from the new branch `jeeves/issue-<n>` (never touching `.github/`)
+    and posts plan and Codex review as comments; nothing merges. J25 links that pull request by
+    code from the branch name, never one the person unlinked (ADR 0139).
   - The roadmap evidence table is changed only by `jeeves.orchestration.roadmap_sync`, as a
     reviewed patch the person downloads: on a click it reads `docs/roadmap.md` on `main` of the
     improvement repository (GET only, bounded), uses only the owner's explicit roadmap IDs on
