@@ -1,0 +1,26 @@
+{% load i18n %}
+<div class="item">
+  <strong>{% if review %}{% translate "Review" %} · {% if stage.url %}<a href="{{ stage.url }}">PR #{{ stage.pull }}</a>{% endif %}{% if label %} {{ label }}{% endif %}{% else %}{{ label }}{% endif %}</strong>
+  {% if stage.status == "dispatched" %}
+    <span class="tag">{% translate "Ausgelöst" %}</span>
+    {% if stage.run %}<a href="{{ stage.run.url }}">{% translate "Workflow-Lauf" %} #{{ stage.run.id }}</a>{% endif %}
+  {% elif stage.status == "pending" %}
+    <span class="tag">{% translate "Wartet auf Freigabe" %}</span>
+    <a href="{% url 'web:proposal' stage.approval.pk %}">{% translate "Freigabe öffnen" %}</a>
+  {% elif stage.status == "sending" %}
+    <span class="tag">{% translate "Wird gesendet" %}</span>
+    <a href="{% url 'web:proposal' stage.approval.pk %}">{% translate "Freigabe öffnen" %}</a>
+  {% elif stage.status == "uncertain" %}
+    <span class="tag status-error">{% translate "Unklar" %}</span>
+    <span class="status-error">{% translate "Jeeves konnte nicht bestätigen, ob der Workflow gestartet wurde. Prüfe die Actions im Repository." %}</span>
+    <a href="{% url 'web:proposal' stage.approval.pk %}">{% translate "Letzte Freigabe öffnen" %}</a>
+  {% else %}
+    <form method="post" class="inline" action="{% url 'web:improvement_agent' proposal.pk %}">
+      {% csrf_token %}
+      <input type="hidden" name="revision" value="{{ proposal.revision }}">
+      <input type="hidden" name="role" value="{% if review %}review{% else %}{{ stage.role }}{% endif %}">
+      {% if review %}<input type="hidden" name="pull" value="{{ stage.pull }}">{% endif %}
+      <button class="btn">{% translate "Zur Freigabe vorbereiten" %}</button>
+    </form>
+  {% endif %}
+</div>

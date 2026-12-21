@@ -1,0 +1,11 @@
+{% load i18n %}
+{% comment %}One row per agent stage: status, approval and GitHub run (ADR 0135).{% endcomment %}
+{% for stage in agents.stages %}
+  {% include "web/_improvement_agent_row.html" with stage=stage label=stage.label proposal=proposal csrf_token=csrf_token only %}
+{% endfor %}
+<h3 class="sub">{% translate "Review offener Pull Requests" %}</h3>
+{% for stage in agents.reviews %}
+  {% include "web/_improvement_agent_row.html" with stage=stage label=stage.row.title proposal=proposal csrf_token=csrf_token review=True only %}
+{% empty %}
+  <p class="muted">{% translate "Ein Review braucht einen zugeordneten, offenen Pull Request." %}</p>
+{% endfor %}

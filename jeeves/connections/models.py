@@ -25,6 +25,9 @@ class Connection(models.Model):
         GITHUB = "github", _("GitHub (nur lesend)")
         # Its own token (Issues: read and write): creates GitHub issues, nothing else (ADR 0106).
         GITHUB_ISSUES = "gh_issues", _("GitHub-Issues anlegen")
+        # Its own narrow token (Actions: write, one repository): dispatches the agent workflow of
+        # an approved improvement, nothing else (ADR 0135).
+        GITHUB_ACTIONS = "gh_actions", _("GitHub-Agent auslösen")
         # Web search (Brave Search API key as secret) and page fetching, read only (ADR 0087).
         WEB = "web", _("Websuche (Brave)")
 

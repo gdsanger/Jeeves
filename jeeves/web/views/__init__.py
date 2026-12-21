@@ -998,6 +998,12 @@ OAUTH_SESSION_KEY = "jeeves_oauth_pending"
 
 
 TOOL_FILTERS = ("verbindung", "einstufung", "q")
+TOOL_CONNECTION_KINDS = (
+    Connection.Kind.MCP,
+    Connection.Kind.M365,
+    Connection.Kind.WEB,
+    Connection.Kind.GITHUB_ACTIONS,
+)
 
 
 def _tool_filters(params) -> dict:
@@ -1041,6 +1047,7 @@ def connections_page(request):
         rows.append(
             {
                 "connection": connection,
+                "can_sync_tools": connection.kind in TOOL_CONNECTION_KINDS,
                 "uses_oauth": (connection.config or {}).get("auth") == "oauth",
                 "grant": grant,
                 "sync": getattr(connection, "sync_state", None),
@@ -1061,9 +1068,7 @@ def connections_page(request):
         {
             "nav": "connections",
             "rows": rows,
-            "tool_connections": [
-                r["connection"] for r in rows if r["connection"].kind in ("mcp", "m365")
-            ],
+            "tool_connections": [r["connection"] for r in rows if r["can_sync_tools"]],
             "filters": filters,
             "tool_rows": _tool_rows(filters),
             "classifications": Tool.Classification.choices,
@@ -1164,7 +1169,7 @@ def connection_sync_tools(request, pk: int):
     connection = get_object_or_404(
         Connection,
         pk=pk,
-        kind__in=[Connection.Kind.MCP, Connection.Kind.M365, Connection.Kind.WEB],
+        kind__in=TOOL_CONNECTION_KINDS,
     )
     try:
         sync_connection_tools(connection, on_behalf_of=request.user)

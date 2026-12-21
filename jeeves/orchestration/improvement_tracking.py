@@ -28,6 +28,12 @@ class TrackingError(ValueError):
     """The selected pull request cannot be attached."""
 
 
+def has_open_pull(improvement, number):
+    return ImprovementPullRequest.objects.filter(
+        tracking__improvement=improvement, number=number, state="open"
+    ).exists()
+
+
 def ensure(improvement):
     """Create tracking from the verified J24 execution result, with no network request."""
     issue = improvement_issues.state(improvement)["issue"]

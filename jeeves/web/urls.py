@@ -153,6 +153,7 @@ urlpatterns = [
         improvements.prepare_issue,
         name="improvement_issue_prepare",
     ),
+    path("weiterentwicklung/<int:pk>/agent/", improvements.prepare_agent, name="improvement_agent"),
     path("weiterentwicklung/<int:pk>/pull/", improvements.link_pull, name="improvement_pull_link"),
     path(
         "weiterentwicklung/<int:pk>/pull/<int:number>/entfernen/",

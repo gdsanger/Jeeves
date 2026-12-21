@@ -39,6 +39,10 @@
   {% if issue.issue %}
     <p><a href="{{ issue.issue.url }}">{{ issue.issue.ref }}</a></p>
     {% include "web/_improvement_tracking.html" with tracking=tracking proposal=proposal csrf_token=csrf_token only %}
+    {% if agents %}
+      <h3 class="sub">{% translate "Agenten in GitHub Actions" %}</h3>
+      {% include "web/_improvement_agents.html" with agents=agents proposal=proposal csrf_token=csrf_token only %}
+    {% endif %}
   {% elif issue.status == "pending" or issue.status == "sending" %}
     <p><a href="{% url 'web:proposal' issue.approval.pk %}">{% translate "GitHub-Freigabe öffnen" %}</a> · {{ issue.approval.get_status_display }}</p>
   {% elif issue.status == "uncertain" %}

@@ -147,7 +147,14 @@
     <span class="label">{% translate "Mailtext" %}</span>
     <div class="mail-body readonly">{{ action.mail_body|mail_html }}</div>
     {% endif %}
-    {% if improvement_issue %}
+    {% if improvement_agent %}
+      <p><strong>{% translate "Repository" %}</strong> · {{ action.arguments.repo }}</p>
+      <p><strong>{% translate "Rolle" %}</strong> · {% if action.arguments.role == "plan" %}{% translate "Plan" %}{% elif action.arguments.role == "implement" %}{% translate "Umsetzung" %}{% else %}{% translate "Review" %}{% endif %}</p>
+      <p><strong>{% translate "Issue" %}</strong> · <a href="https://github.com/{{ action.arguments.repo }}/issues/{{ action.arguments.issue }}">#{{ action.arguments.issue }}</a></p>
+      {% if action.arguments.pull %}<p><strong>{% translate "Pull Request" %}</strong> · <a href="https://github.com/{{ action.arguments.repo }}/pull/{{ action.arguments.pull }}">#{{ action.arguments.pull }}</a></p>{% endif %}
+      <p class="muted small">{% translate "Freigeben startet den Workflow jeeves-agent.yml auf main. Er lädt das Issue selbst; mehr als Rolle, Issue- und PR-Nummer geht nicht an GitHub." %}</p>
+      {% if action.execution.output.run_id %}<p><a href="https://github.com/{{ action.arguments.repo }}/actions/runs/{{ action.execution.output.run_id }}">{% translate "Workflow-Lauf auf GitHub" %}</a></p>{% endif %}
+    {% elif improvement_issue %}
       <p><strong>{% translate "Repository" %}</strong> · {{ action.arguments.repo }}</p>
       <p><strong>{{ action.arguments.title }}</strong></p>
       <div class="prose">{{ action.arguments.body|linebreaksbr }}</div>
