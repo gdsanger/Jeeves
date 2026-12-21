@@ -9,25 +9,27 @@ ENV_FILE="${JEEVES_ENV_FILE:-/etc/jeeves/jeeves.env}"
 REF="${1:-main}"
 cd "$APP_DIR"
 
-# Same folder as the Compose mount (deploy/compose.yaml): the shell variable wins over the env
-# file, as it does for Compose. Only this one key is read; the env file is never printed.
-STATE_DIR="${JEEVES_PULL_STATE_DIR:-}"
-if [[ -z "$STATE_DIR" && -r "$ENV_FILE" ]]; then
-  STATE_DIR="$(sed -n 's/^JEEVES_PULL_STATE_DIR=//p' "$ENV_FILE" | tail -n 1)"
-fi
-STATE_DIR="${STATE_DIR:-/srv/jeeves/state}"
-# Mounted read-only into the containers for the health checks (ADR 0081); created here as user
-# jeeves so that Docker does not create it as root.
-mkdir -p "$STATE_DIR"
+compose=(docker compose -f deploy/compose.yaml --env-file "$ENV_FILE")
 
-# One deployment at a time (checkout, re-execution and rollout confirmation). The lock file
-# descriptor survives the exec below, so the re-executed script keeps the lock.
-if [[ "${JEEVES_DEPLOY_LOCK_HELD:-}" != "$STATE_DIR" ]]; then
-  exec 9>"$STATE_DIR/deploy.lock"
+# Keep the lock in the checkout's Git directory so a mount change uses the same lock.
+lock="$(git rev-parse --absolute-git-dir)/jeeves-deploy.lock"
+if [[ "${JEEVES_DEPLOY_LOCK_HELD:-}" != "$lock" ]]; then
+  exec 8>"$lock"
   if command -v flock >/dev/null 2>&1; then
-    flock 9
+    flock 8
   fi
-  export JEEVES_DEPLOY_LOCK_HELD="$STATE_DIR"
+  export JEEVES_DEPLOY_LOCK_HELD="$lock"
+
+  # Invalidate the current web mount before the checkout can hand off to an older script.
+  # This is also the source of truth when the new Compose config names a different directory.
+  web="$("${compose[@]}" ps --all -q web)"
+  if [[ -n "$web" ]]; then
+    mount_format='{{range .Mounts}}{{if and (eq .Type "bind") (eq .Destination "/run/jeeves/deploy-state")}}{{println .Source}}{{end}}{{end}}'
+    mount="$(docker inspect --format "$mount_format" "$web")"
+    if [[ -n "$mount" ]]; then
+      rm -f -- "$mount/rollout-confirmed"
+    fi
+  fi
 fi
 
 git fetch --tags --prune origin
@@ -48,7 +50,15 @@ fi
 export JEEVES_REVISION
 JEEVES_REVISION="$(git rev-parse --short=12 HEAD)"
 full_sha="$(git rev-parse HEAD)"
-compose=(docker compose -f deploy/compose.yaml --env-file "$ENV_FILE")
+# Compose applies dotenv quoting and shell precedence. Capture just the host directory.
+STATE_DIR="$("${compose[@]}" config --environment | sed -n 's/^JEEVES_PULL_STATE_DIR=//p')"
+STATE_DIR="${STATE_DIR:-/srv/jeeves/state}"
+if [[ "$STATE_DIR" != /* ]]; then
+  echo "ERROR: JEEVES_PULL_STATE_DIR must be an absolute host directory." >&2
+  exit 1
+fi
+# Create the bind mount as user jeeves so that Docker does not create it as root.
+mkdir -p "$STATE_DIR"
 # The rollout confirmation (full SHA) is only written after the smoke test below.
 confirmation="$STATE_DIR/rollout-confirmed"
 
@@ -80,7 +90,7 @@ done
 "${compose[@]}" exec -T ollama ollama pull "$model" >/dev/null
 
 # The old confirmation no longer describes what is about to run (also on rollback or failure).
-rm -f "$confirmation"
+rm -f -- "$confirmation"
 
 # Runs the migrate one-shot first (depends_on), then replaces web and worker.
 "${compose[@]}" up -d --remove-orphans --wait web worker
@@ -89,13 +99,15 @@ rm -f "$confirmation"
 bind="$("${compose[@]}" port web 8000)"
 status="000"
 for _ in $(seq 1 30); do
-  status="$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: localhost' \
-    -H 'X-Forwarded-Proto: https' "http://$bind/anmelden/" || true)"
-  [[ "$status" == "200" ]] && break
+  if status="$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: localhost' \
+    -H 'X-Forwarded-Proto: https' "http://$bind/anmelden/")" && [[ "$status" == "200" ]]; then
+    break
+  fi
+  status="000"
   sleep 1
 done
 if [[ "$status" != "200" ]]; then
-  echo "ERROR: http://$bind/anmelden/ answers $status instead of 200." >&2
+  echo "ERROR: HTTP smoke test did not complete successfully with status 200." >&2
   "${compose[@]}" logs --tail 50 web migrate >&2 || true
   exit 1
 fi

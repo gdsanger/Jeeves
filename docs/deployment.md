@@ -154,12 +154,12 @@ Check: `systemctl list-timers jeeves-pull.timer`, `journalctl -t jeeves-deploy`,
 
 ### Rollout confirmation (deployment evidence, J27)
 
-`deploy/deploy.sh` (push, pull and manual deployments alike) removes
-`<state dir>/rollout-confirmed` immediately before it replaces web and worker, and writes the
-full Git SHA of the checkout there (atomically) only after startup, migrations and the HTTP
-smoke test succeeded. The state dir is the folder mounted as `/run/jeeves/deploy-state`
-(`JEEVES_PULL_STATE_DIR`, default `/srv/jeeves/state`). The pull timer's `deployed`, `failed`
-and `pending` files are unchanged. Deployments are serialized with `deploy.lock` in that folder.
+`deploy/deploy.sh` invalidates the running web container's rollout confirmation before handing
+off to the target revision. It removes the target mount's confirmation before replacing services
+and writes the full Git SHA atomically after startup, migrations and a successful HTTP transfer
+with status 200. This applies to push, pull and manual deployments. Compose resolves the absolute
+host directory mounted as `/run/jeeves/deploy-state` from `JEEVES_PULL_STATE_DIR`, with default
+`/srv/jeeves/state`. The deployment lock lives in the checkout's Git directory.
 
 - Jeeves accepts the marker only if it is one valid full SHA matching the running image's
   `JEEVES_REVISION` (exactly or as a prefix of at least 12 characters). Anything else is
@@ -169,8 +169,8 @@ and `pending` files are unchanged. Deployments are serialized with `deploy.lock`
   the worker's next GitHub refresh (hourly for merged pull requests) compared it.
 - **Rollback:** the confirmation is cleared while services are replaced. A rollback to a
   script that cannot write the marker, or one whose smoke test fails, stays unconfirmed.
-- If `JEEVES_PULL_STATE_DIR` changes, the running containers keep reading their old mount
-  until web and worker are recreated by the next deployment.
+- If `JEEVES_PULL_STATE_DIR` changes, the previous web mount is invalidated and the next
+  successful deployment confirms the revision in the new mount.
 - A merged pull request in the deployed revision's history does not prove the improvement
   works (a later revert is possible); the verification plan and outcome stay separate.
 

@@ -91,6 +91,7 @@ class RolloutConfirmationTests(SimpleTestCase):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, True)
         origin, self.app = self.tmp / "origin", self.tmp / "app"
+        self.origin = origin
         self.state = self.tmp / "state"
         self.env_file = self.tmp / "jeeves.env"
         self.env_file.write_text("SECRET_SENTINEL=do-not-print\nPOSTGRES_PASSWORD=x\n")
@@ -109,6 +110,11 @@ class RolloutConfirmationTests(SimpleTestCase):
         docker.write_text(
             "#!/bin/sh\n"
             'case " $* " in\n'
+            '  *" config --environment "*)\n'
+            '    echo "SECRET_SENTINEL=do-not-print"\n'
+            '    echo "JEEVES_PULL_STATE_DIR=${JEEVES_PULL_STATE_DIR:-$STUB_COMPOSE_STATE}";;\n'
+            '  *" ps --all -q web "*) [ -z "$STUB_ACTIVE_STATE" ] || echo active-web;;\n'
+            '  *" inspect --format "*" active-web "*) printf "%s\\n" "$STUB_ACTIVE_STATE";;\n'
             f'  *" up -d --remove-orphans --wait "*) if [ -e "{self.state}/rollout-confirmed" ];'
             f" then echo present >> {self.log}; else echo absent >> {self.log}; fi;"
             ' [ -n "$STUB_UP_FAIL" ] && exit 1;;\n'
@@ -117,7 +123,7 @@ class RolloutConfirmationTests(SimpleTestCase):
             "esac\nexit 0\n"
         )
         curl = bin_dir / "curl"
-        curl.write_text('#!/bin/sh\necho "${STUB_CURL:-200}"\n')
+        curl.write_text('#!/bin/sh\necho "${STUB_CURL:-200}"\nexit "${STUB_CURL_EXIT:-0}"\n')
         sleep = bin_dir / "sleep"
         sleep.write_text("#!/bin/sh\nexit 0\n")
         for stub in (docker, curl, sleep):
@@ -136,7 +142,7 @@ class RolloutConfirmationTests(SimpleTestCase):
             ["git", *args], env=env, check=True, capture_output=True, text=True
         ).stdout.strip()
 
-    def deploy(self, **extra):
+    def deploy(self, ref="main", **extra):
         env = {
             **os.environ,
             "PATH": f"{self.bin}:{os.environ['PATH']}",
@@ -148,7 +154,7 @@ class RolloutConfirmationTests(SimpleTestCase):
         env.pop("JEEVES_DEPLOY_LOCK_HELD", None)
         env.pop("JEEVES_DEPLOY_REEXEC", None)
         return subprocess.run(
-            ["bash", str(DEPLOY_DIR / "deploy.sh"), "main"],
+            ["bash", str(DEPLOY_DIR / "deploy.sh"), ref],
             env=env,
             capture_output=True,
             text=True,
@@ -169,11 +175,47 @@ class RolloutConfirmationTests(SimpleTestCase):
 
     def test_failed_smoke_test_or_startup_leaves_no_confirmation(self):
         self.state.mkdir()
-        (self.state / "rollout-confirmed").write_text("old\n")
-        self.assertNotEqual(self.deploy(STUB_CURL="500").returncode, 0)
-        self.assertFalse((self.state / "rollout-confirmed").exists())
-        self.assertNotEqual(self.deploy(STUB_UP_FAIL="1").returncode, 0)
-        self.assertFalse((self.state / "rollout-confirmed").exists())
+        marker = self.state / "rollout-confirmed"
+        for failure in ({"STUB_CURL": "500"}, {"STUB_CURL_EXIT": "18"}, {"STUB_UP_FAIL": "1"}):
+            with self.subTest(failure=failure):
+                marker.write_text("old\n")
+                self.assertNotEqual(self.deploy(**failure).returncode, 0)
+                self.assertFalse(marker.exists())
+
+    def test_quoted_override_uses_compose_path_and_invalidates_previous_mount(self):
+        old_state = self.tmp / "previous"
+        old_state.mkdir()
+        old_marker = old_state / "rollout-confirmed"
+        old_marker.write_text("previous\n")
+        self.env_file.write_text(f'JEEVES_PULL_STATE_DIR="{self.state}"\nPOSTGRES_PASSWORD=x\n')
+        result = self.deploy(
+            JEEVES_PULL_STATE_DIR="",
+            STUB_COMPOSE_STATE=str(self.state),
+            STUB_ACTIVE_STATE=str(old_state),
+            STUB_UP_FAIL="1",
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("absent", self.log.read_text())
+        self.assertFalse(old_marker.exists())
+
+        result = self.deploy(JEEVES_PULL_STATE_DIR="", STUB_COMPOSE_STATE=str(self.state))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.state / "rollout-confirmed").read_text().strip(), self.sha)
+        self.assertNotIn("do-not-print", result.stdout + result.stderr)
+
+    def test_rollback_to_older_script_invalidates_active_marker_before_handoff(self):
+        self.state.mkdir()
+        marker = self.state / "rollout-confirmed"
+        marker.write_text(f"{self.sha}\n")
+        old_script = self.origin / "deploy" / "deploy.sh"
+        old_script.write_text('#!/bin/sh\necho "old deploy script"\nexit 3\n')
+        self.git("-C", str(self.origin), "commit", "-qam", "old deploy script")
+        target = self.git("-C", str(self.origin), "rev-parse", "HEAD")
+
+        result = self.deploy(target, STUB_ACTIVE_STATE=str(self.state))
+        self.assertEqual(result.returncode, 3, result.stderr)
+        self.assertIn("old deploy script", result.stdout)
+        self.assertFalse(marker.exists())
 
 
 class PullDeploymentTests(SimpleTestCase):
