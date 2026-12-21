@@ -8,7 +8,7 @@ from django.urls import reverse
 from jeeves.approvals.models import Proposal
 from jeeves.context.models import Matter
 from jeeves.orchestration import capability_checks, jobs
-from jeeves.orchestration.models import CaseBrief, SupportCase, Task
+from jeeves.orchestration.models import CapabilityObservation, CaseBrief, SupportCase, Task
 
 QUOTE = "Ich musste die Kündigungsfrist manuell überwachen."
 GAP = {
@@ -183,3 +183,70 @@ class UnclearProposalCheckTests(TestCase):
         self.assertEqual(self.client.get(url).status_code, 404)
         self.assertEqual(self.client.post(url).status_code, 404)
         self.assertFalse(Task.objects.exists())
+
+
+class MatchNextStepTests(UnclearProposalCheckTests):
+    """ADR 0137: a found capability is never a dead end."""
+
+    def _checked(self, answer, offered=False):
+        proposal = self._proposal(self.user)
+        url = reverse("web:capability_check", args=["proposal", proposal.pk])
+        with patch("jeeves.orchestration.service._enqueue"):
+            self.client.post(url, {"hint": QUOTE})
+        task = capability_checks.latest(proposal, self.user)
+        with (
+            patch("jeeves.orchestration.casework.offered", return_value=offered),
+            patch(
+                "jeeves.ai.gateway.complete_structured",
+                return_value=SimpleNamespace(data=answer),
+            ) as model,
+        ):
+            jobs.run_task(task.pk)
+        task.refresh_from_db()
+        return proposal, url, task, model.call_args.kwargs["messages"][0].content
+
+    def test_case_worker_is_not_offered_where_it_cannot_run(self):
+        answer = {**GAP, "assessment": "match", "capability_id": "resolve-unclear-case"}
+        _proposal, _url, task, payload = self._checked(answer, offered=False)
+        self.assertNotIn("resolve-unclear-case", payload)
+        self.assertEqual(task.result["status"], "unclear")
+
+    def test_usable_case_worker_links_to_the_proposal(self):
+        answer = {**GAP, "assessment": "match", "capability_id": "resolve-unclear-case"}
+        proposal, url, task, payload = self._checked(answer, offered=True)
+        self.assertIn("resolve-unclear-case", payload)
+        self.assertIn(task.result["status"], ("available", "setup"))
+        with patch("jeeves.orchestration.casework.offered", return_value=True):
+            page = self.client.get(url)
+        self.assertContains(page, reverse("web:proposal", args=[proposal.pk]) + "#wie-weiter")
+        self.assertContains(page, "Fähigkeit hier nutzen")
+
+    def test_person_can_collect_a_match_as_gap(self):
+        answer = {**GAP, "assessment": "match", "capability_id": "search-work"}
+        proposal, url, task, _payload = self._checked(answer)
+        page = self.client.get(url)
+        self.assertContains(page, "Trotzdem als Funktionslücke sammeln")
+        self.assertContains(page, "nicht direkt starten")
+        target = reverse("web:capability_observation", args=[task.pk])
+        self.client.post(target, {"title": "Sentry-Fehler ignorieren"})
+        self.assertFalse(CapabilityObservation.objects.exists())
+        response = self.client.post(target, {"title": "Sentry-Fehler ignorieren", "override": "1"})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(CapabilityObservation.objects.get().task_id, task.pk)
+        self.assertContains(self.client.get(url), "Gesammelten Befund öffnen")
+
+    def test_unclear_check_keeps_the_note_and_can_be_collected(self):
+        answer = {**GAP, "assessment": "unclear", "evidence": ""}
+        _proposal, url, task, _payload = self._checked(answer)
+        self.assertEqual(task.result["status"], "unclear")
+        self.assertEqual(task.result["evidence"], QUOTE)
+        self.assertContains(self.client.get(url), "Trotzdem als Funktionslücke sammeln")
+        target = reverse("web:capability_observation", args=[task.pk])
+        self.client.post(target, {"title": "Sentry nicht actionable", "override": "1"})
+        self.assertEqual(CapabilityObservation.objects.get().task_id, task.pk)
+
+    def test_unclear_check_without_note_offers_nothing_to_collect(self):
+        self.assertEqual(
+            capability_checks.with_note({"status": "unclear"}, {"title": "x" * 20}),
+            {"status": "unclear"},
+        )

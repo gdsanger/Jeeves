@@ -107,6 +107,29 @@ def _proposal_evidence(proposal):
     return evidence
 
 
+CASE_WORKER = "resolve-unclear-case"
+
+
+def not_applicable(source):
+    """Capabilities code knows cannot be used on this source; the model never sees them (ADR 0137).
+
+    A proposal the case worker would not take (a Sentry analysis, no mail or file, its own
+    proposal) must not be answered with "work through the unclear case": that leaves the person
+    with a match they cannot use.
+    """
+    if isinstance(source, Proposal) and not usable(source, CASE_WORKER):
+        return {CASE_WORKER}
+    return set()
+
+
+def usable(source, capability_id):
+    """Whether the capability can be started on this very source from its page."""
+    if isinstance(source, Proposal) and capability_id == CASE_WORKER:
+        task = casework.case_task(source)
+        return casework.offered(source) or (task is not None and task.status in Task.OPEN)
+    return False
+
+
 def case_summary(matter):
     run = SkillRun.objects.filter(
         source_urn=str(matter.urn),
@@ -172,10 +195,15 @@ def run(task):
         return
     evidence = _evidence(source, task.inputs.get("hint", ""))
     if not any(len(text) >= 12 for text in evidence.values()):
-        finish(task, result={"status": "unclear"})
+        finish(task, result=with_note({"status": "unclear"}, evidence))
         return
     try:
-        catalogue = {item["id"]: item for item in capabilities.snapshot()["capabilities"]}
+        excluded = not_applicable(source)
+        catalogue = {
+            item["id"]: item
+            for item in capabilities.snapshot()["capabilities"]
+            if item["id"] not in excluded
+        }
         payload = {
             "evidence": evidence,
             "catalogue": [
@@ -204,4 +232,15 @@ def run(task):
     except Exception:
         finish(task, error="check_failed")
         raise
-    finish(task, result=assess(answer.data, evidence, catalogue))
+    finish(task, result=with_note(assess(answer.data, evidence, catalogue), evidence))
+
+
+def with_note(result, evidence):
+    """An unclear result keeps the person's own note as its excerpt (ADR 0137).
+
+    Then the person can still collect it as a gap; the note is their words, not the model's.
+    """
+    note = evidence.get("hint", "")
+    if result.get("status") == "unclear" and len(note) >= 12:
+        return {**result, "evidence": note[:400], "evidence_field": "hint"}
+    return result

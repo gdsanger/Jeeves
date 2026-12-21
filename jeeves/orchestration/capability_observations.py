@@ -54,6 +54,11 @@ def _group(user, pk):
     return group.merged_into or group
 
 
+MATCHES = ("available", "setup")
+# What a person may collect as a gap against the check's suggestion (ADR 0137).
+OVERRIDABLE = (*MATCHES, "unclear")
+
+
 def source_urn(task):
     try:
         urn = URN.parse(task.origin_urn)
@@ -77,8 +82,13 @@ def recorded(task, user):
 
 
 @transaction.atomic
-def confirm(task_id, *, user, title="", group_id=None):
-    """Keep one observation per confirmed check, even on repeated submissions."""
+def confirm(task_id, *, user, title="", group_id=None, override=False):
+    """Keep one observation per confirmed check, even on repeated submissions.
+
+    A check that found a matching capability, or none, is collected only if the person says it
+    is a gap anyway (``override``, ADR 0137): the model suggests, the person decides. An unclear
+    check needs the person's own note as its excerpt.
+    """
     lock_owner(user)
     task = Task.objects.filter(
         pk=task_id,
@@ -90,7 +100,7 @@ def confirm(task_id, *, user, title="", group_id=None):
     if (
         task is None
         or not isinstance(task.result, dict)
-        or task.result.get("status") != "gap"
+        or task.result.get("status") not in (("gap", *OVERRIDABLE) if override else ("gap",))
         or not task.result.get("evidence")
     ):
         raise ObservationError("not_a_gap")
@@ -115,7 +125,11 @@ def confirm(task_id, *, user, title="", group_id=None):
         on_behalf_of=user,
         actor_user=user,
         object_urn=task.urn,
-        details={"group": gap.pk, "observation": observation.pk},
+        details={
+            "group": gap.pk,
+            "observation": observation.pk,
+            "override": task.result["status"] != "gap",
+        },
     )
     return observation
 

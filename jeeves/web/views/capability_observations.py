@@ -26,6 +26,7 @@ SOURCE_URLS = {
 class ConfirmForm(forms.Form):
     title = forms.CharField(max_length=observations.TITLE_LIMIT, required=False)
     group = forms.IntegerField(min_value=1, max_value=2**63 - 1, required=False)
+    override = forms.BooleanField(required=False)
 
     def clean(self):
         data = super().clean()
@@ -53,6 +54,7 @@ def confirm(request, task_id):
                 user=request.user,
                 title=form.cleaned_data["title"],
                 group_id=form.cleaned_data["group"],
+                override=form.cleaned_data["override"],
             )
         except observations.ObservationError:
             messages.error(request, _("Dieser Befund konnte nicht gesammelt werden."))
