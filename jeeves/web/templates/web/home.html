@@ -3,7 +3,7 @@
 {% block content %}
 <p class="greet serif">{{ greeting }}, <b>{{ user.get_short_name|default:user.username }}</b>.{% if not decisions.count and not core.working %} {% translate "Es ist alles vorbereitet." %}{% endif %}</p>
 
-{# Daily workspace (ADR 0122): first column = decide, second = today, third = system. On a phone the columns stack in this order, so the next decision is at the top. #}
+{# Daily workspace (ADR 0122): first column = decide and today, middle column = Jeeves himself (core, autonomy, suggestion, quick actions) with the rest of the day below, third = system. On a phone the columns stack in this order, so the next decision is at the top. #}
 <section class="col">
   {% include "web/_needs.html" %}
   {% include "web/_briefing.html" with briefing=briefing csrf_token=csrf_token only %}
@@ -12,18 +12,13 @@
     <h2><a href="{% url 'web:todos' %}" style="color:inherit;text-decoration:none">{% translate "Aufgaben" %}</a>{% if todo_count %}<span class="count">{{ todo_count }}</span>{% endif %}</h2>
     {% include "web/_todo_capture.html" with next="home" rows=2 csrf_token=csrf_token only %}
   </div>
-</section>
-
-<section class="col">
   {% include "web/_agenda.html" with agenda=agenda only %}
   {% include "web/_promises.html" with promises=promises only %}
-  {% include "web/_done.html" with done=done only %}
-  {% include "web/_info.html" with info=info csrf_token=csrf_token only %}
-  {% include "web/_matters_board.html" with board=matters_board csrf_token=csrf_token only %}
 </section>
 
 <section class="col">
   {% include "web/_core.html" %}
+  {% include "web/_autonomy.html" %}
   {% if now.suggestion %}<div id="now" class="card now" data-fold="now">
     <h2>{% translate "Jetzt gerade" %}</h2>
     {% with s=now.suggestion %}
@@ -36,9 +31,14 @@
     {% endwith %}
   </div>{% endif %}
   {% include "web/_quick.html" with quick_actions=quick_actions upload_file_id=upload_form.file.id_for_label case_form=case_form csrf_token=csrf_token only %}
+  {% include "web/_done.html" with done=done only %}
+  {% include "web/_info.html" with info=info csrf_token=csrf_token only %}
+  {% include "web/_matters_board.html" with board=matters_board csrf_token=csrf_token only %}
+</section>
+
+<section class="col">
   {% include "web/_status.html" with status=status only %}
   {% include "web/_running.html" %}
-  {% include "web/_autonomy.html" %}
   {% include "web/_agira.html" with agira=agira only %}
   {% include "web/_kigis.html" with kigis=kigis only %}
 </section>

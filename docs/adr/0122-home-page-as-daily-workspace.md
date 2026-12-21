@@ -21,10 +21,12 @@ the person was typing or had a button focused in them.
   card and its HTMX refresh read the same order; the first item is one button ("Als
   Nächstes"). Opened from there, a proposal shows "Zurück zur Übersicht" (kept in the session
   across the decision's redirect) back to the card.
-- **Layout:** decide (Braucht dich, briefing, day plan, quick capture), today (appointments,
-  open promises, done today, info, matters), system (core, suggestion, quick actions, compact
-  status, running, autonomy, boards). On a phone the columns stack in this order. The emergency
-  stop stays in the header on every page.
+- **Layout:** left: decide and today (Braucht dich, briefing, day plan, quick capture,
+  appointments, open promises); middle: Jeeves himself on top, one below the other (core
+  "Zu Diensten", autonomy, suggestion, quick actions), then done today, info, matters; right:
+  system (compact status, running, boards). On a phone the columns stack in this order. The
+  emergency stop stays in the header on every page. (Amended 2026-12-21: Christian wants core,
+  autonomy and quick actions back in the middle column, as in the original dashboard.)
 - **Diagnostics live in the control room** (new section "Systeme": AI, connections, backup,
   costs). The home page keeps one compact line with the worst state, at most three problems and
   only the sources that are not fresh (ADR 0113).
