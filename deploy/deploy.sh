@@ -9,6 +9,27 @@ ENV_FILE="${JEEVES_ENV_FILE:-/etc/jeeves/jeeves.env}"
 REF="${1:-main}"
 cd "$APP_DIR"
 
+# Same folder as the Compose mount (deploy/compose.yaml): the shell variable wins over the env
+# file, as it does for Compose. Only this one key is read; the env file is never printed.
+STATE_DIR="${JEEVES_PULL_STATE_DIR:-}"
+if [[ -z "$STATE_DIR" && -r "$ENV_FILE" ]]; then
+  STATE_DIR="$(sed -n 's/^JEEVES_PULL_STATE_DIR=//p' "$ENV_FILE" | tail -n 1)"
+fi
+STATE_DIR="${STATE_DIR:-/srv/jeeves/state}"
+# Mounted read-only into the containers for the health checks (ADR 0081); created here as user
+# jeeves so that Docker does not create it as root.
+mkdir -p "$STATE_DIR"
+
+# One deployment at a time (checkout, re-execution and rollout confirmation). The lock file
+# descriptor survives the exec below, so the re-executed script keeps the lock.
+if [[ "${JEEVES_DEPLOY_LOCK_HELD:-}" != "$STATE_DIR" ]]; then
+  exec 9>"$STATE_DIR/deploy.lock"
+  if command -v flock >/dev/null 2>&1; then
+    flock 9
+  fi
+  export JEEVES_DEPLOY_LOCK_HELD="$STATE_DIR"
+fi
+
 git fetch --tags --prune origin
 # Refs come from GitHub Actions (already validated) or from the operator.
 if git show-ref --verify --quiet "refs/remotes/origin/$REF"; then
@@ -26,10 +47,10 @@ fi
 
 export JEEVES_REVISION
 JEEVES_REVISION="$(git rev-parse --short=12 HEAD)"
+full_sha="$(git rev-parse HEAD)"
 compose=(docker compose -f deploy/compose.yaml --env-file "$ENV_FILE")
-# Mounted read-only into the containers for the health checks (ADR 0081); created here as user
-# jeeves so that Docker does not create it as root.
-mkdir -p "${JEEVES_PULL_STATE_DIR:-/srv/jeeves/state}"
+# The rollout confirmation (full SHA) is only written after the smoke test below.
+confirmation="$STATE_DIR/rollout-confirmed"
 
 echo "Building image for $REF ($JEEVES_REVISION) ..."
 "${compose[@]}" build --pull web
@@ -58,6 +79,9 @@ for _ in $(seq 1 30); do
 done
 "${compose[@]}" exec -T ollama ollama pull "$model" >/dev/null
 
+# The old confirmation no longer describes what is about to run (also on rollback or failure).
+rm -f "$confirmation"
+
 # Runs the migrate one-shot first (depends_on), then replaces web and worker.
 "${compose[@]}" up -d --remove-orphans --wait web worker
 
@@ -75,6 +99,12 @@ if [[ "$status" != "200" ]]; then
   "${compose[@]}" logs --tail 50 web migrate >&2 || true
   exit 1
 fi
+
+# Startup, migrations and the HTTP smoke test succeeded: confirm this rollout atomically.
+tmp_confirmation="$(mktemp "$STATE_DIR/.rollout-confirmed.XXXXXX")"
+printf '%s\n' "$full_sha" >"$tmp_confirmation"
+chmod 0644 "$tmp_confirmation"
+mv -f "$tmp_confirmation" "$confirmation"
 
 # Keep the current and the previous image (rollback), drop older ones.
 docker image ls jeeves-app --format '{{.Tag}}' \

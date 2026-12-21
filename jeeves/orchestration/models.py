@@ -1946,6 +1946,13 @@ class ImprovementPullRequest(models.Model):
     number = models.PositiveIntegerField()
     title = models.CharField(max_length=256, blank=True)
     state = models.CharField(max_length=10, blank=True)
+    # Full merge commit SHA, kept only while GitHub confirms the PR as merged in the same repo.
+    merge_sha = models.CharField(max_length=40, blank=True)
+    # Deployment evidence: the pair that was compared, the result (None = unknown) and when.
+    deploy_merge_sha = models.CharField(max_length=40, blank=True)
+    deploy_revision_sha = models.CharField(max_length=40, blank=True)
+    deploy_included = models.BooleanField(null=True, blank=True)
+    deploy_compared_at = models.DateTimeField(null=True, blank=True)
     checked_at = models.DateTimeField(null=True, blank=True)
     attempted_at = models.DateTimeField(null=True, blank=True, db_index=True)
     error = models.CharField(max_length=40, blank=True)

@@ -152,6 +152,28 @@ Check: `systemctl list-timers jeeves-pull.timer`, `journalctl -t jeeves-deploy`,
   (no `last-pull` for an hour) in the control room and under "Braucht dich" (ADR 0081). The
   state folder is mounted read-only into the containers as `/run/jeeves/deploy-state`.
 
+### Rollout confirmation (deployment evidence, J27)
+
+`deploy/deploy.sh` (push, pull and manual deployments alike) removes
+`<state dir>/rollout-confirmed` immediately before it replaces web and worker, and writes the
+full Git SHA of the checkout there (atomically) only after startup, migrations and the HTTP
+smoke test succeeded. The state dir is the folder mounted as `/run/jeeves/deploy-state`
+(`JEEVES_PULL_STATE_DIR`, default `/srv/jeeves/state`). The pull timer's `deployed`, `failed`
+and `pending` files are unchanged. Deployments are serialized with `deploy.lock` in that folder.
+
+- Jeeves accepts the marker only if it is one valid full SHA matching the running image's
+  `JEEVES_REVISION` (exactly or as a prefix of at least 12 characters). Anything else is
+  "unconfirmed", judged on every page view.
+- **First rollout:** an instance has no evidence until the first successful deployment with
+  this script. The detail page shows the pull request as not confirmed until then, and until
+  the worker's next GitHub refresh (hourly for merged pull requests) compared it.
+- **Rollback:** the confirmation is cleared while services are replaced. A rollback to a
+  script that cannot write the marker, or one whose smoke test fails, stays unconfirmed.
+- If `JEEVES_PULL_STATE_DIR` changes, the running containers keep reading their old mount
+  until web and worker are recreated by the next deployment.
+- A merged pull request in the deployed revision's history does not prove the improvement
+  works (a later revert is possible); the verification plan and outcome stay separate.
+
 ## Operation
 
 ```bash
