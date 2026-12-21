@@ -184,6 +184,19 @@ class ImprovementTrackingTests(TestCase):
         self.proposal.refresh_from_db()
         self.assertEqual(self.proposal.status, "approved")
 
+        next_revision = "c" * 40
+        marker.write_text(next_revision + "\n")
+        unavailable = self.merged_client(merge)
+        later = timezone.now() + timedelta(hours=2)
+        with (
+            self.settings(JEEVES_REVISION=next_revision[:12]),
+            patch("django.utils.timezone.now", return_value=later),
+        ):
+            tracking.sync(client_factory=lambda _: unavailable)
+            unavailable.compare.assert_called_once_with(REPO, merge, next_revision)
+            self.assertContains(self.client.get(detail), "Deployment nicht bestätigt")
+            self.assertNotContains(self.client.get(detail), "Auf dieser Instanz ausgerollt")
+
     def test_known_pair_is_not_compared_again_and_absence_is_distinct(self):
         merge, deployed = "a" * 40, "b" * 40
         self.marker(deployed)
