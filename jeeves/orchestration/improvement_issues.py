@@ -110,16 +110,7 @@ def prepare(pk, *, user, expected_revision):
     if not valid_repo(repo):
         raise HandoffError("repo")
     connection = github_issues.connection_for(repo)
-    if (
-        not connection
-        or not connection.has_secret
-        or not Tool.objects.filter(
-            connection=connection,
-            name=TOOL,
-            removed_at__isnull=True,
-            classification=Tool.Classification.WRITE,
-        ).exists()
-    ):
+    if setup_problem(connection):
         raise HandoffError("connection")
 
     return approvals.create(
@@ -139,3 +130,26 @@ def prepare(pk, *, user, expected_revision):
             }
         ],
     )
+
+
+def setup_problem(connection) -> str:
+    """What is missing before the write tool can run: ``missing`` (no connection serves the
+    repository), ``secret`` (no token), ``tool`` (``{TOOL}`` not classified as write), or ""."""
+    if connection is None:
+        return "missing"
+    if not connection.has_secret:
+        return "secret"
+    if not Tool.objects.filter(
+        connection=connection,
+        name=TOOL,
+        removed_at__isnull=True,
+        classification=Tool.Classification.WRITE,
+    ).exists():
+        return "tool"
+    return ""
+
+
+def setup_state(repo):
+    """The connection for ``repo`` (if any) and what it still lacks; for the person's hint."""
+    connection = github_issues.connection_for(repo)
+    return connection, setup_problem(connection)
