@@ -4,8 +4,8 @@
 <section class="card {% if z.overdue %}needs{% endif %}">
   <h2>{{ z.get_direction_display }}<span class="tag" style="margin-left:auto">{{ z.get_status_display }}</span></h2>
   <form method="post" action="{% url 'web:commitment_action' z.pk 'bearbeiten' %}">{% csrf_token %}
-    <label class="small">{% translate "Was" %}</label><input name="what" value="{{ z.what }}" maxlength="300" style="width:100%"{% if not z.is_open %} disabled{% endif %}>
-    <label class="small">{% if z.direction == "mine" %}{% translate "An wen" %}{% else %}{% translate "Von wem" %}{% endif %}</label><input name="counterparty" value="{{ z.counterparty }}" maxlength="200" style="width:100%"{% if not z.is_open %} disabled{% endif %}>
+    <label class="small">{% translate "Was" %}</label><input type="text" name="what" value="{{ z.what }}" maxlength="300"{% if not z.is_open %} disabled{% endif %}>
+    <label class="small">{% if z.direction == "mine" %}{% translate "An wen" %}{% else %}{% translate "Von wem" %}{% endif %}</label><input type="text" name="counterparty" value="{{ z.counterparty }}" maxlength="200"{% if not z.is_open %} disabled{% endif %}>
     <label class="small">{% translate "Notiz" %}</label><textarea name="note" rows="3" style="width:100%"{% if not z.is_open %} disabled{% endif %}>{{ z.note }}</textarea>
     {% if z.is_open %}<div class="btns"><button class="btn">{% translate "Speichern" %}</button></div>{% endif %}
   </form>

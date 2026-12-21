@@ -46,7 +46,7 @@
         {% csrf_token %}
         {% if result.status != "gap" %}<input type="hidden" name="override" value="1">{% endif %}
         <label for="gap-title">{% translate "Titel für einen neuen Eintrag" %}</label>
-        <input id="gap-title" name="title" maxlength="{{ title_limit }}">
+        <input type="text" id="gap-title" name="title" maxlength="{{ title_limit }}">
         {% if groups %}
           <label for="gap-group">{% translate "Oder einem Eintrag zuordnen" %}</label>
           <select id="gap-group" name="group">
