@@ -224,13 +224,15 @@ Milestones group outcomes. Only the dependencies in the backlog block a package.
 
 **Issue brief** · Suggest a reversible rule after repeated human decisions show a stable pattern. [Issue #133](https://github.com/gdsanger/Jeeves/issues/133) · [PR #145](https://github.com/gdsanger/Jeeves/pull/145)
 
-**Start in** [memory](../jeeves/memory/service.py), [skill authoring](../jeeves/orchestration/skill_authoring.py) and [rule evaluation](../jeeves/rules/engine.py).
+**Start in** [learned rules](../jeeves/orchestration/learned_rules.py) and [ADR 0127](adr/0127-repeated-choices-become-reversible-rule-suggestions.md).
 
-1. Pilot a single scenario such as repeated invoice routing. Start with a proposed threshold of ten comparable human decisions in 90 days and at least 90% agreement. Exclude automatic approvals, incomplete records and unrelated contexts. Tune the threshold after the pilot.
-2. Show supporting examples, exceptions, affected context and expected impact. Route a rule candidate through J09. For a writing preference, offer a confirmed memory entry with sample drafts for comparison.
-3. Allow accept, edit, decline, mute and revert. Record the previous version and actor. Recheck approval constraints before activation. Monitor changed decisions and failures using J08 and surface regressions.
+1. Pilot incoming KiGis invoices grouped by supplier and context. Default to ten comparable human decisions in 90 days with at least 90% approved unchanged. Exclude automatic approvals and incomplete records.
+2. Show supporting examples, exceptions, affected contexts and expected impact using the J09 simulation. The suggested rule may change the approval category.
+3. Allow accept, edit, decline, mute and revert. Record the previous rules and the actor. Recheck the pattern and simulation before activation. Monitor changed decisions and failures using J08 and surface regressions.
 
 **Accept when** nine examples yield no suggestion under the pilot threshold. Nine consistent decisions out of ten produce a reviewable candidate. A rejected suggestion stays muted for the selected period, a changed candidate requires a new preview and rollback restores prior behavior for future runs.
+
+**Open follow-up · Writing preferences (P2, after pilot review).** Prepare a reviewable memory entry from repeated human edits in the same context. Show sample drafts with and without the candidate, then allow confirmation, editing, dismissal and removal. Accept when another context cannot trigger it, the entry influences future drafts after confirmation and removal restores the prior behavior.
 
 ## M5 · Coordinate Jeeves development
 
@@ -308,7 +310,7 @@ Milestones group outcomes. Only the dependencies in the backlog block a package.
 
 **Issue brief** · Let the person start an explicit planning, implementation or review run from an improvement.
 
-1. Prepare an approval for one GitHub Actions run against the published issue. For review, use an open PR deliberately associated in J25.
+1. Prepare an approval for one GitHub Actions run against the published issue. For review, use an open PR targeting `main` and deliberately associated in J25.
 2. Use GPT-6.2 Sol with High reasoning for planning and review and Claude Sonnet 5.5 for implementation. Pass the approved issue through GitHub. Give review the PR diff and record its head revision.
 3. Return a verifiable Actions run link and publish the plan, implementation patch or review as a run artifact. Keep publication of code and merging under human control.
 4. Distinguish a definite local refusal from an ambiguous dispatch. Avoid resubmission when a run may already exist.
