@@ -1,6 +1,6 @@
 category: A
-model: {provider: anthropic, model: claude-haiku-5-5, effort: low}
-max_tokens: 1024
+model: {provider: anthropic, model: claude-sonnet-5-5, effort: low}
+max_tokens: 2048
 cost_limit_eur: 0.02
 label: Geschäftsdokument archivieren
 suggest_for: [upload]
