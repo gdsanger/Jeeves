@@ -71,3 +71,12 @@ class AgentWorkflowContractTests(SimpleTestCase):
             [".github/workflows/x.yml", ".git/config", ".github"],
         )
         self.assertEqual(publish.forbidden(["docs/.github-notes.md", "a/.github/b"]), [])
+
+    def test_the_patch_is_tidied_with_the_locked_ruff(self):
+        """The agent cannot run ruff; the model-free job does, with uv.lock's version."""
+        publish = load_publish()
+        version = publish.ruff_version(settings.BASE_DIR / "uv.lock")
+        self.assertRegex(version, r"^[0-9]+\.[0-9]+")
+        source = PUBLISH.read_text(encoding="utf-8")
+        self.assertLess(source.index("ruff_version()"), source.index('"git", "apply"'))
+        self.assertLess(source.index("tidy(changed"), source.index('"commit"'))
