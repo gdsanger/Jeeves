@@ -33,17 +33,19 @@ id is an ambiguous end: shown as uncertain with a pointer to the repository's Ac
 retried.
 
 **Setup.** Create a fine-grained token for the one repository with *Actions: read and write*.
+Use an account with repository write access so the Codex action's actor check passes.
 Add a connection of kind "GitHub-Agent auslösen" with that token as secret and
 `{"repo": "owner/name"}` as configuration, then sync its tools and classify `dispatch_agent`
 as *write*. It is separate from the read-only `github` and the `gh_issues` connections.
 Set `OPENAI_API_KEY` and `ANTHROPIC_API_KEY` in GitHub Actions for the workflow
-`.github/workflows/jeeves-agent.yml` on `main`.
+`.github/workflows/jeeves-agent.yml`. The file must be on the repository's default branch
+and on `main`.
 
 **Workflow.** GitHub Actions reads the issue with a repository token that has read permissions.
 An implementation run first creates its own plan with Codex Sol High, then passes that plan and
-the issue to Claude Sonnet 5.5. A review run reads the diff of the associated open PR, checks that
-the head and base stayed stable during export and reports the reviewed head SHA in its output.
-It operates from the trusted branch checkout. The workflow uploads the plan, patch or review as
+the issue to Claude Sonnet 5.5. A review run reads the diff of the associated open PR targeting
+`main`, checks that the head and base stayed stable during export, and checks out the exact base
+for source context. It records both SHAs. The workflow uploads the plan, patch or review as
 an Actions artifact for seven days. A maintainer can apply the patch, open a pull request and
 associate it in J25 before requesting a review.
 

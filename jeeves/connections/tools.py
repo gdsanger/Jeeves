@@ -18,6 +18,7 @@ from django.utils import timezone
 from jeeves.audit import service as audit
 from jeeves.audit.models import AuditEntry
 
+from . import github_actions
 from .mcp_client import McpClient, McpError, ToolResult
 from .models import Connection, Tool, ToolInvocation
 
@@ -84,6 +85,12 @@ def call_tool(
             reason = "unknown_tool"
         elif not tool.is_callable:
             reason = "removed" if tool.removed_at else tool.classification
+        elif (
+            connection.kind == Connection.Kind.GITHUB_ACTIONS
+            and tool_name == github_actions.TOOL
+            and tool.classification != Tool.Classification.WRITE
+        ):
+            reason = "write_classification_required"
         else:
             is_write = tool.classification == Tool.Classification.WRITE
             if is_write and writes_today(connection) >= connection.daily_write_limit:
@@ -107,6 +114,20 @@ def call_tool(
     error_type = ""
     try:
         result = client.call_tool(tool_name, arguments)
+    except github_actions.DispatchRefused as exc:
+        invocation.status = ToolInvocation.Status.REFUSED
+        invocation.error_type = "agent_configuration"
+        invocation.save(update_fields=["status", "error_type"])
+        audit.record(
+            action="connections.tool_refused",
+            on_behalf_of=on_behalf_of,
+            outcome=AuditEntry.Outcome.FAILED,
+            object_urn=tool.urn,
+            details={"tool": tool_name, "reason": invocation.error_type},
+        )
+        raise ToolRefused(
+            "GitHub Actions configuration refused.", reason=invocation.error_type
+        ) from exc
     except McpError as exc:
         result, error_type = None, exc.error_type
     else:
@@ -145,9 +166,7 @@ def client_for(connection: Connection):
 
         return GitHubIssueTools(connection)
     if connection.kind == Connection.Kind.GITHUB_ACTIONS:
-        from .github_actions import GitHubActionTools
-
-        return GitHubActionTools(connection)
+        return github_actions.GitHubActionTools(connection)
     return McpClient.for_connection(connection)
 
 

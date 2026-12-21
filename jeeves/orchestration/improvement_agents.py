@@ -18,8 +18,10 @@ a refusal before anything was sent (``approvals.can_repropose``) allows a fresh 
 """
 
 import re
+from datetime import timedelta
 
 from django.db import transaction
+from django.utils import timezone
 from django.utils.translation import gettext as _
 
 from jeeves.approvals import service as approvals
@@ -38,6 +40,7 @@ READY = "ready"
 DISPATCHED = "dispatched"
 BLOCKING = ("pending", "sending", DISPATCHED, "uncertain")
 _URN = re.compile(r"^jeeves:improvement:([0-9]{1,18})(?::pull:([1-9][0-9]{0,9}))?$")
+SEND_TIMEOUT = timedelta(minutes=5)
 
 
 class AgentError(ValueError):
@@ -105,7 +108,10 @@ def state(improvement, role, pull=0):
         elif approval.status in Proposal.OPEN:
             status = "pending"
         elif approval.status == Proposal.Status.APPROVED:
-            status = "sending"
+            expired = (
+                approval.decided_at is None or timezone.now() - approval.decided_at > SEND_TIMEOUT
+            )
+            status = "uncertain" if expired else "sending"
         elif approval.status == Proposal.Status.FAILED:
             status = READY if approvals.can_repropose(approval) else "uncertain"
     return {"role": role, "pull": pull, "status": status, "approval": approval, "run": run}
@@ -124,6 +130,19 @@ def overview(improvement):
         if pull["row"].state == "open"
     ]
     return {"stages": stages, "reviews": reviews}
+
+
+def validate_approval(approval):
+    """Recheck a reviewed PR's association while committing the approval decision."""
+    if approval.skill != SKILLS["review"]:
+        return
+    owner = owner_of(approval)
+    if owner is not None:
+        owner = ImprovementProposal.objects.select_for_update().get(pk=owner.pk)
+        args = approval.actions[0]["arguments"]
+        if improvement_tracking.has_open_pull(owner, args["pull"]):
+            return
+    raise approvals.ProposalError("The PR is no longer linked and open.", reason="agent_pull_stale")
 
 
 @transaction.atomic
@@ -149,10 +168,7 @@ def prepare(pk, *, user, role, expected_revision, pull=None):
     if not valid_repo(repo) or repo.lower() != improvement_issues.destination().lower():
         raise AgentError("repo")
     if role == "review":
-        tracking = improvement_tracking.ensure(improvement)
-        if not isinstance(pull, int) or isinstance(pull, bool) or tracking is None:
-            raise AgentError("pull")
-        if not tracking.pull_requests.filter(number=pull, state="open").exists():
+        if type(pull) is not int or not improvement_tracking.has_open_pull(improvement, pull):
             raise AgentError("pull")
     else:
         pull = 0

@@ -265,9 +265,13 @@ def proposal_approve(request, pk: int):
             by_user=request.user,
             expected_fingerprint=request.POST.get("fingerprint", ""),
             note=request.POST.get("note", "")[:2000],
+            validate=improvement_agents.validate_approval,
         )
     except approvals.ProposalError as exc:
-        _report(request, exc)
+        if exc.reason == "agent_pull_stale":
+            messages.error(request, _("Dieser Pull Request ist nicht mehr zugeordnet oder offen."))
+        else:
+            _report(request, exc)
     else:
         if proposal.status == Proposal.Status.EXECUTED:
             messages.success(request, _("Freigegeben und ausgeführt."))

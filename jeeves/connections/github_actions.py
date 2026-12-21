@@ -20,6 +20,9 @@ from __future__ import annotations
 
 import httpx
 from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
+
+from jeeves.core.crypto import SecretUnreadable
 
 from .catalogue import ToolSpec
 from .github import API, valid_repo
@@ -33,6 +36,11 @@ REF = "main"
 API_VERSION = "2026-03-10"
 ROLES = ("plan", "implement", "review")
 MAX_NUMBER = 2**31 - 1
+
+
+class DispatchRefused(ValueError):
+    """Local configuration prevents the request from being sent."""
+
 
 TOOLS = [
     ToolSpec(
@@ -115,7 +123,7 @@ class GitHubActionTools:
             repo.lower() != target.lower()
             or repo.lower() != configured_repo(self.connection).lower()
         ):
-            return _error("repo_not_allowed")
+            raise DispatchRefused("repo_not_allowed")
         if role not in ROLES:
             return _error("invalid_role")
         if not _number(issue, minimum=1):
@@ -123,7 +131,11 @@ class GitHubActionTools:
         if not _number(pull, minimum=1 if role == "review" else 0) or (role != "review" and pull):
             return _error("invalid_pull")
         if not self.connection.has_secret:
-            return _error("config_invalid")
+            raise DispatchRefused("config_invalid")
+        try:
+            token = self.connection.get_secret()
+        except (SecretUnreadable, ImproperlyConfigured) as exc:
+            raise DispatchRefused("config_invalid") from exc
         http = self.http or httpx.Client(timeout=settings.JEEVES_GITHUB_HTTP_TIMEOUT)
         try:
             response = http.post(
@@ -133,7 +145,7 @@ class GitHubActionTools:
                     "inputs": {"role": role, "issue": str(issue), "pull": str(pull)},
                 },
                 headers={
-                    "Authorization": f"Bearer {self.connection.get_secret()}",
+                    "Authorization": f"Bearer {token}",
                     "Accept": "application/vnd.github+json",
                     "X-GitHub-Api-Version": API_VERSION,
                 },

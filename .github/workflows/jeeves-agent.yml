@@ -42,12 +42,21 @@ jobs:
         run: npm install --global @anthropic-ai/claude-code@2.1.341
 
       - name: Prepare the approved GitHub context
+        id: context
         env:
           GH_TOKEN: ${{ github.token }}
           JEEVES_AGENT_ROLE: ${{ inputs.role }}
           JEEVES_AGENT_ISSUE: ${{ inputs.issue }}
           JEEVES_AGENT_PULL: ${{ inputs.pull }}
         run: python3 .github/jeeves-agent/prepare.py
+
+      - name: Check out the exact base for the review
+        if: inputs.role == 'review'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.context.outputs.base }}
+          path: .jeeves-review-base
+          persist-credentials: false
 
       - name: Plan or review with Codex Sol
         uses: openai/codex-action@v1
@@ -80,11 +89,16 @@ jobs:
       - name: Package the implementation
         if: inputs.role == 'implement'
         run: |
+          git rev-parse HEAD > "$RUNNER_TEMP/jeeves-agent-output/base-sha.txt"
           git add --intent-to-add -- .
           git diff --binary --no-ext-diff HEAD -- > "$RUNNER_TEMP/jeeves-agent-output/implementation.patch"
           test -s "$RUNNER_TEMP/jeeves-agent-output/implementation.patch"
 
+      - name: Verify the Codex output
+        run: test -s "$RUNNER_TEMP/jeeves-agent-output/codex.md"
+
       - name: Publish plan, patch or review as a run artifact
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: jeeves-${{ inputs.role }}

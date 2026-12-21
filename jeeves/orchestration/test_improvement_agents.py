@@ -7,6 +7,7 @@ from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
 from jeeves.approvals.models import ActionExecution, Proposal
+from jeeves.connections import github_actions
 from jeeves.connections.mcp_client import ToolResult
 from jeeves.connections.models import Connection, Tool
 from jeeves.orchestration import improvement_agents, improvement_issues, improvement_tracking
@@ -70,6 +71,37 @@ class ImprovementAgentTests(TestCase):
                 reverse("web:proposal_approve", args=[approval.pk]),
                 {"fingerprint": approval.fingerprint},
             )
+
+    def test_cannot_approve_a_review_after_the_pull_is_unlinked(self):
+        self.publish()
+        self.open_pull()
+        approval = self.prepare("review", 5)
+        improvement_tracking.unlink_pull(self.improvement, 5, user=self.user)
+        client = Mock()
+        self.approve(approval, client)
+        client.call_tool.assert_not_called()
+        approval.refresh_from_db()
+        self.assertEqual(approval.status, Proposal.Status.PENDING)
+
+    def test_reclassification_to_read_prevents_a_pending_dispatch(self):
+        self.publish()
+        approval = self.prepare()
+        self.tool.classification = Tool.Classification.READ
+        self.tool.save(update_fields=["classification"])
+        client = Mock()
+        self.approve(approval, client)
+        client.call_tool.assert_not_called()
+        self.assertEqual(improvement_agents.state(self.improvement, "plan")["status"], "ready")
+
+    def test_config_error_before_send_allows_a_fresh_approval(self):
+        self.publish()
+        approval = self.prepare()
+        self.actions.config = {"repo": "gdsanger/Other"}
+        self.actions.save(update_fields=["config"])
+        self.approve(approval, github_actions.GitHubActionTools(self.actions))
+        execution = approval.executions.get()
+        self.assertEqual(execution.error_type, "agent_configuration")
+        self.assertEqual(improvement_agents.state(self.improvement, "plan")["status"], "ready")
 
     def publish(self):
         """The J24 step: an approved issue in the improvement repository."""

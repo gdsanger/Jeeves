@@ -6,6 +6,7 @@ import httpx
 from cryptography.fernet import Fernet
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
+from django.urls import reverse
 
 from jeeves.connections import github_actions
 from jeeves.connections.github_actions import GitHubActionTools
@@ -127,7 +128,6 @@ class GitHubActionToolTests(TestCase):
 
     def test_arguments_are_checked_before_anything_is_sent(self):
         cases = (
-            ({"repo": "gdsanger/Other"}, "repo_not_allowed"),
             ({"repo": "not a repo"}, "invalid_repo"),
             ({"role": "deploy"}, "invalid_role"),
             ({"issue": 0}, "invalid_issue"),
@@ -141,9 +141,12 @@ class GitHubActionToolTests(TestCase):
         for overrides, reason in cases:
             with self.subTest(overrides=overrides):
                 self.assertEqual(self.dispatch(**overrides).structured, {"error": reason})
+        with self.assertRaisesRegex(github_actions.DispatchRefused, "repo_not_allowed"):
+            self.dispatch(repo="gdsanger/Other")
         self.assertEqual(self.sent, [])
         self.conn.secret_encrypted = ""
-        self.assertEqual(self.dispatch().structured, {"error": "config_invalid"})
+        with self.assertRaisesRegex(github_actions.DispatchRefused, "config_invalid"):
+            self.dispatch()
         self.assertEqual(self.sent, [])
 
     def test_connection_for_needs_exactly_one_enabled_connection_naming_the_repo(self):
@@ -166,5 +169,16 @@ class GitHubActionToolTests(TestCase):
 
     @override_settings(JEEVES_IMPROVEMENT_GITHUB_REPO="gdsanger/Other")
     def test_old_approval_cannot_dispatch_after_destination_changes(self):
-        self.assertEqual(self.dispatch().structured, {"error": "repo_not_allowed"})
+        with self.assertRaisesRegex(github_actions.DispatchRefused, "repo_not_allowed"):
+            self.dispatch()
         self.assertEqual(self.sent, [])
+
+    def test_connections_page_can_sync_and_list_the_agent_tool(self):
+        self.client.force_login(self.user)
+        sync_url = reverse("web:connection_tools", args=[self.conn.pk])
+        self.assertContains(self.client.get(reverse("web:connections")), sync_url)
+        response = self.client.post(sync_url, follow=True)
+        self.assertContains(response, "dispatch_agent")
+        self.assertTrue(
+            self.conn.tools.filter(name=github_actions.TOOL, classification="unclassified").exists()
+        )

@@ -111,11 +111,15 @@ def _lock_open(proposal: Proposal, expected_fingerprint: str) -> Proposal:
     return proposal
 
 
-def approve(proposal: Proposal, *, by_user, expected_fingerprint: str, note: str = "") -> Proposal:
+def approve(
+    proposal: Proposal, *, by_user, expected_fingerprint: str, note: str = "", validate=None
+) -> Proposal:
     """A person approves in the app. Executes the actions right away."""
     _expire_if_due(Proposal.objects.get(pk=proposal.pk))
     with transaction.atomic():
         proposal = _lock_open(proposal, expected_fingerprint)
+        if validate is not None:
+            validate(proposal)
         proposal.status = Proposal.Status.APPROVED
         proposal.decided_at = timezone.now()
         proposal.decided_by = by_user
@@ -445,6 +449,9 @@ NOT_SENT = {
     "unclassified",
     "blocked",
     "removed",
+    "unknown_connection",
+    "agent_configuration",
+    "write_classification_required",
 }
 
 
