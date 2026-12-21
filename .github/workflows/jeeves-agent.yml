@@ -35,6 +35,7 @@ jobs:
     timeout-minutes: 30
     outputs:
       base: ${{ steps.base.outputs.sha }}
+      changed: ${{ steps.package.outputs.changed }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -94,12 +95,20 @@ jobs:
             > "$RUNNER_TEMP/jeeves-agent-output/claude.md"
 
       - name: Package the implementation
+        id: package
         if: inputs.role == 'implement'
         run: |
-          git rev-parse HEAD > "$RUNNER_TEMP/jeeves-agent-output/base-sha.txt"
+          out="$RUNNER_TEMP/jeeves-agent-output"
+          git rev-parse HEAD > "$out/base-sha.txt"
           git add --intent-to-add -- .
-          git diff --binary --no-ext-diff HEAD -- > "$RUNNER_TEMP/jeeves-agent-output/implementation.patch"
-          test -s "$RUNNER_TEMP/jeeves-agent-output/implementation.patch"
+          git diff --binary --no-ext-diff HEAD -- > "$out/implementation.patch"
+          # No change is an answer, not a failure: the issue may need no code (ADR 0139).
+          if [ -s "$out/implementation.patch" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            rm "$out/implementation.patch"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Verify the Codex output
         run: test -s "$RUNNER_TEMP/jeeves-agent-output/codex.md"
@@ -117,7 +126,7 @@ jobs:
   # an issue comment (ADR 0139). No model runs in this job; merging stays with a person.
   publish:
     needs: agent
-    if: inputs.role == 'implement'
+    if: inputs.role == 'implement' && needs.agent.outputs.changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -190,6 +199,48 @@ jobs:
           path: ${{ runner.temp }}/jeeves-agent-output/
           if-no-files-found: error
           retention-days: 7
+
+  # Writes one comment when the implementation changed nothing: plan and Claude's answer go to
+  # the issue, so the person sees why there is no pull request.
+  no-change:
+    needs: agent
+    if: inputs.role == 'implement' && needs.agent.outputs.changed == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: jeeves-implement
+          path: ${{ runner.temp }}/result
+
+      - name: Explain on the issue why there is no pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ inputs.issue }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [[ "$ISSUE" =~ ^[1-9][0-9]{0,9}$ ]] || { echo "No issue number."; exit 1; }
+          body="$RUNNER_TEMP/comment.md"
+          {
+            echo "### Jeeves · Keine Code-Änderung"
+            echo
+            echo "Die Umsetzung hat nichts geändert, deshalb gibt es keinen Pull Request."
+            echo
+            echo "#### Antwort der Umsetzung (Claude)"
+            echo
+            head -c 20000 "$RUNNER_TEMP/result/claude.md" 2>/dev/null || echo "_(keine Antwort)_"
+            echo
+            echo "#### Plan (Codex)"
+            echo
+            head -c 35000 "$RUNNER_TEMP/result/codex.md"
+            echo
+            echo
+            echo "_[Workflow-Lauf]($RUN_URL)_"
+          } > "$body"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE/comments" \
+            -F "body=@$body" --silent
 
   # Writes one comment: the plan on the issue (plan stage) or the review on the PR.
   comment:

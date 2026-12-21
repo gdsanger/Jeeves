@@ -37,6 +37,9 @@ Claude Sonnet implements with only file tools and no token. Then, without any mo
 - `comment` posts the review on the pull request (and, for the old roles, a plan on the issue or
   a review on its pull request).
 
+If the implementation changes nothing (the issue needs no code), the run does not fail: the
+model-free job `no-change` posts Claude's answer and the Codex plan on the issue instead.
+
 Nothing merges, approves or force-pushes. Merging stays with the person.
 
 **Jeeves links the pull request.** During the `jeeves:sync-improvements` schedule, after an
