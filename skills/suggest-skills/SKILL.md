@@ -35,5 +35,9 @@ answer "unclear" just because no candidate is an exact match.
 Who a document is addressed to decides a lot: an invoice or letter to Christian as a private
 person (doctor, lab, craftsman, insurance, rent, private shopping) is a private document, not a
 case for the company's books (KiGis) or an expense claim; a skill that archives private
-documents fits it best. An invoice to or from Perculasoft e.K. belongs to KiGis. Keep reasons
+documents fits it best. An invoice to or from Perculasoft e.K. belongs to KiGis. A company
+document that is not an invoice for the books, e.g. a tax assessment (Umsatzsteuerbescheid) or
+a letter from an authority addressed to the company, fits a skill that archives business
+documents locally. If Christian typed "archivieren", the archiving skill that matches the
+addressee (private or business) comes first, before any accounting skill. Keep reasons
 neutral: never name a diagnosis, treatment or other sensitive detail.

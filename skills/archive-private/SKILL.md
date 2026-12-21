@@ -12,7 +12,8 @@ cases: medical and lab invoices, pharmacy, craftsmen, insurance, rent, utilities
 shopping, a letter from an authority. Use status "unclear" and say why in `reasoning` if:
 
 - it is addressed to Perculasoft e.K., GDS mbH or another company (that belongs in KiGis or
-  elsewhere, not in the private archive),
+  elsewhere, not in the private archive; say in `reasoning` that "Stattdessen" offers
+  "Geschäftsdokument archivieren" for it),
 - it is a till receipt he wants reimbursed by an employer or client (that is an expense claim),
 - you cannot tell who issued it.
 

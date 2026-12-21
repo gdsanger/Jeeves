@@ -74,6 +74,16 @@ capabilities:
     tools:
       - connection: {slug: kigis}
         requires: {dokument_hochladen: write, eingangsbeleg_erfassen: write}
+  - id: archive-business-document
+    label: Archive a business document
+    description: Keep an uploaded company document, such as a tax assessment, in the context archive with a neutral title, the label aufbewahren and the extracted fields. Nothing leaves Jeeves.
+    implementation: [jeeves/orchestration/archive.py]
+    skills: [archive-business]
+  - id: archive-private-document
+    label: Archive a private document
+    description: Keep an uploaded private document in the context archive with the labels privat and aufbewahren and the extracted fields. Nothing leaves Jeeves.
+    implementation: [jeeves/orchestration/archive.py]
+    skills: [archive-private]
   - id: review-business-week
     label: Review the business week
     description: Summarize project and customer activity using stored data.

@@ -23,8 +23,10 @@ from jeeves.orchestration.tests import Jobs
 from jeeves.skills.definition import load as load_skill
 from jeeves.skills.models import SkillRun
 from jeeves.storage import service as storage
+from jeeves.storage.models import Upload
 
 SKILL = "archive-private"
+BUSINESS_SKILL = "archive-business"
 RESULT = {
     "kind": "rechnung",
     "issuer": "Labor Becker",
@@ -59,6 +61,30 @@ class ArchiveSkillDefinitionTests(TestCase):
             {**RESULT, "title": "anything"},
         ):
             self.assertTrue(list(validator.iter_errors(bad)), bad)
+
+
+class BusinessSkillDefinitionTests(TestCase):
+    def test_declaration_matches_the_private_skill(self):
+        skill = load_skill(BUSINESS_SKILL)
+        self.assertIn("upload", skill.suggest_for)
+        self.assertEqual(skill.label, "Geschäftsdokument archivieren")
+        self.assertEqual((skill.actions, skill.category), ((), "A"))
+        self.assertEqual(skill.result_schema, load_skill(SKILL).result_schema)
+
+    def test_followup_for_both_and_title_variants(self):
+        self.assertEqual(archive.followup_for(BUSINESS_SKILL), Task.Followup.ARCHIVE_UPLOAD)
+        self.assertEqual(archive.followup_for(SKILL), Task.Followup.ARCHIVE_UPLOAD)
+        self.assertEqual(archive.followup_for("incoming-invoice-to-kigis"), "")
+        fields = archive.fields_of({**RESULT, "kind": "bescheid", "issuer": "Finanzamt Landshut"})
+        self.assertEqual(
+            archive.title_of(fields, business=True), "Bescheid · Finanzamt Landshut · 03.12.2026"
+        )
+
+    def test_disabled_business_skill_is_not_offered(self):
+        names = lambda: [s.name for s in service.upload_candidates()]  # noqa: E731
+        self.assertIn(BUSINESS_SKILL, names())
+        with override_settings(JEEVES_SKILLS_DISABLED=[BUSINESS_SKILL]):
+            self.assertNotIn(BUSINESS_SKILL, names())
 
 
 class ArchiveTitleTests(TestCase):
@@ -185,6 +211,79 @@ class ArchiveFlowTests(TestCase):
         source = Source.objects.get(urn=str(self.upload.urn))
         self.assertEqual(source.status, Source.Status.REMOVED)
         self.assertNotIn("archive", source.metadata)
+
+    def business_task(self, answer):
+        Suggestion.objects.filter(pk=self.suggestion.pk).update(
+            name=BUSINESS_SKILL, label="Geschäftsdokument archivieren"
+        )
+        self.suggestion.refresh_from_db()
+        return self.accept_and_run(answer)
+
+    def test_business_document_gets_only_aufbewahren_and_a_neutral_title(self):
+        result = {**RESULT, "kind": "bescheid", "issuer": "Finanzamt Landshut"}
+        task = self.business_task(envelope(result))
+        self.assertEqual(task.followup, Task.Followup.ARCHIVE_UPLOAD)
+        self.assertEqual(task.status, Task.Status.DONE)
+        source = Source.objects.get(urn=str(self.upload.urn))
+        self.assertEqual(source.title, "Bescheid · Finanzamt Landshut · 03.12.2026")
+        self.assertEqual(source.contexts, ["aufbewahren"])
+        self.assertNotIn("R-2026-778", source.title)
+        self.assertEqual(source.metadata["archive"]["reference"], "R-2026-778")
+        self.assertFalse(Proposal.objects.exists())
+        entry = AuditEntry.objects.get(action="context.upload_archived")
+        self.assertNotIn("Finanzamt", json.dumps(entry.details))
+
+    def test_private_label_is_kept_when_business_archive_runs_later(self):
+        Source.objects.filter(urn=str(self.upload.urn)).update(contexts=["privat"])
+        self.business_task(envelope({**RESULT, "kind": "bescheid"}))
+        source = Source.objects.get(urn=str(self.upload.urn))
+        self.assertEqual(source.contexts, ["privat", "aufbewahren"])
+
+    def test_ok_run_without_a_source_to_archive_fails_the_task(self):
+        context.remove_from_index(str(self.upload.urn))
+        task = self.business_task(envelope(RESULT))
+        self.assertEqual(task.status, Task.Status.FAILED)
+        self.assertEqual(task.error_type, "archive_failed")
+
+    def test_unclear_business_run_is_not_a_failure(self):
+        task = self.business_task(envelope({}, "unclear"))
+        self.assertEqual(task.status, Task.Status.DONE)
+        source = Source.objects.get(urn=str(self.upload.urn))
+        self.assertNotIn("archive", source.metadata)
+
+    def test_stattdessen_on_private_refusal_archives_business(self):
+        task = Task.objects.create(
+            kind=Task.Kind.SKILL,
+            name=SKILL,
+            inputs=service.upload_inputs(self.upload),
+            on_behalf_of=self.user,
+            status=Task.Status.DONE,
+        )
+        run = SkillRun.objects.create(
+            task_urn=str(task.urn),
+            skill=SKILL,
+            status=SkillRun.Status.UNCLEAR,
+            inputs=task.inputs,
+            on_behalf_of=self.user,
+        )
+        proposal = Proposal.objects.create(
+            skill=SKILL,
+            run_urn=str(run.urn),
+            category="A",
+            status=Proposal.Status.UNCLEAR,
+            title="Firmenpost",
+            on_behalf_of=self.user,
+        )
+        self.assertIn(BUSINESS_SKILL, [s.name for s in uploads.alternatives(proposal)])
+        answer = envelope({**RESULT, "kind": "bescheid", "issuer": "Finanzamt Landshut"})
+        with Jobs(self) as q, override_provider("anthropic", SequenceProvider([answer])):
+            with self.captureOnCommitCallbacks(execute=True):
+                handed = uploads.hand_on(proposal, BUSINESS_SKILL, by_user=self.user)
+            q.drain()
+        self.assertEqual(handed.followup, Task.Followup.ARCHIVE_UPLOAD)
+        source = Source.objects.get(urn=str(self.upload.urn))
+        self.assertEqual(source.contexts, ["aufbewahren"])
+        self.assertEqual(Upload.objects.count(), 1)
 
     def test_hand_on_from_another_upload_proposal_archives_too(self):
         task = Task.objects.create(

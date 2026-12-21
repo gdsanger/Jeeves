@@ -34,13 +34,29 @@ KIND_LABELS = {
     "bescheid": "Privater Bescheid",
     "sonstiges": "Privates Dokument",
 }
+BUSINESS_KIND_LABELS = {
+    "rechnung": "Rechnung",
+    "beleg": "Beleg",
+    "gutschrift": "Gutschrift",
+    "mahnung": "Mahnung",
+    "vertrag": "Vertrag",
+    "bescheid": "Bescheid",
+    "sonstiges": "Dokument",
+}
+BUSINESS_CONTEXTS = ("aufbewahren",)
 FIELD_LIMITS = {"issuer": 120, "amount": 40, "reference": 60}
+
+
+def is_business(name: str) -> bool:
+    """Whether ``name`` is the business archive skill (labels and title differ from private)."""
+    skill = settings.JEEVES_ARCHIVE_BUSINESS_SKILL
+    return bool(skill) and name == skill
 
 
 def followup_for(name: str) -> str:
     """The follow-up a skill task needs when a person starts it from a suggestion."""
-    archive_skill = settings.JEEVES_ARCHIVE_SKILL
-    return Task.Followup.ARCHIVE_UPLOAD if archive_skill and name == archive_skill else ""
+    skills = {settings.JEEVES_ARCHIVE_SKILL, settings.JEEVES_ARCHIVE_BUSINESS_SKILL} - {""}
+    return Task.Followup.ARCHIVE_UPLOAD if name in skills else ""
 
 
 def _text(value, limit: int) -> str:
@@ -64,9 +80,11 @@ def fields_of(result) -> dict | None:
     return fields if fields["issuer"] else None
 
 
-def title_of(fields: dict) -> str:
-    """ "Private Rechnung · Labor Becker · 03.12.2026": kind, issuer and date, nothing else."""
-    parts = [KIND_LABELS.get(fields.get("kind"), KIND_LABELS["sonstiges"]), fields["issuer"]]
+def title_of(fields: dict, *, business: bool = False) -> str:
+    """ "Private Rechnung · Labor Becker · 03.12.2026" (business: "Bescheid · Finanzamt
+    Landshut · 03.12.2026"): kind, issuer and date, nothing else, no reference or tax number."""
+    labels = BUSINESS_KIND_LABELS if business else KIND_LABELS
+    parts = [labels.get(fields.get("kind"), labels["sonstiges"]), fields["issuer"]]
     if fields.get("document_date"):
         parts.append(date.fromisoformat(fields["document_date"]).strftime("%d.%m.%Y"))
     return " · ".join(parts)
@@ -80,8 +98,13 @@ def apply_archive(task: Task, run) -> bool:
     fields = fields_of(run.result)
     if not isinstance(urn, str) or fields is None:
         return False
+    business = is_business(run.skill)
     source = context.archive_source(
-        urn, title=title_of(fields), fields=fields, run_urn=str(run.urn)
+        urn,
+        title=title_of(fields, business=business),
+        fields=fields,
+        run_urn=str(run.urn),
+        labels=BUSINESS_CONTEXTS if business else context.ARCHIVE_CONTEXTS,
     )
     if source is None:
         return False

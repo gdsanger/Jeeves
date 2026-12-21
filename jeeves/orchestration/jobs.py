@@ -115,6 +115,7 @@ def _run_skill_task(task: Task) -> None:
             skill_authoring.apply_round(task, None)
         raise
     task.run_urn = str(run.urn)
+    archive_failed = False
     if task.followup == Task.Followup.RANK_SUGGESTIONS and run.status == SkillRun.Status.OK:
         service.apply_ranking(task.origin_urn, run.result)
     if task.followup == Task.Followup.QUALIFY_TODO:
@@ -124,7 +125,8 @@ def _run_skill_task(task: Task) -> None:
     if task.followup == Task.Followup.SUPPORT_CASE:
         support.apply_analysis(task, run)
     if task.followup == Task.Followup.ARCHIVE_UPLOAD:
-        archive.apply_archive(task, run)
+        archived = archive.apply_archive(task, run)
+        archive_failed = run.status == SkillRun.Status.OK and not archived
     if task.followup == Task.Followup.AUTHOR_SKILL:
         skill_authoring.apply_round(task, run)
     if task.followup == Task.Followup.MATTER_MAIL:
@@ -133,11 +135,15 @@ def _run_skill_task(task: Task) -> None:
         commitment_candidates.apply_extraction(task, run)
     if task.name == sentry.SKILL and run.status == SkillRun.Status.OK:
         sentry.apply_no_action(task, run)
+    # Extraction worked but nothing was archived (source missing or removed): a failed task.
+    failed = run.status == SkillRun.Status.ERROR or archive_failed
     service.finish_task(
         task,
-        status=Task.Status.FAILED if run.status == SkillRun.Status.ERROR else Task.Status.DONE,
+        status=Task.Status.FAILED if failed else Task.Status.DONE,
         result_status=run.status,
-        error_type=run.error_type if run.status == SkillRun.Status.ERROR else "",
+        error_type=(run.error_type if run.status == SkillRun.Status.ERROR else "archive_failed")
+        if failed
+        else "",
     )
     # An unclear run about a mail or file is worked to its end (ADR 0101).
     casework.autostart(task, run)
