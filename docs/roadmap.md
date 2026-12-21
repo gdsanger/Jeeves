@@ -302,7 +302,7 @@ Milestones group outcomes. Only the dependencies in the backlog block a package.
 2. Let the person associate same-repository PRs by number or URL. Show draft, open, merged or closed without merge for each one.
 3. Keep the last known state and timestamp after failed refreshes.
 
-**Accept when** an existing published issue begins tracking, updates to an associated PR appear in Jeeves and a failed poll preserves the last observed state. [#156](https://github.com/gdsanger/Jeeves/pull/156)
+**Accept when** an existing published issue begins tracking, updates to an associated PR appear in Jeeves and a failed poll preserves the last observed state. [#156](https://github.com/gdsanger/Jeeves/pull/156) · [#157](https://github.com/gdsanger/Jeeves/pull/157)
 
 ### J26 · Hand approved development work to Claude and Codex
 
@@ -313,7 +313,7 @@ Milestones group outcomes. Only the dependencies in the backlog block a package.
 3. Return a verifiable Actions run link and publish the plan, implementation patch or review as a run artifact. Keep publication of code and merging under human control.
 4. Distinguish a definite local refusal from an ambiguous dispatch. Avoid resubmission when a run may already exist.
 
-**Accept when** each stage exposes its exact target before approval, duplicate clicks do not start a second run, approved runs are linked in Jeeves and the workflow outputs the expected artifact.
+**Accept when** each stage exposes its exact target before approval, duplicate clicks do not start a second run, approved runs are linked in Jeeves and the workflow outputs the expected artifact. [#160](https://github.com/gdsanger/Jeeves/pull/160)
 
 ### J27 · Verify improvements after deployment
 
