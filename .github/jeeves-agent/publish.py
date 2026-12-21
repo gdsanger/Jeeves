@@ -46,6 +46,26 @@ def text(path, limit):
     return data if len(data) <= limit else data[:limit] + "\n\n_(gekürzt)_"
 
 
+def ruff_version(lock=Path("uv.lock")):
+    """The ruff version pinned in the base's uv.lock, read before the patch is applied."""
+    found = re.search(r'name = "ruff"\nversion = "([0-9][0-9A-Za-z.+-]{0,40})"', lock.read_text())
+    if not found:
+        raise SystemExit("uv.lock pins no ruff version.")
+    return found.group(1)
+
+
+def tidy(paths, version):
+    """Format and lint-fix the changed Python files, as CI checks them. Claude has no shell in
+    the agent job, so it cannot run ruff itself; ruff only reads the files, it runs none."""
+    files = [p for p in paths if p.endswith(".py") and Path(p).is_file()]
+    if not files:
+        return
+    ruff = ["pipx", "run", f"ruff=={version}"]
+    subprocess.run([*ruff, "check", "--fix", "--quiet", "--", *files], check=False)
+    subprocess.run([*ruff, "format", "--quiet", "--", *files], check=True)
+    run("git", "add", "--", *files)
+
+
 def forbidden(paths):
     return [p for p in paths if p == ".github" or p.startswith(".github/") or p.startswith(".git/")]
 
@@ -70,6 +90,7 @@ def main():
     if remote.returncode == 0:
         raise SystemExit(f"Branch {branch} already exists; nothing is overwritten.")
 
+    version = ruff_version()
     run("git", "apply", "--index", "--whitespace=nowarn", str(patch))
     changed = run("git", "diff", "--cached", "--name-only", "-z", capture=True).split("\0")
     changed = [p for p in changed if p]
@@ -77,6 +98,7 @@ def main():
         raise SystemExit("The patch changes nothing.")
     if blocked := forbidden(changed):
         raise SystemExit("The patch touches protected paths: " + ", ".join(blocked[:10]))
+    tidy(changed, version)
 
     data = api("GET", f"repos/{repo}/issues/{issue}")
     if data.get("number") != issue or "pull_request" in data:

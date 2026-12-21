@@ -27,7 +27,9 @@ Claude Sonnet implements with only file tools and no token. Then, without any mo
 
 - `publish` (contents, issues, pull requests and actions write) checks out the exact base the
   agent worked on, applies the patch with `git apply`, refuses an empty patch or one touching
-  `.github/` or `.git/`, refuses an existing branch, commits as `github-actions[bot]` to the new
+  `.github/` or `.git/`, refuses an existing branch, runs `ruff check --fix` and `ruff format`
+  (the version pinned in `uv.lock`) on the changed Python files because Claude has no shell to
+  do it, commits as `github-actions[bot]` to the new
   branch `jeeves/issue-<n>`, opens a **draft** pull request against `main` ("Closes #n", the
   Claude summary as body), posts the Codex plan as an issue comment and dispatches `ci.yml` on
   the branch (a pull request opened with the workflow token starts no `pull_request` run).
