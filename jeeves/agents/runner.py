@@ -29,7 +29,7 @@ from jeeves.core.urn import URN, InvalidURN
 from jeeves.skills.definition import SkillInvalid, is_disabled
 from jeeves.skills.definition import load as load_skill
 from jeeves.skills.models import SkillRun
-from jeeves.skills.runner import run_skill
+from jeeves.skills.runner import missing_rule_run, run_skill
 
 from . import casework
 from .definition import Agent, AgentInvalid, load
@@ -158,8 +158,11 @@ def _finish(
             unclear=True,
         )
         run.proposal_urn = str(proposal.urn)
-        # A step that ended unclear is the same case: the agent's proposal carries it.
-        approvals.fold(run.step_proposals().filter(status=Proposal.Status.UNCLEAR), into=proposal)
+        # A step that ended unclear is the same case: the agent's proposal carries it. A step
+        # that only lacks a rule target is not unclear, it waits for the person's rule and
+        # stays visible on its own (ADR 0139).
+        steps = run.step_proposals().filter(status=Proposal.Status.UNCLEAR)
+        approvals.fold([p for p in steps if missing_rule_run(p) is None], into=proposal)
     run.save()
     audit.record(
         action="agents.run_finished",

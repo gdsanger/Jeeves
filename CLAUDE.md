@@ -504,7 +504,10 @@ Contract tests that guard these rules are named after the rule
   (ADR 0127).
 - An unclear proposal closes by a person's click as "Erledigt" (`dismissed`) or "Verwerfen"
   (`rejected`). An agent that ends not ok carries its case: unclear proposals of its steps are
-  folded into its proposal by code, pending ones stay (ADR 0051).
+  folded into its proposal by code, pending ones stay (ADR 0051). A proposal that only lacks a
+  rule target (`missing_rule_target`) is never folded: it stays under "Braucht dich" with
+  "Regel fehlt" (link prefilled by code, only `jeeves.orchestration.missing_rules`) and
+  "Neu analysieren" with the same inputs; nothing writes the rule (ADR 0139).
 - Ways forward from an unclear proposal come only from `jeeves.orchestration.unclear`, built by
   code from what the run read: run again with the same inputs and the person's hint (only a
   declared `hint`/`instruction` input, never a target), or a todo; the existing follow-ups

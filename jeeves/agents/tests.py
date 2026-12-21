@@ -1,5 +1,6 @@
 import json
 import tempfile
+from datetime import timedelta
 from pathlib import Path
 
 import yaml
@@ -7,6 +8,7 @@ from cryptography.fernet import Fernet
 from django.contrib.auth import get_user_model
 from django.core.management import CommandError, call_command
 from django.test import TestCase, override_settings
+from django.utils import timezone
 
 from jeeves.agents import runner
 from jeeves.agents.definition import AgentInvalid, lint, load
@@ -248,6 +250,33 @@ class AgentRunnerTests(TempDefinitions):
             agent_proposal.title,
             "mail-butler: Die Mail ist eine automatische Ankündigung ohne Anfrage an Christian.",
         )
+
+    def test_step_missing_a_rule_target_is_not_folded(self):
+        """A missing rule is the person's setup step, not an unclear case (ADR 0139)."""
+        run = self.start()
+        skill_run = SkillRun.objects.create(
+            task_urn="jeeves:task:1",
+            skill="triage",
+            status="error",
+            error_type="missing_rule_target",
+            inputs={"text": "x"},
+            source_urn=str(run.step_urn(0)),
+            on_behalf_of=self.user,
+        )
+        missing = Proposal.objects.create(
+            skill="triage",
+            run_urn=str(skill_run.urn),
+            category="C",
+            title="Issue ohne Projekt",
+            actions=[],
+            status=Proposal.Status.UNCLEAR,
+            on_behalf_of=self.user,
+            expires_at=timezone.now() + timedelta(days=7),
+        )
+        runner.fail(run, "step_limit")
+        missing.refresh_from_db()
+        self.assertEqual(missing.status, Proposal.Status.UNCLEAR)
+        self.assertTrue(Proposal.objects.filter(skill="agent:mail-butler").exists())
 
     def test_pending_step_is_not_folded(self):
         run, _ = self.drive([step(), envelope(), finish("unclear", "Nicht sicher.")])
