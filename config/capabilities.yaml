@@ -49,6 +49,14 @@ capabilities:
     description: Read available evidence, explain what is missing and propose a next step.
     implementation: [jeeves/orchestration/casework.py]
     agents: [case-worker]
+  - id: triage-sentry-errors
+    label: Triage and close handled Sentry errors
+    description: On Analysieren, close an expected, handled user error such as a rejected login as nothing to do, without proposals or external writes.
+    implementation: [jeeves/orchestration/sentry.py]
+    skills: [sentry-to-agira]
+    tools:
+      - connection: {slug: sentry}
+        requires: {search_issues: read, get_issue_details: read}
   - id: research-web
     label: Research on the web
     description: Search for sources, read relevant pages and compile findings with references.

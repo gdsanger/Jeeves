@@ -27,18 +27,23 @@ code), approved by that click. A regression brings the error back as a new notic
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
+from datetime import timezone as dt_timezone
 
 from django.db import transaction
+from django.utils import timezone
 
 from jeeves.agents import code_research
 from jeeves.approvals import service as approvals
 from jeeves.approvals.models import Proposal
+from jeeves.audit import service as audit
 from jeeves.connections.models import Connection, Tool
+from jeeves.core.urn import URN, InvalidURN
 from jeeves.skills.models import SkillRun
 
 from . import support
 from .models import Notice, SupportCase, Task
-from .notices import SENTRY_SHORT_ID_RE, SENTRY_SKILL, dismiss
+from .notices import REOPENED_KEY, SENTRY_SHORT_ID_RE, SENTRY_SKILL, dismiss
 from .service import OfferError, submit
 
 SKILL = SENTRY_SKILL
@@ -50,12 +55,80 @@ def analysis_of(notice: Notice) -> Task | None:
     short_id = (notice.data or {}).get("short_id")
     if notice.source != SOURCE or not short_id:
         return None
+    tasks = Task.objects.filter(kind=Task.Kind.SKILL, name=SKILL, inputs__sentry_issue=short_id)
+    since = _reopened_at(notice)
+    if since is not None:
+        # The issue came back after a regression: earlier analyses belong to the old case.
+        tasks = tasks.filter(created_at__gte=since)
     return (
-        Task.objects.filter(kind=Task.Kind.SKILL, name=SKILL, inputs__sentry_issue=short_id)
-        .exclude(status__in=(Task.Status.FAILED, Task.Status.CANCELLED))
+        tasks.exclude(status__in=(Task.Status.FAILED, Task.Status.CANCELLED))
         .order_by("-created_at")
         .first()
     )
+
+
+def _reopened_at(notice: Notice) -> datetime | None:
+    value = (notice.data or {}).get(REOPENED_KEY)
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=dt_timezone.utc)
+
+
+NO_ACTION_DISMISSAL = "orchestration.notice_dismissed_no_action"
+
+
+def apply_no_action(task: Task, run: SkillRun) -> bool:
+    """A verified "nothing to do" run closes the notice locally; returns whether it dismissed.
+
+    One transaction under the notice's row lock: the notice is found by the task's notice URN
+    (the person's own, Sentry), a notice that came back after the task started is left alone
+    (a stale worker), and a delivery twice records one dismissal. Nothing is written to Sentry
+    or Agira; the audit entry names Jeeves' skill, on behalf of the person.
+    """
+    result = run.result if isinstance(run.result, dict) else {}
+    if result.get("disposition") != "no_action" or run.status != SkillRun.Status.OK:
+        return False
+    if run.proposal_urn:
+        return False
+    try:
+        parsed = URN.parse(task.origin_urn)
+    except InvalidURN:
+        return False
+    if (parsed.system, parsed.type) != ("jeeves", "notice") or not parsed.id.isdigit():
+        return False
+    with transaction.atomic():
+        notice = (
+            Notice.objects.select_for_update()
+            .filter(pk=int(parsed.id), source=SOURCE, on_behalf_of=task.on_behalf_of)
+            .first()
+        )
+        if notice is None or notice.resolved_at is not None:
+            return False
+        if (notice.data or {}).get("short_id") != (task.inputs or {}).get("sentry_issue"):
+            return False
+        reopened = _reopened_at(notice)
+        if reopened is not None and reopened > task.created_at:
+            return False
+        if notice.dismissed_at is not None:
+            return False
+        notice.dismissed_at = timezone.now()
+        notice.save(update_fields=["dismissed_at"])
+        audit.record(
+            action=NO_ACTION_DISMISSAL,
+            on_behalf_of=task.on_behalf_of,
+            object_urn=notice.urn,
+            skill=SKILL,
+            details={
+                "source": SOURCE,
+                "run": str(run.urn),
+                "reason_code": str(result.get("reason_code", ""))[:50],
+            },
+        )
+    return True
 
 
 def inputs_for(notice: Notice) -> dict:

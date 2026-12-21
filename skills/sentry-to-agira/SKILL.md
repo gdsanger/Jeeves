@@ -37,6 +37,15 @@ Write:
   the Sentry project or the stack trace. Jeeves' rules pick the Agira project from the Sentry
   project; this field is only for display.
 
+**Nothing to do.** If the <sentry_issue> details show that the error is an expected, handled
+user error, answer with status "ok" and only `disposition: "no_action"` plus a `reason_code`
+(currently only `invalid_credentials`: a login rejected because of wrong credentials; handled
+in the code, not a crash). Leave title, description and product out. Jeeves checks the claim
+against the details itself and keeps the case visible if they do not support it. Never use it
+when the error may be an outage (authentication backend down, timeout, 5xx), when the details
+do not say the error was handled, or when the issue groups events of different kinds. For an
+actionable error write the issue as above (`disposition: "propose"` or leave it out).
+
 Use status "unclear" if the Sentry details are missing (the section says they could not be
 read) or the error is not actionable (e.g. a client aborted a request, a known third-party
 outage). Explain why in the reasoning.

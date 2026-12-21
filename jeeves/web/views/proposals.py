@@ -634,7 +634,11 @@ def notice_analyse(request, pk: int):
         _offer_problem(request, exc)
     else:
         messages.success(
-            request, _("Sehr wohl, ich analysiere den Fehler. Der Vorschlag kommt in den Eingang.")
+            request,
+            _(
+                "Sehr wohl, ich analysiere den Fehler. Ist nichts zu tun, schließe ich den "
+                "Hinweis selbst ab; sonst kommt der Vorschlag in den Eingang."
+            ),
         )
     return redirect("web:home")
 

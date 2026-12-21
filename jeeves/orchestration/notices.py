@@ -782,6 +782,9 @@ def watch_ready(watch: Watch) -> bool:
     return _callable_read_tool(watch) is not None
 
 
+REOPENED_KEY = "reopened_at"
+
+
 def apply(
     watch: Watch, found: list[NoticeData], *, on_behalf_of, complete: bool = True
 ) -> tuple[int, int]:
@@ -801,12 +804,18 @@ def apply(
             )
             reopened = notice.resolved_at is not None
             opened += created or reopened
+            previous_reopen = (notice.data or {}).get(REOPENED_KEY)
             notice.title = data.title
             notice.reason = data.reason
             notice.detail = data.detail
             notice.url = data.url
             notice.links = data.links
             notice.data = data.data
+            # When it came back, kept across polls: work started before cannot dismiss it.
+            if reopened:
+                notice.data = {**data.data, REOPENED_KEY: now.isoformat()}
+            elif previous_reopen:
+                notice.data = {**data.data, REOPENED_KEY: previous_reopen}
             notice.last_seen_at = now
             if reopened:
                 notice.dismissed_at = None  # back after being resolved: a new situation
@@ -814,9 +823,12 @@ def apply(
             notice.save()
         resolved = 0
         if complete:
+            # Lock the notices a worker may be dismissing, so it sees the resolution.
+            stale = Notice.objects.select_for_update().filter(
+                source=watch.source, resolved_at__isnull=True
+            )
             resolved = (
-                Notice.objects.filter(source=watch.source, resolved_at__isnull=True)
-                .exclude(key__in=keys)
+                Notice.objects.filter(pk__in=[n.pk for n in stale.exclude(key__in=keys)])
                 .update(resolved_at=now)
             )
     return opened, resolved

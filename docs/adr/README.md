@@ -144,3 +144,4 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0071](0071-mail-files-in-the-context.md) | Uploaded mail files (.eml, .msg) are read into the context by code | Accepted |
 | [0138](0138-roadmap-reconciliation-from-development-evidence.md) | The roadmap evidence table is reconciled from explicit mappings and verified evidence, as a reviewed patch | Accepted |
 | [0139](0139-one-click-implements-an-improvement-as-a-draft-pr.md) | One click implements an improvement as a draft pull request | Accepted |
+| [0140](0140-analysis-closes-handled-sentry-errors-locally.md) | The Sentry analysis closes handled user errors locally as "nothing to do" | Accepted |

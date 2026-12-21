@@ -110,7 +110,84 @@ def _result_text(result: ToolResult) -> str:
     return "\n\n".join(result.texts)
 
 
-def sentry_issue(inputs: dict, *, on_behalf_of, contexts=(), skill: str = "") -> str:
+# The structured ``get_issue_details`` answer of a run, kept only until the runner has checked a
+# "nothing to do" claim against it (the same response the prompt was built from).
+_SENTRY_EVIDENCE: dict[str, object] = {}
+
+NO_ACTION_SKILL = "sentry-to-agira"
+NO_ACTION_REASONS = {
+    # reason code -> words the issue details must contain for the claim to be supported
+    "invalid_credentials": (
+        "invalid credentials",
+        "invalid_credentials",
+        "invalid login",
+        "invalid username or password",
+        "incorrect password",
+        "wrong password",
+        "bad credentials",
+        "ungültige anmeldedaten",
+    ),
+}
+_EVIDENCE_DEPTH = 8
+
+
+def _structured_of(result: ToolResult):
+    if result.structured is not None:
+        return result.structured
+    values = []
+    for text in result.texts:
+        try:
+            values.append(json.loads(text))
+        except ValueError:
+            continue
+    return values[0] if len(values) == 1 else None
+
+
+def take_sentry_evidence(run_urn):
+    """The structured issue details read for this run (once), or ``None``."""
+    return _SENTRY_EVIDENCE.pop(str(run_urn), None)
+
+
+def _handled_flags(node, flags: list[bool], levels: list[str], depth: int = 0) -> None:
+    if depth > _EVIDENCE_DEPTH:
+        return
+    if isinstance(node, dict):
+        if isinstance(node.get("handled"), bool):
+            flags.append(node["handled"])
+        if node.get("key") == "handled":
+            # A tag: the issue-wide distribution (topValues) or a single value.
+            values = [v.get("value") for v in node.get("topValues") or [] if isinstance(v, dict)]
+            values.append(node.get("value"))
+            flags.extend(str(v).lower() in ("yes", "true") for v in values if v not in (None, ""))
+        if isinstance(node.get("level"), str):
+            levels.append(node["level"].lower())
+        for value in node.values():
+            _handled_flags(value, flags, levels, depth + 1)
+    elif isinstance(node, list):
+        for value in node:
+            _handled_flags(value, flags, levels, depth + 1)
+
+
+def no_action_supported(evidence, reason_code) -> bool:
+    """Whether the issue details back a model's "nothing to do" claim (code decides, never the
+    model). Every ``handled`` flag found must be true (none unhandled, so no mixed group), at
+    least one must exist, the level must not be fatal and the details must contain wording that
+    fits the reason code. Anything else keeps the case visible."""
+    words = NO_ACTION_REASONS.get(reason_code) if isinstance(reason_code, str) else None
+    if not words or evidence is None:
+        return False
+    flags: list[bool] = []
+    levels: list[str] = []
+    _handled_flags(evidence, flags, levels)
+    if not flags or not all(flags) or "fatal" in levels:
+        return False
+    text = json.dumps(evidence, ensure_ascii=False, default=str).lower()
+    return any(word in text for word in words)
+
+
+def sentry_issue(
+    inputs: dict, *, on_behalf_of, contexts=(), skill: str = "", run_urn=None
+) -> str:
     short_id = inputs.get("sentry_issue")
     if not isinstance(short_id, str) or not short_id:
         return ""
@@ -120,6 +197,10 @@ def sentry_issue(inputs: dict, *, on_behalf_of, contexts=(), skill: str = "") ->
     if isinstance(organization, str) and organization:
         arguments["organizationSlug"] = organization
     answer = _call(SENTRY_CONNECTION, SENTRY_TOOL, arguments, on_behalf_of)
+    if run_urn is not None and not isinstance(answer, str):
+        evidence = _structured_of(answer)
+        if evidence is not None:
+            _SENTRY_EVIDENCE[str(run_urn)] = evidence
     body = (
         _shorten(_result_text(answer), SENTRY_MAX_CHARS)
         if not isinstance(answer, str)
@@ -461,6 +542,8 @@ def sections(
         extra = {}
         if name in RUN_BUILDERS:
             extra = {"task_urn": task_urn, "trusted_inputs": trusted_inputs, "run_urn": run_urn}
+        elif name == "sentry_issue":
+            extra = {"run_urn": run_urn}
         parts.append(
             BUILDERS[name](
                 inputs, on_behalf_of=on_behalf_of, contexts=contexts, skill=skill, **extra

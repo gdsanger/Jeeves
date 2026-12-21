@@ -37,6 +37,7 @@ from . import (
     notices,
     push,
     reconcile,
+    sentry,
     service,
     skill_authoring,
     support,
@@ -130,6 +131,8 @@ def _run_skill_task(task: Task) -> None:
         matter_writing.apply_mail(task, run)
     if task.followup == Task.Followup.EXTRACT_COMMITMENTS:
         commitment_candidates.apply_extraction(task, run)
+    if task.name == sentry.SKILL and run.status == SkillRun.Status.OK:
+        sentry.apply_no_action(task, run)
     service.finish_task(
         task,
         status=Task.Status.FAILED if run.status == SkillRun.Status.ERROR else Task.Status.DONE,
