@@ -82,6 +82,20 @@ def api_schema(schema):
     return cleaned
 
 
+def error_detail(exc: anthropic.APIStatusError) -> str:
+    """The API's own explanation of a refused request: error type, message and request id."""
+    body = exc.body if isinstance(exc.body, dict) else {}
+    error = body.get("error") if isinstance(body.get("error"), dict) else body
+    kind = error.get("type") if isinstance(error.get("type"), str) else ""
+    message = error.get("message") if isinstance(error.get("message"), str) else ""
+    message = " ".join((message or str(exc.message or "")).split())
+    parts = [f"{kind}: {message}" if kind else message]
+    request_id = getattr(exc, "request_id", None)
+    if isinstance(request_id, str) and request_id:
+        parts.append(f"(request {request_id})")
+    return " ".join(p for p in parts if p)
+
+
 def _message(message: Message) -> dict:
     """Plain text, or content blocks with the attachments first (images and PDFs)."""
     if not message.attachments:
@@ -148,7 +162,9 @@ class AnthropicProvider:
             with self.client.beta.messages.stream(**params) as stream:
                 message = stream.get_final_message()
         except anthropic.APIStatusError as exc:
-            raise ProviderError(str(exc), error_type=f"http_{exc.status_code}") from exc
+            raise ProviderError(
+                str(exc), error_type=f"http_{exc.status_code}", detail=error_detail(exc)
+            ) from exc
         except anthropic.APIConnectionError as exc:
             raise ProviderError(str(exc), error_type="connection") from exc
         u = message.usage

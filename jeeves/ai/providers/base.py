@@ -50,13 +50,29 @@ class Message:
     attachments: tuple[Attachment, ...] = ()
 
 
-class ProviderError(Exception):
-    """A provider call failed. ``error_type`` is safe to log (no content)."""
+ERROR_DETAIL_MAX = 500
 
-    def __init__(self, message: str, *, error_type: str = "", usage: Usage | None = None):
+
+class ProviderError(Exception):
+    """A provider call failed. ``error_type`` is safe to log (no content).
+
+    ``detail`` is the provider's own explanation of a refused request (its error type, message
+    and request id), cut to ``ERROR_DETAIL_MAX``: what a person needs to see why a call was
+    refused (e.g. which part of the schema the API rejects). It is built from the provider's
+    error answer only, never from our request."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        error_type: str = "",
+        usage: Usage | None = None,
+        detail: str = "",
+    ):
         super().__init__(message)
         self.error_type = error_type or type(self).__name__
         self.usage = usage or Usage()
+        self.detail = (detail or "")[:ERROR_DETAIL_MAX]
 
 
 class ProviderRefusal(ProviderError):

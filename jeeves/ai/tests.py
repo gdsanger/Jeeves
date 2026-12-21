@@ -94,6 +94,23 @@ class GatewayTests(TestCase):
         statuses = sorted(AiCall.objects.values_list("status", flat=True))
         self.assertEqual(statuses, ["error", "refused"])
 
+    def test_refused_call_keeps_the_providers_explanation(self):
+        """Regression: a bare ``http_400`` said nothing about why the API refused the call."""
+        price()
+        refused = ProviderError(
+            "x", error_type="http_400", detail="invalid_request_error: schema " + "x" * 600
+        )
+        urn = "jeeves:skill-run:7"
+        with override_provider("fake", FakeProvider(error=refused)):
+            with self.assertRaises(GatewayError):
+                gateway.complete(CHOICE, system="", messages=HELLO, run_urn=urn)
+        call = AiCall.objects.get()
+        self.assertTrue(call.error_detail.startswith("invalid_request_error: schema"))
+        self.assertEqual(len(call.error_detail), 500)
+        self.assertEqual(
+            gateway.error_details([urn, "", "jeeves:skill-run:8"]), {urn: call.error_detail}
+        )
+
     def test_structured_output_parses_json(self):
         price()
         with override_provider("fake", FakeProvider(text='{"status": "ok"}')) as fake:
@@ -198,6 +215,28 @@ class AnthropicAdapterTests(TestCase):
         self.assertNotIn("anyOf", branches[0])
         self.assertEqual(set(branches[0]["properties"]), {"title", "reason_code"})
         self.assertIn("anyOf", result)  # caller's copy intact, code still validates it
+
+    def test_api_error_carries_the_apis_message(self):
+        import anthropic
+        import httpx
+
+        request = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
+        response = httpx.Response(400, request=request, headers={"request-id": "req_1"})
+        body = {
+            "type": "error",
+            "error": {"type": "invalid_request_error", "message": "output_config.format:\n bad"},
+        }
+        client = mock.MagicMock()
+        client.beta.messages.stream.side_effect = anthropic.BadRequestError(
+            "bad", response=response, body=body
+        )
+        with self.assertRaises(ProviderError) as ctx:
+            AnthropicProvider(client=client).complete(self.request())
+        self.assertEqual(ctx.exception.error_type, "http_400")
+        self.assertEqual(
+            ctx.exception.detail,
+            "invalid_request_error: output_config.format: bad (request req_1)",
+        )
 
     def test_no_fallbacks_for_models_without_support(self):
         params = AnthropicProvider(client=mock.Mock()).build_params(

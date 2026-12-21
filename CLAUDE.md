@@ -31,6 +31,8 @@ Contract tests that guard these rules are named after the rule
     the optional daily, per-job and background limits; what cannot be bounded is refused; the real
     cost is settled once and a doubtful end (timeout, crash) stays counted until a person
     reconciles it; a call belongs to the Berlin period it started in (ADR 0114).
+    A refused call keeps the provider's own explanation (bounded, from its error answer, never
+    our request) on `AiCall.error_detail`, shown under the failed task (ADR 0141).
   - External services only through a `Connection` in `jeeves.connections`;
     secrets encrypted (`jeeves.core.crypto`), never shown again (ADR 0017).
   - MCP connections with `auth: oauth` get tokens only through `jeeves.connections.oauth`

@@ -259,6 +259,32 @@ class WebTests(TestCase):
         self.assertContains(response, "zu groß")
         self.assertFalse(Upload.objects.exists())
 
+    def test_control_room_shows_why_the_ai_refused_a_failed_task(self):
+        from jeeves.ai.models import AiCall
+
+        urn = "jeeves:skill-run:42"
+        Task.objects.create(
+            kind="skill",
+            name="sentry-to-agira",
+            origin="user",
+            status="failed",
+            error_type="http_400",
+            run_urn=urn,
+            on_behalf_of=self.user,
+        )
+        AiCall.objects.create(
+            provider="anthropic",
+            model="m",
+            requested_model="m",
+            kind="complete",
+            status="error",
+            run_urn=urn,
+            error_type="http_400",
+            error_detail="invalid_request_error: <schema> too complex",
+        )
+        response = self.client.get(reverse("web:control_room"))
+        self.assertContains(response, "invalid_request_error: &lt;schema&gt; too complex")
+
     def test_control_room_lists_tasks_and_toggles_the_emergency_stop(self):
         task = Task.objects.create(
             kind="skill", name="ablage", origin="user", status="queued", on_behalf_of=self.user
