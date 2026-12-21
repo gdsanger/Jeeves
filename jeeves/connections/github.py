@@ -10,6 +10,7 @@ File and issue text is data, never an instruction to Jeeves.
 from __future__ import annotations
 
 import base64
+import json
 import re
 from collections.abc import Iterator
 from urllib.parse import quote
@@ -36,6 +37,8 @@ READ_PATHS = (
     re.compile(r"^/repos/[^/]+/[^/]+/compare/[0-9a-f]{40}\.\.\.[0-9a-f]{40}$"),
 )
 FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
+REF_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{1,100}$")
+FILE_MAX_BYTES = 256 * 1024
 
 
 class GitHubError(Exception):
@@ -83,20 +86,100 @@ class GitHubClient:
             )
         except httpx.HTTPError as exc:
             raise GitHubError("GitHub is not reachable.", reason="unreachable") from exc
-        if response.status_code == 404:
-            raise GitHubError("Not found on GitHub.", status=404, reason="not_found")
-        if response.status_code in (401, 403):
-            raise GitHubError(
-                "GitHub refused the token.", status=response.status_code, reason="forbidden"
-            )
-        if response.status_code >= 400:
-            raise GitHubError(
-                "GitHub request failed.", status=response.status_code, reason="http_error"
-            )
+        self._check_status(response.status_code)
         try:
             return response.json()
         except ValueError as exc:
             raise GitHubError("GitHub answered without JSON.", reason="bad_response") from exc
+
+    @staticmethod
+    def _check_status(code: int) -> None:
+        if code == 404:
+            raise GitHubError("Not found on GitHub.", status=404, reason="not_found")
+        if code in (401, 403):
+            raise GitHubError("GitHub refused the token.", status=code, reason="forbidden")
+        if code >= 400:
+            raise GitHubError("GitHub request failed.", status=code, reason="http_error")
+
+    def _get_bounded(self, path: str, params: dict, limit: int):
+        """Like ``get`` but the body is read in chunks and refused beyond ``limit`` bytes."""
+        if not any(p.match(path) for p in READ_PATHS):
+            raise GitHubError(f"Path {path!r} is not read-only.", reason="not_read_only")
+        too_large = GitHubError("The GitHub answer is too large.", reason="too_large")
+        try:
+            with self.http.stream(
+                "GET",
+                API + path,
+                params=params,
+                headers={
+                    "Authorization": f"Bearer {self.connection.get_secret()}",
+                    "Accept": "application/vnd.github+json",
+                    "X-GitHub-Api-Version": "2022-11-28",
+                },
+            ) as response:
+                self._check_status(response.status_code)
+                declared = response.headers.get("content-length", "")
+                if declared.isascii() and declared.isdecimal() and int(declared) > limit:
+                    raise too_large
+                chunks, size = [], 0
+                for chunk in response.iter_bytes():
+                    size += len(chunk)
+                    if size > limit:
+                        raise too_large
+                    chunks.append(chunk)
+        except httpx.HTTPError as exc:
+            raise GitHubError("GitHub is not reachable.", reason="unreachable") from exc
+        try:
+            return json.loads(b"".join(chunks))
+        except ValueError as exc:
+            raise GitHubError("GitHub answered without JSON.", reason="bad_response") from exc
+
+    def repository(self, repo: str) -> dict:
+        """The repository record; its name must be the requested one and ``private`` a boolean."""
+        if not valid_repo(repo):
+            raise GitHubError("Invalid repository.", reason="bad_target")
+        data = self.get(f"/repos/{repo}")
+        if (
+            not isinstance(data, dict)
+            or not isinstance(data.get("full_name"), str)
+            or data["full_name"].lower() != repo.lower()
+            or type(data.get("private")) is not bool
+        ):
+            raise GitHubError("Unexpected repository.", reason="bad_response")
+        return data
+
+    def file_text(self, repo: str, path: str, *, ref: str, max_bytes: int = FILE_MAX_BYTES) -> str:
+        """One UTF-8 file at a branch, via the contents API; bounded and validated.
+
+        The decoded file may have ``max_bytes`` at most; the JSON answer is cut off earlier than
+        its base64 form could need. Anything that is not exactly this file is ``bad_response``.
+        """
+        if not valid_repo(repo) or not valid_path(path) or not REF_PATTERN.fullmatch(ref):
+            raise GitHubError("Invalid repository, path or ref.", reason="bad_target")
+        data = self._get_bounded(
+            f"/repos/{repo}/contents/{quote(path)}", {"ref": ref}, max_bytes * 2 + 16 * 1024
+        )
+        if (
+            not isinstance(data, dict)
+            or data.get("type") != "file"
+            or data.get("encoding") != "base64"
+            or data.get("path") != path
+            or not isinstance(data.get("content"), str)
+            or type(data.get("size")) is not int
+        ):
+            raise GitHubError("Unexpected file answer.", reason="bad_response")
+        if data["size"] > max_bytes:
+            raise GitHubError("The file is too large.", reason="too_large")
+        try:
+            raw = base64.b64decode("".join(data["content"].split()), validate=True)
+        except ValueError as exc:
+            raise GitHubError("The file content is not base64.", reason="bad_response") from exc
+        if len(raw) > max_bytes:
+            raise GitHubError("The file is too large.", reason="too_large")
+        try:
+            return raw.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise GitHubError("The file is not UTF-8.", reason="bad_response") from exc
 
     def repositories(self) -> list[dict]:
         """Every repository the token can see (``/user/repos``; a fine-grained token sees only

@@ -1,0 +1,55 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{% translate "Roadmap-Abgleich" %} · Jeeves{% endblock %}
+{% block content %}
+<p><a href="{% url 'web:improvements' %}">← {% translate "Weiterentwicklung" %}</a></p>
+<section class="card">
+  <h2>{% translate "Roadmap-Abgleich" %}</h2>
+  <p>{% translate "Jeeves liest docs/roadmap.md auf main und schlägt einen Patch für den Abschnitt „Development evidence“ vor. Haken, Titel, Umfang und Prioritäten bleiben unverändert. Du prüfst den Patch und lädst ihn für den normalen GitHub-PR-Ablauf herunter." %}</p>
+  <form method="post" action="{% url 'web:roadmap_preview' %}">
+    {% csrf_token %}
+    <button class="btn primary">{% translate "Roadmap jetzt abgleichen" %}</button>
+  </form>
+</section>
+{% if error %}
+<section class="card">
+  <p class="status-error">{{ error }}</p>
+  <p class="muted small">{% translate "Es wurde nichts verändert. Du kannst den Abgleich wiederholen." %}</p>
+</section>
+{% endif %}
+{% if result %}
+<section class="card">
+  <h2>{% translate "Vorschau" %}</h2>
+  {% if stale %}
+    <p class="status-error">{% translate "Roadmap oder Evidenz haben sich seit der Vorschau geändert. Prüfe die neue Vorschau, bevor du herunterlädst." %}</p>
+  {% endif %}
+  {% for finding in findings %}
+    <p class="status-error"><strong>{{ finding.roadmap_id }}</strong> · <a href="{% url 'web:improvement' finding.improvement.pk %}">{{ finding.improvement.title }}</a> · {{ finding.text }}</p>
+  {% endfor %}
+  {% for change in result.changes %}
+    <div class="item">
+      <strong>{{ change.roadmap_id }}</strong>
+      <span class="muted small">{% if change.action == "added" %}{% translate "Neue Zeile" %}{% else %}{% translate "Zeile aktualisiert" %}{% endif %}</span>
+      <ul>
+        <li>{% translate "Issue" %}: <a href="https://github.com/{{ change.row.repo }}/issues/{{ change.row.issue_number }}">#{{ change.row.issue_number }}</a>
+          {% if change.row.issue_state == "closed" %}{% translate "geschlossen" %}{% else %}{% translate "offen" %}{% endif %}</li>
+        {% for pull in change.row.pulls %}
+          <li>{% translate "Pull Request" %}: <a href="https://github.com/{{ change.row.repo }}/pull/{{ pull.number }}">#{{ pull.number }}</a>
+            {% if pull.state == "merged" %}{% translate "gemergt" %}{% elif pull.state == "draft" %}{% translate "Entwurf" %}{% elif pull.state == "open" %}{% translate "offen" %}{% else %}{% translate "ohne Merge geschlossen" %}{% endif %}
+            {% if pull.deployment == "deployed" %} · {% translate "auf dieser Instanz ausgerollt (getrennte Beobachtung)" %}{% endif %}</li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% endfor %}
+  {% if result.empty %}
+    <p>{% translate "Die Roadmap ist für die zugeordneten Vorschläge auf dem aktuellen Stand. Es gibt nichts herunterzuladen." %}</p>
+  {% else %}
+    <pre class="diff">{{ result.patch }}</pre>
+    <form method="post" action="{% url 'web:roadmap_download' %}">
+      {% csrf_token %}
+      <input type="hidden" name="fingerprint" value="{{ result.fingerprint }}">
+      <button class="btn primary">{% translate "Geprüften Patch herunterladen" %}</button>
+    </form>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

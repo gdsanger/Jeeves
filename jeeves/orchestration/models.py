@@ -1882,12 +1882,21 @@ class ImprovementProposal(models.Model):
         _("Status"), max_length=12, choices=Status.choices, default=Status.DRAFT
     )
     revision = models.PositiveIntegerField(default=1)
+    # The owner's explicit roadmap ID (``J28``, ADR 0138). Blank means "not mapped".
+    roadmap_id = models.CharField(_("Roadmap-ID"), max_length=3, blank=True, default="")
     decided_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ["-updated_at", "-pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["on_behalf_of", "roadmap_id"],
+                condition=~models.Q(roadmap_id=""),
+                name="improvement_roadmap_id_once",
+            )
+        ]
 
     def __str__(self):
         return self.title

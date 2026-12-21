@@ -1,7 +1,8 @@
 {% extends "web/base.html" %}{% load i18n %}
 {% block title %}{% translate "Weiterentwicklung" %} · Jeeves{% endblock %}
 {% block content %}
-<p><a href="{% url 'web:capability_gaps' %}">{% translate "Gesammelte Funktionslücken" %}</a></p>
+<p><a href="{% url 'web:capability_gaps' %}">{% translate "Gesammelte Funktionslücken" %}</a> ·
+  <a href="{% url 'web:roadmap_sync' %}">{% translate "Roadmap-Abgleich" %}</a></p>
 <section class="card">
   <h2>{% translate "Verbesserungsvorschläge" %}</h2>
   <form method="get" class="btns">

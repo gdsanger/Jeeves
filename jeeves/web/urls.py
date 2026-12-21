@@ -153,6 +153,22 @@ urlpatterns = [
         improvements.prepare_issue,
         name="improvement_issue_prepare",
     ),
+    path("weiterentwicklung/roadmap-abgleich/", improvements.roadmap_sync, name="roadmap_sync"),
+    path(
+        "weiterentwicklung/roadmap-abgleich/vorschau/",
+        improvements.roadmap_preview,
+        name="roadmap_preview",
+    ),
+    path(
+        "weiterentwicklung/roadmap-abgleich/download/",
+        improvements.roadmap_download,
+        name="roadmap_download",
+    ),
+    path(
+        "weiterentwicklung/<int:pk>/roadmap-id/",
+        improvements.map_roadmap,
+        name="improvement_roadmap_id",
+    ),
     path("weiterentwicklung/<int:pk>/pruefplan/", improvements.save_plan, name="improvement_plan"),
     path("weiterentwicklung/<int:pk>/agent/", improvements.prepare_agent, name="improvement_agent"),
     path("weiterentwicklung/<int:pk>/pull/", improvements.link_pull, name="improvement_pull_link"),
