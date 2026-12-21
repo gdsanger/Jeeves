@@ -16,7 +16,7 @@ from jeeves.orchestration import (
     improvement_tracking,
     improvements,
 )
-from jeeves.orchestration.models import ImprovementProposal
+from jeeves.orchestration.models import ImprovementProposal, ImprovementVerificationPlan
 
 
 class ReviewForm(forms.Form):
@@ -30,6 +30,30 @@ class ReviewForm(forms.Form):
         required=False,
         label=gettext_lazy("Gewünschtes Ergebnis"),
         widget=forms.Textarea(attrs={"rows": 4}),
+    )
+
+
+class PlanForm(forms.Form):
+    revision = forms.IntegerField(min_value=0, max_value=2**31 - 1, widget=forms.HiddenInput)
+    expected_outcome = forms.CharField(
+        max_length=improvements.PLAN_FIELDS["expected_outcome"],
+        label=gettext_lazy("Erwartetes Ergebnis"),
+        widget=forms.Textarea(attrs={"rows": 3}),
+    )
+    verification_check = forms.CharField(
+        max_length=improvements.PLAN_FIELDS["verification_check"],
+        label=gettext_lazy("Konkrete Prüfung"),
+        widget=forms.Textarea(attrs={"rows": 3}),
+    )
+    baseline = forms.CharField(
+        max_length=improvements.PLAN_FIELDS["baseline"],
+        label=gettext_lazy("Ausgangswert"),
+        widget=forms.Textarea(attrs={"rows": 3}),
+    )
+    observation_window = forms.CharField(
+        max_length=improvements.PLAN_FIELDS["observation_window"],
+        label=gettext_lazy("Beobachtungszeitraum"),
+        help_text=gettext_lazy("Etwa 14 Tage nach der Bereitstellung"),
     )
 
 
@@ -104,6 +128,57 @@ def detail(request, pk):
                     return redirect("web:improvement", pk=pk)
             else:
                 return redirect("web:improvement", pk=pk)
+    return _render(request, proposal, form, _plan_form(proposal))
+
+
+def _plan_initial(proposal):
+    plan = ImprovementVerificationPlan.objects.filter(improvement=proposal).first()
+    if plan is None:
+        return {"revision": 0}
+    return {
+        "revision": plan.revision,
+        **{name: getattr(plan, name) for name in improvements.PLAN_FIELDS},
+    }
+
+
+def _plan_form(proposal, data=None):
+    return PlanForm(data, initial=_plan_initial(proposal), prefix="plan")
+
+
+@login_required
+@require_POST
+def save_plan(request, pk):
+    proposal = get_object_or_404(
+        improvements.list_for(request.user).select_related("assessment"), pk=pk
+    )
+    plan_form = _plan_form(proposal, request.POST)
+    if plan_form.is_valid():
+        data = plan_form.cleaned_data
+        try:
+            improvements.save_verification_plan(
+                pk,
+                user=request.user,
+                expected_revision=data["revision"],
+                **{name: data[name] for name in improvements.PLAN_FIELDS},
+            )
+        except improvements.ReviewError as exc:
+            if str(exc) == "unknown":
+                raise Http404 from exc
+            if str(exc) == "invalid":
+                plan_form.add_error(None, _("Prüfe die Angaben zum Prüfplan."))
+            else:
+                messages.error(
+                    request,
+                    _("Der Prüfplan hat sich geändert. Prüfe die zuletzt gespeicherten Werte."),
+                )
+                return redirect("web:improvement", pk=pk)
+        else:
+            messages.success(request, _("Der Prüfplan wurde gespeichert."))
+            return redirect("web:improvement", pk=pk)
+    return _render(request, proposal, ReviewForm(initial=_initial(proposal)), plan_form)
+
+
+def _render(request, proposal, form, plan_form):
     basis = improvements.evidence_basis(proposal)
     issue = improvement_issues.state(proposal)
     return render(
@@ -113,6 +188,7 @@ def detail(request, pk):
             "nav": "improvements",
             "proposal": proposal,
             "form": form,
+            "plan_form": plan_form,
             "reviewable": proposal.status in ImprovementProposal.REVIEWABLE,
             "can_reopen": issue["status"] not in improvement_issues.BLOCKING,
             "issue": issue,
@@ -122,7 +198,7 @@ def detail(request, pk):
             "issue_approved": proposal.status == ImprovementProposal.Status.APPROVED,
             **basis,
         },
-        status=400 if form.errors else 200,
+        status=400 if form.errors or plan_form.errors else 200,
     )
 
 

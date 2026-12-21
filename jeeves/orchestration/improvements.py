@@ -9,7 +9,7 @@ from jeeves.audit import service as audit
 from . import capability_assessments as assessments
 from . import capability_observations as observations
 from . import improvement_issues
-from .models import CapabilityGap, ImprovementProposal, Task
+from .models import CapabilityGap, ImprovementProposal, ImprovementVerificationPlan, Task
 
 Status = ImprovementProposal.Status
 ACTIONS = {
@@ -111,6 +111,49 @@ def review(pk, *, user, expected_revision, action, title="", brief=""):
     )
     _audit(proposal, user, action, previous)
     return proposal
+
+
+PLAN_FIELDS = {
+    "expected_outcome": 2000,
+    "verification_check": 2000,
+    "baseline": 2000,
+    "observation_window": 200,
+}
+
+
+@transaction.atomic
+def save_verification_plan(pk, *, user, expected_revision, **values):
+    """Create or update the plan of one owned improvement.
+
+    The proposal row is locked because a first plan has no row to lock. Revision 0 is the empty
+    form. Plan text stays local: the audit entry holds only the URN and the plan revision.
+    """
+    proposal = list_for(user).select_for_update(of=("self",)).filter(pk=pk).first()
+    if proposal is None:
+        raise ReviewError("unknown")
+    plan = ImprovementVerificationPlan.objects.filter(improvement=proposal).first()
+    if (plan.revision if plan else 0) != expected_revision:
+        raise ReviewError("stale")
+    cleaned = {name: str(values.get(name, "")).strip() for name in PLAN_FIELDS}
+    if any(not cleaned[name] or len(cleaned[name]) > limit for name, limit in PLAN_FIELDS.items()):
+        raise ReviewError("invalid")
+    if plan is None:
+        plan = ImprovementVerificationPlan.objects.create(
+            improvement=proposal, revision=1, **cleaned
+        )
+    else:
+        for name, value in cleaned.items():
+            setattr(plan, name, value)
+        plan.revision += 1
+        plan.save(update_fields=[*cleaned, "revision", "updated_at"])
+    audit.record(
+        action="orchestration.improvement_plan_saved",
+        on_behalf_of=user,
+        actor_user=user,
+        object_urn=proposal.urn,
+        details={"plan_revision": plan.revision},
+    )
+    return plan
 
 
 def evidence_basis(proposal):

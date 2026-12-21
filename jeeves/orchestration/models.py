@@ -1897,6 +1897,28 @@ class ImprovementProposal(models.Model):
         return URN("jeeves", "improvement", str(self.pk))
 
 
+class ImprovementVerificationPlan(models.Model):
+    """How the owner will check whether an improvement works. Local to Jeeves, never published.
+
+    An absent row means "no plan". The revision is independent of the proposal's, so editing the
+    plan never invalidates the review, publication or agent forms.
+    """
+
+    improvement = models.OneToOneField(
+        ImprovementProposal, on_delete=models.PROTECT, related_name="verification_plan"
+    )
+    expected_outcome = models.TextField(_("Erwartetes Ergebnis"), max_length=2000)
+    verification_check = models.TextField(_("Konkrete Prüfung"), max_length=2000)
+    baseline = models.TextField(_("Ausgangswert"), max_length=2000)
+    observation_window = models.CharField(_("Beobachtungszeitraum"), max_length=200)
+    revision = models.PositiveIntegerField(default=1)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"plan:{self.improvement_id}"
+
+
 class ImprovementTracking(models.Model):
     """Last read metadata for a published improvement issue (ADR 0134)."""
 
