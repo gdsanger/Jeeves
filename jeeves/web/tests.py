@@ -312,6 +312,21 @@ class WebTests(TestCase):
         self.assertContains(response, "Fortsetzen")
         self.assertContains(self.client.get(reverse("web:live_running")), "Gerade läuft nichts")
 
+    def test_dashboard_middle_column_stacks_core_autonomy_and_quick_actions(self):
+        # Layout (ADR 0122, amended): "Zu Diensten", Autonomiegrad and Schnellaktionen stand one
+        # below the other at the top of the middle column.
+        html = self.client.get(reverse("web:home")).content.decode()
+        columns = html.split('<section class="col">')[1:]
+        self.assertEqual(len(columns), 3)
+        middle = columns[1]
+        positions = [middle.find(f'id="{card}"') for card in ("core", "autonomy", "quick")]
+        self.assertTrue(all(p >= 0 for p in positions), positions)
+        self.assertEqual(positions, sorted(positions))
+        self.assertLess(positions[2], middle.find('data-fold="done"'))
+        for other in (columns[0], columns[2]):
+            for card in ("core", "autonomy", "quick"):
+                self.assertNotIn(f'id="{card}"', other)
+
     def test_upload_without_instruction_offers_suggestions(self):
         self.offering_skill("beleg", "Als Eingangsbeleg nach KiGis", suggest_for=["upload"])
         f = SimpleUploadedFile("rechnung.pdf", b"%PDF-1.4", "application/pdf")
