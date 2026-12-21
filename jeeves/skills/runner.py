@@ -188,6 +188,30 @@ def _mailbox_connection(path: str, inputs: dict, trusted_inputs: dict | None) ->
     return slug
 
 
+MISSING_RULE_TARGET = "missing_rule_target"
+
+
+def missing_rule_run(proposal) -> SkillRun | None:
+    """The skill run of an open or folded proposal that stopped only because no rule gives a
+    target, else ``None``.
+
+    Such a run did its work (the result is there); what is missing is a rule of the person's,
+    a setup step and not an unclear case. It is never folded into another proposal and stays
+    under "Braucht dich" until the person adds the rule (ADR 0139).
+    """
+    from jeeves.approvals.models import Proposal
+
+    if proposal.actions or proposal.status not in (*Proposal.OPEN, Proposal.Status.FOLDED):
+        return None
+    prefix = "jeeves:run:"
+    if not proposal.run_urn.startswith(prefix):
+        return None
+    pk = proposal.run_urn.removeprefix(prefix)
+    if not pk.isdigit():
+        return None
+    return SkillRun.objects.filter(pk=int(pk), error_type=MISSING_RULE_TARGET).first()
+
+
 def _repo_owner_connection(path: str, targets: dict) -> str:
     """Slug of the ``gh_issues`` connection that serves the repository a rule gives at ``path``
     (ADR 0106). Only a rule names the repository, never a model or an input."""
@@ -195,7 +219,7 @@ def _repo_owner_connection(path: str, targets: dict) -> str:
 
     if path not in targets:
         raise ActionResolutionError(
-            f"No rule provides target {path!r}.", reason="missing_rule_target"
+            f"No rule provides target {path!r}.", reason=MISSING_RULE_TARGET
         )
     connection = connection_for(targets[path])
     if connection is None:
@@ -260,7 +284,8 @@ def resolve_action(
         elif source.source == "rule":
             if source.path not in targets:
                 raise ActionResolutionError(
-                    f"No rule provides target {source.path!r}.", reason="missing_rule_target"
+                    f"No rule provides target {source.path!r}.",
+                    reason=MISSING_RULE_TARGET,
                 )
             arguments[arg] = targets[source.path]
     return {

@@ -115,6 +115,11 @@ urlpatterns = [
         "eingang/<int:pk>/neu-analysieren/", proposals.proposal_reanalyse, name="proposal_reanalyse"
     ),
     path(
+        "eingang/<int:pk>/regel-fehlt/neu-analysieren/",
+        proposals.proposal_missing_rule_reanalyse,
+        name="proposal_missing_rule_reanalyse",
+    ),
+    path(
         "eingang/<int:pk>/als-support-fall/",
         proposals.proposal_take_over,
         name="proposal_take_over",

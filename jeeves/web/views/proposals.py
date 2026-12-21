@@ -29,6 +29,7 @@ from jeeves.orchestration import (
     improvement_agents,
     improvement_issues,
     kigis_drafts,
+    missing_rules,
     notices,
     outgoing_mail,
     reclassify,
@@ -237,24 +238,54 @@ def proposal_case_work(request, pk: int):
 
 
 def _missing_rule(proposal) -> dict:
-    """For a Sentry proposal without a matching rule: a prefilled link to create the rule."""
-    project = sentry.missing_rule_project(proposal)
-    if not project:
+    """For a proposal that only lacks a rule target (ADR 0041, ADR 0139): a prefilled link to
+    create the rule and, outside Sentry (it has its own), "Neu analysieren"."""
+    missing = missing_rules.of(proposal)
+    if missing is None:
         return {}
+    conditions = (
+        [{"field": missing.condition_field, "op": "eq", "value": missing.condition_value}]
+        if missing.condition_field
+        else []
+    )
+    sentry_project = sentry.missing_rule_project(proposal)
     query = urlencode(
         {
-            "name": f"Sentry {project} → Agira",
-            "skill": sentry.SKILL,
-            "conditions": json.dumps(
-                [{"field": "input.sentry_project", "op": "eq", "value": project}]
-            ),
-            "effect": json.dumps({"targets": {"agira_project": 0, "agira_type": 0}}),
+            "name": f"Sentry {sentry_project} → Agira"
+            if sentry_project
+            else missing_rules.rule_name(missing),
+            "skill": missing.skill,
+            "conditions": json.dumps(conditions),
+            "effect": json.dumps({"targets": dict.fromkeys(missing.targets, 0)}),
         }
     )
     return {
-        "missing_rule_project": project,
+        "missing_rule": missing,
+        "missing_rule_project": sentry_project,
+        "missing_rule_reanalyse": not sentry_project and missing_rules.reanalyse_offered(proposal),
         "rule_add_url": f"{reverse('admin:jeeves_rules_rule_add')}?{query}",
     }
+
+
+@login_required
+@require_POST
+def proposal_missing_rule_reanalyse(request, pk: int):
+    """Run the skill again after the missing rule was added (ADR 0139)."""
+    proposal = get_object_or_404(_own_proposals(request), pk=pk)
+    try:
+        task = missing_rules.reanalyse(proposal, by_user=request.user)
+    except orchestration.OfferError as exc:
+        messages.error(request, str(exc))
+        return redirect("web:proposal", pk=pk)
+    messages.success(
+        request,
+        _(
+            "Sehr wohl, ich analysiere neu (%(task)s). Der neue Vorschlag erscheint im Eingang, "
+            "sobald der Lauf fertig ist."
+        )
+        % {"task": task.urn},
+    )
+    return redirect("web:inbox")
 
 
 @login_required
