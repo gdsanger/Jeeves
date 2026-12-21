@@ -153,5 +153,8 @@ class WorkspaceContracts(TestCase):
         self.assertIn("htmx:beforeSwap", script)
         self.assertIn("document.activeElement", script)
         self.assertIn("defaultValue", script)
+        # Only the card's own poll is held back; a click inside the card is swapped in.
+        self.assertIn("source !== target", script)
+        self.assertIn("requestConfig", script)
         base = (Path(__file__).resolve().parents[1] / "web/templates/web/base.html").read_text()
         self.assertIn("jeeves/workspace.js", base)

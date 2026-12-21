@@ -4,7 +4,9 @@
 //    again after every HTMX refresh of the card.
 // 2. A polling refresh never replaces a card the person is working in: if the card holds the
 //    keyboard focus or a form field that differs from its loaded value, the swap is skipped and
-//    the next poll tries again. So typed input and focus survive.
+//    the next poll tries again. So typed input and focus survive. Only the card's own poll is
+//    held back: a click inside the card (e.g. "Zur Kenntnis genommen") answers with the card and
+//    is always swapped in, although its button still holds the focus.
 (function () {
   "use strict";
   var KEY = "jeeves:home:folded";
@@ -76,8 +78,9 @@
   }
 
   // Exposed for the browser check in the PR; not used elsewhere.
-  window.jeevesKeepsCard = function (target) {
+  window.jeevesKeepsCard = function (target, source) {
     if (!target || !target.getAttribute) return false;
+    if (source && source !== target) return false;
     var trigger = target.getAttribute("hx-trigger") || "";
     if (trigger.indexOf("every") === -1) return false;
     var active = document.activeElement;
@@ -86,7 +89,8 @@
   };
 
   document.addEventListener("htmx:beforeSwap", function (e) {
-    if (window.jeevesKeepsCard(e.detail.target)) e.detail.shouldSwap = false;
+    var source = e.detail.requestConfig ? e.detail.requestConfig.elt : e.detail.elt;
+    if (window.jeevesKeepsCard(e.detail.target, source)) e.detail.shouldSwap = false;
   });
   document.addEventListener("htmx:load", function (e) { apply(e.detail.elt); });
   document.addEventListener("DOMContentLoaded", function () { apply(document); });
