@@ -144,6 +144,10 @@ def client_for(connection: Connection):
         from .github_issues import GitHubIssueTools
 
         return GitHubIssueTools(connection)
+    if connection.kind == Connection.Kind.GITHUB_ACTIONS:
+        from .github_actions import GitHubActionTools
+
+        return GitHubActionTools(connection)
     return McpClient.for_connection(connection)
 
 
@@ -161,6 +165,8 @@ def sync_connection_tools(connection: Connection, *, on_behalf_of, client=None):
         from .m365_tools import TARGET_ARGS as preset
     elif connection.kind == Connection.Kind.GITHUB_ISSUES:
         from .github_issues import TARGET_ARGS as preset
+    elif connection.kind == Connection.Kind.GITHUB_ACTIONS:
+        from .github_actions import TARGET_ARGS as preset
     for tool in Tool.objects.filter(connection=connection, name__in=list(preset)):
         if tool.target_args != preset[tool.name]:
             tool.target_args = preset[tool.name]

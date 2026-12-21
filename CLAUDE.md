@@ -157,6 +157,17 @@ Contract tests that guard these rules are named after the rule
     `todo-to-github-issue`), never from a model. The read-only `github` token never writes. A
     case links its GitHub issue from the action's output and reads its state from the synced
     context (ADR 0106).
+  - An agent stage of a published improvement (`plan`, `implement`, `review`) is started only by
+    `jeeves.orchestration.improvement_agents`: one category C approval per stage (and per open
+    pull request for a review), prepared by a click, sent only after approval through the
+    built-in tool `dispatch_agent` of a `gh_actions` connection (own token, Actions only,
+    `config.repo` must equal the improvement repository and the repository of the verified J24
+    issue). Workflow `jeeves-agent.yml` and ref `main` are fixed; GitHub gets only role, issue
+    and pull number (0 unless review, which needs an open pull request of the J25 tracking). Only
+    a positive integer `workflow_run_id` counts as a run, its link is built by code; any other
+    end after the request left is uncertain and is never retried or prepared again; only a
+    refusal before sending allows a new approval. These approvals are never corrected or
+    reproposed through the generic views (ADR 0135).
   - Memory is written only through `jeeves.memory`; durable facts only after confirmation.
     A skill may only *propose* facts (`remember`); a person confirms them in the app.
     Code skips proposals like a known fact or about newsletters and marketing, and keeps the richer

@@ -10,7 +10,12 @@ from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
-from jeeves.orchestration import improvement_issues, improvement_tracking, improvements
+from jeeves.orchestration import (
+    improvement_agents,
+    improvement_issues,
+    improvement_tracking,
+    improvements,
+)
 from jeeves.orchestration.models import ImprovementProposal
 
 
@@ -112,6 +117,7 @@ def detail(request, pk):
             "can_reopen": issue["status"] not in improvement_issues.BLOCKING,
             "issue": issue,
             "tracking": improvement_tracking.overview(proposal) if issue["issue"] else None,
+            "agents": improvement_agents.overview(proposal) if issue["issue"] else None,
             "issue_repo": improvement_issues.destination(),
             "issue_approved": proposal.status == ImprovementProposal.Status.APPROVED,
             **basis,
@@ -138,6 +144,42 @@ def prepare_issue(request, pk):
             "connection": _("Für dieses Repository fehlt eine GitHub-Schreibverbindung."),
             "blocked": _("Prüfe zuerst die bisherige GitHub-Übergabe."),
             "stale": _("Prüfe den aktuellen Stand des Verbesserungsvorschlags."),
+        }
+        messages.error(request, errors[str(exc)])
+        return redirect("web:improvement", pk=pk)
+    return redirect("web:proposal", pk=approval.pk)
+
+
+@login_required
+@require_POST
+def prepare_agent(request, pk):
+    """Prepare the approval of one agent stage; it is sent only after the approval (ADR 0135)."""
+    raw, pull = request.POST.get("revision", ""), request.POST.get("pull", "0")
+    if not raw.isascii() or not raw.isdecimal() or len(raw) > 10:
+        return redirect("web:improvement", pk=pk)
+    if not pull.isascii() or not pull.isdecimal() or len(pull) > 10:
+        return redirect("web:improvement", pk=pk)
+    try:
+        approval = improvement_agents.prepare(
+            pk,
+            user=request.user,
+            role=request.POST.get("role", ""),
+            expected_revision=int(raw),
+            pull=int(pull),
+        )
+    except improvement_agents.AgentError as exc:
+        if str(exc) == "unknown":
+            raise Http404 from exc
+        errors = {
+            "role": _("Diese Agentenrolle gibt es nicht."),
+            "stale": _("Prüfe den aktuellen Stand des Verbesserungsvorschlags."),
+            "unpublished": _("Der Vorschlag hat noch kein GitHub-Issue."),
+            "repo": _("Das Issue liegt nicht im eingerichteten Weiterentwicklungs-Repository."),
+            "pull": _("Für ein Review braucht es einen zugeordneten, offenen Pull Request."),
+            "blocked": _("Diese Stufe wurde schon ausgelöst oder muss zuerst geklärt werden."),
+            "connection": _(
+                "Für dieses Repository fehlt eine freigegebene GitHub-Actions-Verbindung."
+            ),
         }
         messages.error(request, errors[str(exc)])
         return redirect("web:improvement", pk=pk)

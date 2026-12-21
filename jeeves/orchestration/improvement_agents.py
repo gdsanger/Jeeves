@@ -1,0 +1,201 @@
+"""Start one agent stage of a published improvement through the approval gate (ADR 0135).
+
+Three stages, each its own category C approval and its own lineage in the approvals ledger (no
+new schema): ``plan``, ``implement`` and ``review``. The stage skills are labels of the
+approval (``improvement-agent-<role>``), not skills that run. ``plan`` and ``implement`` belong
+to the improvement (``jeeves:improvement:<pk>``); a ``review`` belongs to one pull request of it
+(``jeeves:improvement:<pk>:pull:<n>``), so every open pull request can be reviewed once.
+
+Only ``dispatch_agent`` of the ``gh_actions`` connection is called, behind the tool gate. The
+repository comes from the verified GitHub issue of the J24 publication (it must equal
+``JEEVES_IMPROVEMENT_GITHUB_REPO`` and the connection's ``config.repo``), the issue number from
+that same ledger, the pull request from the J25 tracking (open only). Nothing else about the
+improvement, its case or its brief leaves Jeeves: the workflow loads the issue itself.
+
+A stage is dispatched once. While its approval is pending or sending, or after GitHub confirmed
+a run, or after an ambiguous end (the request may have left), it cannot be prepared again; only
+a refusal before anything was sent (``approvals.can_repropose``) allows a fresh approval.
+"""
+
+import re
+
+from django.db import transaction
+from django.utils.translation import gettext as _
+
+from jeeves.approvals import service as approvals
+from jeeves.approvals.models import ActionExecution, Proposal
+from jeeves.connections import github_actions
+from jeeves.connections.github import valid_repo
+from jeeves.connections.models import Tool
+
+from . import improvement_issues, improvement_tracking
+from .models import ImprovementProposal
+
+TOOL = github_actions.TOOL
+ROLES = github_actions.ROLES
+SKILLS = {role: f"improvement-agent-{role}" for role in ROLES}
+READY = "ready"
+DISPATCHED = "dispatched"
+BLOCKING = ("pending", "sending", DISPATCHED, "uncertain")
+_URN = re.compile(r"^jeeves:improvement:([0-9]{1,18})(?::pull:([1-9][0-9]{0,9}))?$")
+
+
+class AgentError(ValueError):
+    """The agent stage could not be prepared."""
+
+
+def is_agent_skill(skill: str) -> bool:
+    return skill in SKILLS.values()
+
+
+def run_urn(improvement, role, pull=0):
+    base = str(improvement.urn)
+    return f"{base}:pull:{pull}" if role == "review" else base
+
+
+def owner_of(approval):
+    """Resolve the improvement of one of our stage approvals (or ``None``)."""
+    role = next((r for r, skill in SKILLS.items() if skill == approval.skill), None)
+    found = _URN.match(approval.run_urn)
+    if role is None or found is None or (role == "review") != (found.group(2) is not None):
+        return None
+    return ImprovementProposal.objects.filter(
+        pk=int(found.group(1)), on_behalf_of=approval.on_behalf_of
+    ).first()
+
+
+def _run(approval, role):
+    """The verified workflow run of an executed approval, or ``None``."""
+    execution = approval.executions.filter(index=0, status=ActionExecution.Status.OK).first()
+    if execution is None or not isinstance(execution.output, dict) or len(approval.actions) != 1:
+        return None
+    sent = approval.actions[0].get("arguments", {})
+    out = execution.output
+    run_id = out.get("run_id")
+    repo = sent.get("repo")
+    if (
+        not valid_repo(repo)
+        or sent.get("role") != role
+        or not github_actions.valid_run_id(run_id)
+        or str(out.get("repo", "")).lower() != repo.lower()
+        or out.get("role") != role
+        or out.get("issue") != sent.get("issue")
+        or out.get("pull") != sent.get("pull")
+    ):
+        return None
+    return {"id": run_id, "url": github_actions.run_url(repo, run_id)}
+
+
+def state(improvement, role, pull=0):
+    """Status of one stage, read from the approvals and execution ledger."""
+    approval = (
+        Proposal.objects.filter(
+            skill=SKILLS[role],
+            run_urn=run_urn(improvement, role, pull),
+            on_behalf_of_id=improvement.on_behalf_of_id,
+        )
+        .order_by("-pk")
+        .first()
+    )
+    status, run = READY, None
+    if approval is not None:
+        if approval.status == Proposal.Status.EXECUTED:
+            run = _run(approval, role)
+            status = DISPATCHED if run else "uncertain"
+        elif approval.status in Proposal.OPEN:
+            status = "pending"
+        elif approval.status == Proposal.Status.APPROVED:
+            status = "sending"
+        elif approval.status == Proposal.Status.FAILED:
+            status = READY if approvals.can_repropose(approval) else "uncertain"
+    return {"role": role, "pull": pull, "status": status, "approval": approval, "run": run}
+
+
+def overview(improvement):
+    """Every stage with its status; one review per open pull request. Local reads only."""
+    if improvement_issues.state(improvement)["issue"] is None:
+        return None
+    labels = {"plan": _("Plan erstellen"), "implement": _("Umsetzen")}
+    stages = [{**state(improvement, role), "label": labels[role]} for role in ("plan", "implement")]
+    tracking = improvement_tracking.overview(improvement)
+    reviews = [
+        {**state(improvement, "review", pull["row"].number), "url": pull["url"], "row": pull["row"]}
+        for pull in (tracking["pulls"] if tracking else [])
+        if pull["row"].state == "open"
+    ]
+    return {"stages": stages, "reviews": reviews}
+
+
+@transaction.atomic
+def prepare(pk, *, user, role, expected_revision, pull=None):
+    if role not in ROLES:
+        raise AgentError("role")
+    improvement = (
+        ImprovementProposal.objects.select_for_update()
+        .filter(pk=pk, on_behalf_of=user, gap__on_behalf_of=user)
+        .first()
+    )
+    if not improvement:
+        raise AgentError("unknown")
+    if (
+        improvement.status != ImprovementProposal.Status.APPROVED
+        or improvement.revision != expected_revision
+    ):
+        raise AgentError("stale")
+    issue = improvement_issues.state(improvement)["issue"]
+    if issue is None:
+        raise AgentError("unpublished")
+    repo, number = issue["ref"].rsplit("#", 1)
+    if not valid_repo(repo) or repo.lower() != improvement_issues.destination().lower():
+        raise AgentError("repo")
+    if role == "review":
+        tracking = improvement_tracking.ensure(improvement)
+        if not isinstance(pull, int) or isinstance(pull, bool) or tracking is None:
+            raise AgentError("pull")
+        if not tracking.pull_requests.filter(number=pull, state="open").exists():
+            raise AgentError("pull")
+    else:
+        pull = 0
+    current = state(improvement, role, pull)
+    if current["status"] in ("pending", "sending"):
+        return current["approval"]
+    if current["status"] != READY:
+        raise AgentError("blocked")
+    connection = github_actions.connection_for(repo)
+    if (
+        not connection
+        or not connection.has_secret
+        or not Tool.objects.filter(
+            connection=connection,
+            name=TOOL,
+            removed_at__isnull=True,
+            classification=Tool.Classification.WRITE,
+        ).exists()
+    ):
+        raise AgentError("connection")
+    titles = {
+        "plan": _("Agent starten (Plan): %(title)s"),
+        "implement": _("Agent starten (Umsetzung): %(title)s"),
+        "review": _("Agent starten (Review PR #%(pull)s): %(title)s"),
+    }
+    return approvals.create(
+        skill=SKILLS[role],
+        run_urn=run_urn(improvement, role, pull),
+        category="C",
+        title=titles[role] % {"title": improvement.title, "pull": pull},
+        summary=_(
+            "GitHub Actions in %(repo)s startet den Agenten. Er lädt das Issue #%(issue)s "
+            "selbst; Jeeves übergibt nur Rolle, Issue- und PR-Nummer."
+        )
+        % {"repo": repo, "issue": number},
+        on_behalf_of=user,
+        actions=[
+            {
+                "name": TOOL,
+                "tool": TOOL,
+                "connection": connection.slug,
+                "arguments": {"repo": repo, "role": role, "issue": int(number), "pull": pull},
+                "target_args": list(github_actions.TARGET_ARGS[TOOL]),
+            }
+        ],
+    )

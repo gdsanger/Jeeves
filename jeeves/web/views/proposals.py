@@ -25,6 +25,7 @@ from jeeves.approvals.models import Proposal
 from jeeves.context.models import Source
 from jeeves.orchestration import (
     casework,
+    improvement_agents,
     improvement_issues,
     kigis_drafts,
     notices,
@@ -44,6 +45,19 @@ from jeeves.skills.models import SkillRun
 from .common import TODO_PROBLEMS, _offer_problem, _own_proposals, _report
 from .matters import matter_panel
 from .support import _support_problem
+
+
+def _improvement_handoff(proposal) -> bool:
+    """Outbound approvals of an improvement (GitHub issue, agent stage): changed and sent again
+    only from the improvement, never through the generic correction or repropose (ADR 0133,
+    ADR 0135)."""
+    return proposal.skill == improvement_issues.SKILL or improvement_agents.is_agent_skill(
+        proposal.skill
+    )
+
+
+def _improvement_of(proposal):
+    return improvement_issues.owner_of(proposal) or improvement_agents.owner_of(proposal)
 
 
 @login_required
@@ -101,10 +115,11 @@ def proposal_detail(request, pk: int):
             "step_proposals": step_proposals,
             "has_mail_editor": proposal.status == Proposal.Status.PENDING
             and any(a["mail_body"] for a in actions),
-            "can_repropose": proposal.skill != improvement_issues.SKILL
+            "can_repropose": not _improvement_handoff(proposal)
             and approvals.can_repropose(proposal),
-            "improvement": improvement_issues.owner_of(proposal),
-            "improvement_issue": proposal.skill == improvement_issues.SKILL,
+            "improvement": _improvement_of(proposal),
+            "improvement_issue": _improvement_handoff(proposal),
+            "improvement_agent": improvement_agents.is_agent_skill(proposal.skill),
             "limits_reached": approvals.limits_reached(proposal),
             "retried_by": Proposal.objects.filter(retry_of=proposal).first(),
             "sentry_issue": sentry.short_id_of(proposal),
@@ -402,7 +417,7 @@ def proposal_take_over(request, pk: int):
 @require_POST
 def proposal_correct(request, pk: int):
     proposal = get_object_or_404(_own_proposals(request), pk=pk)
-    if proposal.skill == improvement_issues.SKILL:
+    if _improvement_handoff(proposal):
         messages.error(request, _("Bearbeite den Text am Verbesserungsvorschlag."))
         return redirect("web:proposal", pk=pk)
     try:
@@ -498,8 +513,8 @@ def proposal_files(request, pk: int):
 def proposal_repropose(request, pk: int):
     """A refused proposal (e.g. daily write limit) comes back as a new one to approve."""
     proposal = get_object_or_404(_own_proposals(request), pk=pk)
-    if proposal.skill == improvement_issues.SKILL:
-        improvement = improvement_issues.owner_of(proposal)
+    if _improvement_handoff(proposal):
+        improvement = _improvement_of(proposal)
         if improvement is None:
             raise Http404
         return redirect("web:improvement", pk=improvement.pk)
