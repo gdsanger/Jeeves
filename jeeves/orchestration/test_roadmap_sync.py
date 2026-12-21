@@ -11,8 +11,9 @@ from django.urls import reverse
 from django.utils import timezone
 
 from jeeves.approvals.models import ActionExecution, Proposal
-from jeeves.connections.github import GitHubError
+from jeeves.connections.github import GitHubClient, GitHubError
 from jeeves.connections.models import Connection
+from jeeves.core.crypto import SecretUnreadable
 from jeeves.orchestration import (
     improvement_issues,
     improvement_tracking,
@@ -271,6 +272,61 @@ class ReconcileTests(RoadmapBase):
         applied = self.git_apply(ROADMAP, self.reconcile().patch)
         self.assertIn("| [ ] | J28 |", applied)
         self.assertIn("| — | — |", applied)
+
+    def test_closed_issue_does_not_complete_item_and_cached_rollout_is_used(self):
+        proposal = self.improvement()
+        pull = self.pull(proposal)
+        ImprovementTracking.objects.filter(pk=proposal.tracking.pk).update(state="closed")
+        revision = "b" * 40
+        self.revision_mock.return_value = revision
+        for included in (True, False):
+            with self.subTest(included=included):
+                ImprovementPullRequest.objects.filter(pk=pull.pk).update(
+                    deploy_merge_sha=SHA,
+                    deploy_revision_sha=revision,
+                    deploy_included=included,
+                    deploy_compared_at=timezone.now(),
+                )
+                result = self.reconcile()
+                applied = self.git_apply(ROADMAP, result.patch)
+                self.assertIn("| [ ] | J28 |", applied)
+                self.assertIn("/issues/42) closed", applied)
+                self.assertEqual(f"/commit/{SHA}" in applied, included)
+                evidence = result.changes[0]["row"].pulls[0]
+                self.assertEqual(evidence.rollout_revision, revision)
+
+    def test_duplicate_after_a_row_without_trailing_pipe_is_ambiguous(self):
+        self.improvement()
+        self.fake.text = ROADMAP.replace(
+            "| [ ] | J28 | Keep the roadmap current | P2 | M | J23 |\n",
+            "| [ ] | J28 | Keep the roadmap current | P2 | M | J23\n"
+            "| [ ] | J28 | Duplicate | P2 | M | J23 |\n",
+        )
+        result = self.reconcile()
+        self.assertTrue(result.empty)
+        self.assertEqual(self.codes(result), {"J28": "ambiguous_id"})
+
+    def test_fenced_example_is_preserved_and_real_table_is_added(self):
+        self.improvement()
+        example = "\n".join(
+            [
+                "```markdown",
+                roadmap_sync.START,
+                roadmap_sync.TABLE_HEAD,
+                roadmap_sync.TABLE_SEP,
+                UNMANAGED,
+                roadmap_sync.END,
+                "```",
+                "",
+            ]
+        )
+        before = ROADMAP + "\n" + example
+        self.fake.text = before
+        updated = self.git_apply(before, self.reconcile().patch)
+        self.assertIn(example, updated)
+        self.assertEqual(updated.count(roadmap_sync.START), 2)
+        self.fake.text = updated
+        self.assertTrue(self.reconcile().empty)
 
     def test_unmatched_mappings_become_findings_without_rows(self):
         cases = {
@@ -594,6 +650,29 @@ class RoadmapViewTests(RoadmapBase):
             self.assertEqual(response.status_code, 200)
             self.assertContains(response, "nicht erreichbar")
             self.assertContains(response, "Roadmap jetzt abgleichen")
+
+    def test_download_rejects_changed_rollout_even_when_patch_bytes_match(self):
+        self.revision_mock.return_value = SHA
+        self.fake.text = self.git_apply(ROADMAP, self.reconcile().patch)
+        ImprovementTracking.objects.filter(pk=self.proposal.tracking.pk).update(state="closed")
+        preview = self.reconcile()
+        self.assertFalse(preview.empty)
+        self.revision_mock.return_value = None
+        self.assertEqual(self.reconcile().patch, preview.patch)
+        response = self.client.post(
+            reverse("web:roadmap_download"), {"fingerprint": preview.fingerprint}
+        )
+        self.assertContains(response, "seit der Vorschau geändert", status_code=409)
+
+    def test_unreadable_token_shows_recoverable_error_through_both_endpoints(self):
+        with (
+            patch.object(roadmap_sync, "GitHubClient", GitHubClient),
+            patch.object(Connection, "get_secret", side_effect=SecretUnreadable("retired key")),
+        ):
+            for name in ("roadmap_preview", "roadmap_download"):
+                response = self.client.post(reverse(f"web:{name}"))
+                self.assertContains(response, "Roadmap jetzt abgleichen")
+                self.assertNotContains(response, "retired key")
 
     def test_findings_are_shown_to_the_person(self):
         self.improvement(roadmap_id="J99", number=3)

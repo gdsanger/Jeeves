@@ -15,9 +15,12 @@ import difflib
 import hashlib
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
+
+from django.core.exceptions import ImproperlyConfigured
 
 from jeeves.connections.github import FULL_SHA, GitHubClient, GitHubError, valid_repo
+from jeeves.core.crypto import SecretUnreadable
 
 from . import improvement_issues, improvement_tracking, improvements
 from .models import ImprovementProposal, ImprovementTracking
@@ -29,14 +32,13 @@ END = "<!-- jeeves:roadmap-evidence:end -->"
 TABLE_HEAD = "| ID | Issue | Pull requests | Deployment |"
 TABLE_SEP = "| --- | --- | --- | --- |"
 HEADING = "#### Development evidence"
-NOTE = (
-    "Generated from linked development evidence. It never changes the Done column; "
-    "completion stays a maintainer decision."
-)
+NOTE = "This table records linked development evidence. Maintainers set completion in the backlog."
 BACKLOG_HEAD = ["Done", "ID", "Deliverable", "Priority", "Effort", "Requires"]
 ID_PATTERN = re.compile(r"J[0-9]{2}")
 SECTION_HEADING = re.compile(r"^### J28 ")
 ANY_HEADING = re.compile(r"^#{1,6} ")
+FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+CELL_BOUNDARY = re.compile(r"(?<!\\)\|")
 SEPARATOR_CELL = re.compile(r":?-{3,}:?")
 PULL_LABELS = {
     "draft": "draft",
@@ -62,6 +64,7 @@ class Pull:
     state: str
     merge_sha: str
     deployment: str | None
+    rollout_revision: str | None = None
 
 
 @dataclass(frozen=True)
@@ -90,10 +93,42 @@ class Reconciliation:
 
 
 def _cells(line):
-    text = line.strip()
-    if len(text) < 2 or not text.startswith("|") or not text.endswith("|"):
+    if line is None:
         return None
-    return [cell.strip() for cell in text[1:-1].split("|")]
+    text = line.strip()
+    cells = CELL_BOUNDARY.split(text)
+    if len(cells) < 2:
+        return None
+    if text.startswith("|"):
+        cells = cells[1:]
+    if text.endswith("|") and cells[-1] == "":
+        cells = cells[:-1]
+    return [cell.strip() for cell in cells]
+
+
+def _outside_fences(lines):
+    """Keep normal Markdown lines at their original offsets and mask fenced code."""
+    visible = []
+    fence = None
+    for line in lines:
+        match = FENCE.match(line)
+        if fence:
+            visible.append(None)
+            if (
+                match
+                and match[1][0] == fence[0]
+                and len(match[1]) >= len(fence)
+                and not match[2].strip()
+            ):
+                fence = None
+        elif match and (match[1][0] == "~" or "`" not in match[2]):
+            visible.append(None)
+            fence = match[1]
+        else:
+            visible.append(line)
+    if fence:
+        raise RoadmapError("malformed")
+    return visible
 
 
 def _split(text):
@@ -105,6 +140,7 @@ def _split(text):
 
 def backlog_ids(lines):
     """How often each ID occurs in the backlog table (exactly one table is required)."""
+    lines = _outside_fences(lines)
     heads = [i for i, line in enumerate(lines) if _cells(line) == BACKLOG_HEAD]
     if len(heads) != 1:
         raise RoadmapError("malformed")
@@ -118,10 +154,10 @@ def backlog_ids(lines):
         raise RoadmapError("malformed")
     counts = {}
     for line in lines[start + 2 :]:
-        cells = _cells(line)
-        if cells is None:
+        if line is None or not line.strip() or ANY_HEADING.match(line):
             break
-        if len(cells) != len(BACKLOG_HEAD):
+        cells = _cells(line)
+        if cells is None or len(cells) != len(BACKLOG_HEAD):
             raise RoadmapError("malformed")
         if ID_PATTERN.fullmatch(cells[1]):
             counts[cells[1]] = counts.get(cells[1], 0) + 1
@@ -132,6 +168,7 @@ def backlog_ids(lines):
 
 def _evidence_span(lines):
     """``(start, end)`` line indexes of the markers, or ``None`` when there is no section."""
+    lines = _outside_fences(lines)
     starts = [i for i, line in enumerate(lines) if line == START]
     ends = [i for i, line in enumerate(lines) if line == END]
     if not starts and not ends:
@@ -159,12 +196,15 @@ def _existing_rows(lines, span):
 
 def _insertion_point(lines):
     """Directly after the J28 brief: after the last non-blank line before the next heading."""
-    heads = [i for i, line in enumerate(lines) if SECTION_HEADING.match(line)]
+    visible = _outside_fences(lines)
+    heads = [
+        i for i, line in enumerate(visible) if line is not None and SECTION_HEADING.match(line)
+    ]
     if len(heads) != 1:
         raise RoadmapError("malformed")
     end = len(lines)
     for i in range(heads[0] + 1, len(lines)):
-        if ANY_HEADING.match(lines[i]):
+        if visible[i] is not None and ANY_HEADING.match(visible[i]):
             end = i
             break
     while end > heads[0] + 1 and not lines[end - 1].strip():
@@ -290,7 +330,7 @@ def _evidence(user, repo, counts):
     )
     for improvement in mapped:
         roadmap_id = improvement.roadmap_id
-        code = _finding(improvement, repo, counts)
+        code = _mapping_finding(improvement, counts)
         row = None
         if code is None:
             row, code = _row(improvement, repo, revision)
@@ -301,7 +341,7 @@ def _evidence(user, repo, counts):
     return rows, findings
 
 
-def _finding(improvement, repo, counts):
+def _mapping_finding(improvement, counts):
     if not ID_PATTERN.fullmatch(improvement.roadmap_id):
         return "unknown_id"
     found = counts.get(improvement.roadmap_id, 0)
@@ -309,18 +349,17 @@ def _finding(improvement, repo, counts):
         return "unknown_id"
     if found > 1:
         return "ambiguous_id"
-    issue = improvement_issues.state(improvement)["issue"]
-    if issue is None:
-        return "no_issue"
-    issue_repo = issue["ref"].rsplit("#", 1)[0]
-    if issue_repo.lower() != repo.lower():
-        return "other_repo"
     return None
 
 
 def _row(improvement, repo, revision):
     issue = improvement_issues.state(improvement)["issue"]
-    number = int(issue["ref"].rsplit("#", 1)[1])
+    if issue is None:
+        return None, "no_issue"
+    issue_repo, number = issue["ref"].rsplit("#", 1)
+    if issue_repo.lower() != repo.lower():
+        return None, "other_repo"
+    number = int(number)
     tracking = ImprovementTracking.objects.filter(improvement=improvement).first()
     if (
         tracking is None
@@ -334,14 +373,9 @@ def _row(improvement, repo, revision):
     for pull in tracking.pull_requests.order_by("number"):
         if pull.state not in PULL_LABELS or not _healthy(pull) or pull.number < 1:
             return None, "unavailable"
-        pulls.append(
-            Pull(
-                pull.number,
-                pull.state,
-                pull.merge_sha,
-                improvement_tracking.deployment_evidence(pull, revision)["deployment"],
-            )
-        )
+        deployment = improvement_tracking.deployment_evidence(pull, revision)["deployment"]
+        rollout = revision if deployment in ("deployed", "absent") else None
+        pulls.append(Pull(pull.number, pull.state, pull.merge_sha, deployment, rollout))
     return Row(improvement.roadmap_id, repo, number, tracking.state, tuple(pulls)), ""
 
 
@@ -355,12 +389,15 @@ _REASONS = {
 }
 
 
-def _fingerprint(user, source_sha, changes, patch):
+def _fingerprint(user, source_sha, rows, findings, patch):
     payload = json.dumps(
         {
             "user": user.pk,
             "source": source_sha,
-            "rows": sorted([roadmap_id, line] for roadmap_id, _, line in changes),
+            "rows": [asdict(rows[key]) for key in sorted(rows)],
+            "findings": [
+                (item["improvement"].pk, item["roadmap_id"], item["code"]) for item in findings
+            ],
             "patch": hashlib.sha256(patch.encode()).hexdigest(),
         },
         sort_keys=True,
@@ -394,11 +431,13 @@ def reconcile(user, *, client_factory=None):
             raise RoadmapError("private")
     except GitHubError as exc:
         raise RoadmapError(_REASONS.get(exc.reason, "unavailable")) from exc
+    except (SecretUnreadable, ImproperlyConfigured) as exc:
+        raise RoadmapError("config") from exc
     new, changes = _apply(lines, rows)
     patch = make_patch(lines, new)
     source_sha = hashlib.sha256(text.encode("utf-8")).hexdigest()
     result = Reconciliation(source_sha=source_sha, patch=patch, changes=[], issues=findings)
     for roadmap_id, action, _line in changes:
         result.changes.append({"roadmap_id": roadmap_id, "action": action, "row": rows[roadmap_id]})
-    result.fingerprint = _fingerprint(user, source_sha, changes, patch)
+    result.fingerprint = _fingerprint(user, source_sha, rows, findings, patch)
     return result
