@@ -119,6 +119,11 @@ def _connection(repo):
     return matches[0] if len(matches) == 1 else None
 
 
+def connection_for(repo):
+    """The one GitHub read connection that serves ``repo``'s issues, or ``None``."""
+    return _connection(repo)
+
+
 def _issue_fields(data):
     state = data.get("state")
     if state not in ("open", "closed") or "pull_request" in data:
@@ -334,6 +339,11 @@ def overview(improvement):
             for pull in tracking.pull_requests.all()
         ],
     }
+
+
+def deployment_evidence(pull, revision):
+    """Deployment evidence of one pull request against the live ``revision`` (or ``None``)."""
+    return _deployment(pull, revision)
 
 
 def _deployment(pull, revision):

@@ -141,3 +141,4 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0073](0073-mail-bodies-edited-as-html-before-approval.md) | Mail bodies are edited as HTML before approval; a refused proposal can be proposed again | Accepted |
 | [0072](0072-advertising-spam-and-routine-notices-stay-out-of-the-context.md) | Advertising, spam and routine notices stay out of the context | Accepted |
 | [0071](0071-mail-files-in-the-context.md) | Uploaded mail files (.eml, .msg) are read into the context by code | Accepted |
+| [0138](0138-roadmap-reconciliation-from-development-evidence.md) | The roadmap evidence table is reconciled from explicit mappings and verified evidence, as a reviewed patch | Accepted |

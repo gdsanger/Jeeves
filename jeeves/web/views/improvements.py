@@ -1,10 +1,12 @@
 """The person's decisions on Jeeves development proposals."""
 
+import hmac
+
 from django import forms
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.http import Http404
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.html import format_html
@@ -19,6 +21,7 @@ from jeeves.orchestration import (
     improvement_tracking,
     improvements,
 )
+from jeeves.orchestration import roadmap_sync as roadmap_sync_service
 from jeeves.orchestration.models import ImprovementProposal, ImprovementVerificationPlan
 
 
@@ -58,6 +61,22 @@ class PlanForm(forms.Form):
         label=gettext_lazy("Beobachtungszeitraum"),
         help_text=gettext_lazy("Etwa 14 Tage nach der Bereitstellung"),
     )
+
+
+class RoadmapIdForm(forms.Form):
+    revision = forms.IntegerField(min_value=1, max_value=2**31 - 1, widget=forms.HiddenInput)
+    roadmap_id = forms.CharField(
+        max_length=10,
+        required=False,
+        label=gettext_lazy("Roadmap-ID"),
+        help_text=gettext_lazy("Format J28. Leer lassen, um die Zuordnung zu entfernen."),
+    )
+
+    def clean_roadmap_id(self):
+        value = self.cleaned_data["roadmap_id"].strip()
+        if value and not improvements.ROADMAP_ID.fullmatch(value):
+            raise forms.ValidationError(_("Nutze das Format J28 (J und zwei Ziffern)."))
+        return value
 
 
 def _initial(proposal):
@@ -181,9 +200,56 @@ def save_plan(request, pk):
     return _render(request, proposal, ReviewForm(initial=_initial(proposal)), plan_form)
 
 
-def _render(request, proposal, form, plan_form):
+@login_required
+@require_POST
+def map_roadmap(request, pk):
+    proposal = get_object_or_404(
+        improvements.list_for(request.user).select_related("assessment"), pk=pk
+    )
+    roadmap_form = RoadmapIdForm(request.POST, initial=_roadmap_initial(proposal))
+    if roadmap_form.is_valid():
+        data = roadmap_form.cleaned_data
+        try:
+            improvements.map_roadmap(
+                pk,
+                user=request.user,
+                expected_revision=data["revision"],
+                roadmap_id=data["roadmap_id"],
+            )
+        except improvements.ReviewError as exc:
+            if str(exc) == "unknown":
+                raise Http404 from exc
+            if str(exc) == "duplicate":
+                roadmap_form.add_error(
+                    "roadmap_id", _("Diese Roadmap-ID gehört schon zu einem anderen Vorschlag.")
+                )
+            elif str(exc) == "invalid":
+                roadmap_form.add_error("roadmap_id", _("Nutze das Format J28."))
+            else:
+                messages.error(
+                    request, _("Der Vorschlag hat sich geändert. Prüfe den neuen Stand.")
+                )
+                return redirect("web:improvement", pk=pk)
+        else:
+            messages.success(request, _("Die Roadmap-Zuordnung wurde gespeichert."))
+            return redirect("web:improvement", pk=pk)
+    return _render(
+        request,
+        proposal,
+        ReviewForm(initial=_initial(proposal)),
+        _plan_form(proposal),
+        roadmap_form=roadmap_form,
+    )
+
+
+def _roadmap_initial(proposal):
+    return {"revision": proposal.revision, "roadmap_id": proposal.roadmap_id}
+
+
+def _render(request, proposal, form, plan_form, roadmap_form=None):
     basis = improvements.evidence_basis(proposal)
     issue = improvement_issues.state(proposal)
+    roadmap_form = roadmap_form or RoadmapIdForm(initial=_roadmap_initial(proposal))
     return render(
         request,
         "web/improvement.html",
@@ -192,6 +258,7 @@ def _render(request, proposal, form, plan_form):
             "proposal": proposal,
             "form": form,
             "plan_form": plan_form,
+            "roadmap_form": roadmap_form,
             "reviewable": proposal.status in ImprovementProposal.REVIEWABLE,
             "can_reopen": issue["status"] not in improvement_issues.BLOCKING,
             "issue": issue,
@@ -201,7 +268,7 @@ def _render(request, proposal, form, plan_form):
             "issue_approved": proposal.status == ImprovementProposal.Status.APPROVED,
             **basis,
         },
-        status=400 if form.errors or plan_form.errors else 200,
+        status=400 if form.errors or plan_form.errors or roadmap_form.errors else 200,
     )
 
 
@@ -332,6 +399,85 @@ def link_pull(request, pk):
         }
         messages.error(request, errors[str(exc)])
     return redirect("web:improvement", pk=pk)
+
+
+_ROADMAP_ERRORS = {
+    "config": gettext_lazy(
+        "Für die Weiterentwicklung ist kein gültiges Repository oder keine eindeutige "
+        "GitHub-Lesezugriff-Verbindung eingerichtet."
+    ),
+    "missing": gettext_lazy("docs/roadmap.md wurde auf dem Zweig main nicht gefunden."),
+    "unavailable": gettext_lazy(
+        "GitHub ist gerade nicht erreichbar oder verweigert den Lesezugriff. "
+        "Versuche es später erneut."
+    ),
+    "too_large": gettext_lazy("Die Roadmap-Datei ist zu groß, um sie sicher zu lesen."),
+    "malformed": gettext_lazy(
+        "Die Roadmap hat nicht die erwartete Struktur. Backlog-Tabelle und Evidenz-Abschnitt "
+        "müssen eindeutig auffindbar sein."
+    ),
+    "private": gettext_lazy(
+        "Das Repository ist nicht öffentlich. "
+        "Jeeves erzeugt keine Links für ein privates Repository."
+    ),
+}
+_FINDINGS = {
+    "unknown_id": gettext_lazy("Die ID kommt nicht in der Backlog-Tabelle vor."),
+    "ambiguous_id": gettext_lazy("Die ID kommt mehrfach in der Backlog-Tabelle vor."),
+    "no_issue": gettext_lazy("Es gibt kein bestätigtes GitHub-Issue für diesen Vorschlag."),
+    "other_repo": gettext_lazy("Das Issue liegt nicht im Weiterentwicklungs-Repository."),
+    "unavailable": gettext_lazy(
+        "Der lokale Stand von Issue oder PR ist nicht verfügbar. Die veröffentlichte Zeile "
+        "bleibt unverändert."
+    ),
+}
+
+
+def _roadmap_context(request, result=None, error="", stale=False):
+    found = result.issues if result else []
+    findings = [{**finding, "text": _FINDINGS[finding["code"]]} for finding in found]
+    return {
+        "nav": "improvements",
+        "result": result,
+        "findings": findings,
+        "error": _ROADMAP_ERRORS.get(error, "") if error else "",
+        "stale": stale,
+    }
+
+
+@login_required
+@require_safe
+def roadmap_sync(request):
+    return render(request, "web/roadmap_sync.html", _roadmap_context(request))
+
+
+@login_required
+@require_POST
+def roadmap_preview(request):
+    try:
+        result = roadmap_sync_service.reconcile(request.user)
+    except roadmap_sync_service.RoadmapError as exc:
+        return render(request, "web/roadmap_sync.html", _roadmap_context(request, error=exc.code))
+    return render(request, "web/roadmap_sync.html", _roadmap_context(request, result))
+
+
+@login_required
+@require_POST
+def roadmap_download(request):
+    """Return exactly the reviewed patch, or ask for a fresh review when anything changed."""
+    reviewed = request.POST.get("fingerprint", "")
+    try:
+        result = roadmap_sync_service.reconcile(request.user)
+    except roadmap_sync_service.RoadmapError as exc:
+        return render(request, "web/roadmap_sync.html", _roadmap_context(request, error=exc.code))
+    if result.empty or not hmac.compare_digest(reviewed.encode(), result.fingerprint.encode()):
+        context = _roadmap_context(request, result, stale=True)
+        return render(request, "web/roadmap_sync.html", context, status=409)
+    response = HttpResponse(result.patch.encode(), content_type="text/x-diff; charset=utf-8")
+    response["Content-Disposition"] = 'attachment; filename="roadmap.patch"'
+    response["X-Content-Type-Options"] = "nosniff"
+    response["Cache-Control"] = "no-store"
+    return response
 
 
 @login_required

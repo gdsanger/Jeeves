@@ -49,6 +49,18 @@
 </section>
 {% if issue_approved %}
 <section class="card">
+  <h2>{% translate "Roadmap-Zuordnung" %}</h2>
+  <p class="muted small">{% translate "Nur eine ausdrückliche Zuordnung zu einer ID der Backlog-Tabelle fließt in den Roadmap-Abgleich ein." %}</p>
+  <form method="post" action="{% url 'web:improvement_roadmap_id' proposal.pk %}">
+    {% csrf_token %}
+    {{ roadmap_form.revision }}
+    {{ roadmap_form.non_field_errors }}{{ roadmap_form.revision.errors }}
+    {{ roadmap_form.roadmap_id.errors }}{{ roadmap_form.roadmap_id.label_tag }}{{ roadmap_form.roadmap_id }}
+    <p class="muted small">{{ roadmap_form.roadmap_id.help_text }}</p>
+    <button class="btn">{% translate "Zuordnung speichern" %}</button>
+  </form>
+</section>
+<section class="card">
   <h2>{% translate "GitHub-Issue" %}</h2>
   {% if issue.issue %}
     <p><a href="{{ issue.issue.url }}">{{ issue.issue.ref }}</a></p>

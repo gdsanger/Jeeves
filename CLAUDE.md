@@ -168,6 +168,12 @@ Contract tests that guard these rules are named after the rule
     end after the request left is uncertain and is never retried or prepared again; only a
     refusal before sending allows a new approval. These approvals are never corrected or
     reproposed through the generic views (ADR 0135).
+  - The roadmap evidence table is changed only by `jeeves.orchestration.roadmap_sync`, as a
+    reviewed patch the person downloads: on a click it reads `docs/roadmap.md` on `main` of the
+    improvement repository (GET only, bounded), uses only the owner's explicit roadmap IDs on
+    approved improvements with a verified J24 issue and healthy J25 tracking, writes static
+    labels and validated same-repository links, never touches backlog checkboxes, and refuses a
+    download whose inputs changed since the preview. Nothing is written to GitHub (ADR 0138).
   - Memory is written only through `jeeves.memory`; durable facts only after confirmation.
     A skill may only *propose* facts (`remember`); a person confirms them in the app.
     Code skips proposals like a known fact or about newsletters and marketing, and keeps the richer

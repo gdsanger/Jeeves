@@ -1,6 +1,8 @@
 """Prepare and review improvements suggested by confirmed capability gaps (ADR 0132)."""
 
-from django.db import transaction
+import re
+
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
 
@@ -93,6 +95,7 @@ def review(pk, *, user, expected_revision, action, title="", brief=""):
             raise ReviewError("issue_active")
         proposal.status = Status.DRAFT
         proposal.decided_at = None
+        proposal.roadmap_id = ""
     elif action in ACTIONS and previous in ImprovementProposal.REVIEWABLE:
         title, brief = title.strip(), brief.strip()
         if not title or len(title) > TITLE_LIMIT or len(brief) > BRIEF_LIMIT:
@@ -107,9 +110,65 @@ def review(pk, *, user, expected_revision, action, title="", brief=""):
         raise ReviewError("state")
     proposal.revision += 1
     proposal.save(
-        update_fields=["title", "brief", "status", "revision", "decided_at", "updated_at"]
+        update_fields=[
+            "title",
+            "brief",
+            "status",
+            "revision",
+            "decided_at",
+            "roadmap_id",
+            "updated_at",
+        ]
     )
     _audit(proposal, user, action, previous)
+    return proposal
+
+
+ROADMAP_ID = re.compile(r"J[0-9]{2}")
+
+
+@transaction.atomic
+def map_roadmap(pk, *, user, expected_revision, roadmap_id):
+    """Assign or clear (blank) the owner's roadmap ID of an approved improvement (ADR 0138).
+
+    Only the format is checked here; whether the ID occurs in the repository roadmap is judged
+    at reconciliation, so mapping works while GitHub is unavailable. A change advances the
+    revision; the audit entry holds IDs and the revision, never text.
+    """
+    value = str(roadmap_id or "").strip()
+    if value and not ROADMAP_ID.fullmatch(value):
+        raise ReviewError("invalid")
+    proposal = list_for(user).select_for_update(of=("self",)).filter(pk=pk).first()
+    if proposal is None:
+        raise ReviewError("unknown")
+    if proposal.revision != expected_revision:
+        raise ReviewError("stale")
+    if proposal.status != Status.APPROVED:
+        raise ReviewError("state")
+    previous = proposal.roadmap_id
+    if value == previous:
+        return proposal
+    if (
+        value
+        and ImprovementProposal.objects.filter(on_behalf_of=user, roadmap_id=value)
+        .exclude(pk=proposal.pk)
+        .exists()
+    ):
+        raise ReviewError("duplicate")
+    proposal.roadmap_id = value
+    proposal.revision += 1
+    try:
+        with transaction.atomic():
+            proposal.save(update_fields=["roadmap_id", "revision", "updated_at"])
+    except IntegrityError as exc:
+        raise ReviewError("duplicate") from exc
+    audit.record(
+        action="orchestration.improvement_roadmap_mapped",
+        on_behalf_of=user,
+        actor_user=user,
+        object_urn=proposal.urn,
+        details={"previous_id": previous, "roadmap_id": value, "revision": proposal.revision},
+    )
     return proposal
 
 
