@@ -37,6 +37,9 @@ the person was typing or had a button focused in them.
   server.
 - **Refresh guard:** a polled refresh is skipped while the card holds the keyboard focus or a
   form field that differs from its loaded value (`workspace.js`); the next poll tries again.
+  Only the card's own poll is held back: an answer to a click inside the card (e.g. "Zur
+  Kenntnis genommen" on the Info card) is always swapped in, although the clicked button still
+  holds the focus.
 
 ## Consequences
 
