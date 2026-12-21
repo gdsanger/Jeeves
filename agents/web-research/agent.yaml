@@ -1,6 +1,6 @@
 runtime: jeeves
 model: {provider: anthropic, model: claude-sonnet-5-5, effort: low}
-max_tokens: 2048
+max_tokens: 8192
 skills: [web-research-round, research-report]
 limits:
   max_steps: 12
@@ -8,7 +8,7 @@ limits:
 input_schema:
   type: object
   properties:
-    question: {type: string, minLength: 1, maxLength: 4000}
+    question: {type: string, minLength: 1, maxLength: 8000}
     guiding_questions: {type: array, maxItems: 10, items: {type: string, maxLength: 500}}
     instructions: {type: string, maxLength: 2000}
     urls: {type: array, maxItems: 10, items: {type: string, maxLength: 2000}}
