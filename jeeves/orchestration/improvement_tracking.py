@@ -14,6 +14,7 @@ from django.utils.translation import gettext as _
 
 from jeeves.approvals.models import Proposal
 from jeeves.audit import service as audit
+from jeeves.audit.models import AuditEntry
 from jeeves.connections.github import FULL_SHA, GitHubClient, GitHubError
 from jeeves.connections.models import Connection
 from jeeves.context import github as context_github
@@ -25,6 +26,8 @@ MAX_PULLS = 12
 BATCH = 24
 MARKER = "rollout-confirmed"
 MARKER_MAX_BYTES = 128
+# The implementation workflow pushes to this branch and opens its draft PR from it (ADR 0139).
+AGENT_SKILL = "improvement-agent-implement"
 
 
 class TrackingError(ValueError):
@@ -90,10 +93,76 @@ def unlink_pull(improvement, number, *, user):
         _audit(pull.tracking, user, "unlinked", number)
 
 
+def agent_branch(number):
+    return f"jeeves/issue-{int(number)}"
+
+
+def _agent_started(tracking):
+    improvement = tracking.improvement
+    return Proposal.objects.filter(
+        skill=AGENT_SKILL,
+        run_urn=str(improvement.urn),
+        on_behalf_of_id=improvement.on_behalf_of_id,
+        status=Proposal.Status.EXECUTED,
+    ).exists()
+
+
+def _unlinked(tracking):
+    """Pull numbers the person took off this improvement; code never links them again."""
+    rows = AuditEntry.objects.filter(
+        action="orchestration.improvement_pull_unlinked",
+        object_urn=str(tracking.improvement.urn),
+    ).values_list("details", flat=True)
+    return {d.get("pull") for d in rows if isinstance(d, dict)}
+
+
+def discover_agent_pulls(tracking, client):
+    """Link the draft PR the implementation workflow opened, by its fixed branch (ADR 0139).
+
+    Only a PR whose head is ``jeeves/issue-<n>`` of the same repository and whose base is this
+    repository counts; a PR the person unlinked stays unlinked. Called during ``sync`` after an
+    implementation stage was dispatched; reads only.
+    """
+    if not _agent_started(tracking):
+        return
+    branch = agent_branch(tracking.number)
+    found = []
+    for data in client.pulls_from_branch(tracking.repo, branch):
+        head = data.get("head") if isinstance(data, dict) else None
+        base = data.get("base") if isinstance(data, dict) else None
+        head_repo = head.get("repo") if isinstance(head, dict) else None
+        base_repo = base.get("repo") if isinstance(base, dict) else None
+        number = data.get("number") if isinstance(data, dict) else None
+        if (
+            type(number) is int
+            and 0 < number <= 2**31 - 1
+            and number != tracking.number
+            and isinstance(head, dict)
+            and head.get("ref") == branch
+            and isinstance(head_repo, dict)
+            and str(head_repo.get("full_name", "")).lower() == tracking.repo.lower()
+            and isinstance(base_repo, dict)
+            and str(base_repo.get("full_name", "")).lower() == tracking.repo.lower()
+        ):
+            found.append(number)
+    if not found:
+        return
+    skip = _unlinked(tracking)
+    with transaction.atomic():
+        ImprovementProposal.objects.select_for_update().get(pk=tracking.improvement_id)
+        for number in sorted(set(found) - skip):
+            if tracking.pull_requests.filter(number=number).exists():
+                continue
+            if tracking.pull_requests.count() >= MAX_PULLS:
+                break
+            tracking.pull_requests.create(number=number)
+            _audit(tracking, None, "linked", number)
+
+
 def _audit(tracking, user, action, number):
     audit.record(
         action=f"orchestration.improvement_pull_{action}",
-        on_behalf_of=user,
+        on_behalf_of=user or tracking.improvement.on_behalf_of,
         actor_user=user,
         object_urn=tracking.improvement.urn,
         details={"repo": tracking.repo, "pull": number},
@@ -267,6 +336,11 @@ def _read(row, clients, *, factory, deadline=None):
             deploy_compared_at=None,
         )
     rows.filter(attempted_at=stamp).update(**fields, checked_at=timezone.now(), error="")
+    if isinstance(row, ImprovementTracking):
+        try:
+            discover_agent_pulls(row, client)
+        except GitHubError:
+            pass  # the issue was read; the PR is found on a later run
     if isinstance(row, ImprovementPullRequest) and fields["merge_sha"]:
         _compare(rows, stamp, row, fields["merge_sha"], client, deadline)
 

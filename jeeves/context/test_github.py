@@ -375,7 +375,8 @@ class GitHubClientTests(TestCase):
         client = self.make(lambda r: sent.append(r) or httpx.Response(200, json={}))
         for path in (
             "/repos/a/b/issues/1/lock",
-            "/repos/a/b/pulls",
+            # The pull request list is readable since ADR 0139 (GET only, see the next test).
+            "/repos/a/b/pulls/1/reviews",
             "/repos/a/b/pulls/1/merge",
             "/user/keys",
             "/repos/a/b/git/refs",

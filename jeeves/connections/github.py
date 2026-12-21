@@ -32,11 +32,13 @@ READ_PATHS = (
     re.compile(r"^/repos/[^/]+/[^/]+/git/blobs/[0-9a-f]{40,64}$"),
     re.compile(r"^/repos/[^/]+/[^/]+/issues$"),
     re.compile(r"^/repos/[^/]+/[^/]+/issues/[0-9]+$"),
+    re.compile(r"^/repos/[^/]+/[^/]+/pulls$"),
     re.compile(r"^/repos/[^/]+/[^/]+/pulls/[0-9]+$"),
     re.compile(r"^/repos/[^/]+/[^/]+/issues/\d+/comments$"),
     re.compile(r"^/repos/[^/]+/[^/]+/compare/[0-9a-f]{40}\.\.\.[0-9a-f]{40}$"),
 )
 FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
+BRANCH = re.compile(r"^[A-Za-z0-9_.-]{1,100}(/[A-Za-z0-9_.-]{1,100}){0,3}$")
 REF_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{1,100}$")
 FILE_MAX_BYTES = 256 * 1024
 
@@ -247,6 +249,22 @@ class GitHubClient:
 
     def pull_request(self, repo: str, number: int) -> dict:
         return self._record(repo, "pulls", number)
+
+    def pulls_from_branch(self, repo: str, branch: str) -> list[dict]:
+        """Pull requests (any state) whose head is ``branch`` of ``repo`` itself, first page."""
+        owner = repo.split("/")[0] if valid_repo(repo) else ""
+        if (
+            not owner
+            or not isinstance(branch, str)
+            or not BRANCH.fullmatch(branch)
+            or any(part in (".", "..") for part in branch.split("/"))
+        ):
+            raise GitHubError("Invalid repository or branch.", reason="bad_target")
+        rows = self.get(
+            f"/repos/{repo}/pulls",
+            {"head": f"{owner}:{branch}", "state": "all", "per_page": 10},
+        )
+        return rows if isinstance(rows, list) else []
 
     def compare(self, repo: str, base: str, head: str) -> dict:
         """Compare two full commit SHAs; the answer's base commit must be the requested one."""

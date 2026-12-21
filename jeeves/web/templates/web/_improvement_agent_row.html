@@ -15,12 +15,12 @@
     <span class="status-error">{% translate "Jeeves konnte nicht bestätigen, ob der Workflow gestartet wurde. Prüfe die Actions im Repository." %}</span>
     <a href="{% url 'web:proposal' stage.approval.pk %}">{% translate "Letzte Freigabe öffnen" %}</a>
   {% else %}
-    <form method="post" class="inline" action="{% url 'web:improvement_agent' proposal.pk %}">
+    <form method="post" class="inline" action="{% url 'web:improvement_agent' proposal.pk %}" onsubmit="return confirm('{% if review %}{% translate "Review jetzt starten? Codex liest den PR und kommentiert ihn auf GitHub." %}{% else %}{% translate "Jetzt umsetzen lassen? Der Klick gibt den Start frei: GitHub plant, setzt um und öffnet einen Draft-PR mit Review. Gemergt wird nur von dir." %}{% endif %}')">
       {% csrf_token %}
       <input type="hidden" name="revision" value="{{ proposal.revision }}">
       <input type="hidden" name="role" value="{% if review %}review{% else %}{{ stage.role }}{% endif %}">
       {% if review %}<input type="hidden" name="pull" value="{{ stage.pull }}">{% endif %}
-      <button class="btn">{% translate "Zur Freigabe vorbereiten" %}</button>
+      <button class="btn ok">{% if review %}{% translate "Review starten" %}{% else %}{% translate "Umsetzen lassen" %}{% endif %}</button>
     </form>
   {% endif %}
 </div>

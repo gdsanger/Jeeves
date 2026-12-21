@@ -8,6 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from jeeves.approvals.models import ActionExecution, Proposal
+from jeeves.audit.models import AuditEntry
 from jeeves.connections.github import GitHubClient, GitHubError
 from jeeves.connections.models import Connection
 from jeeves.orchestration import improvement_issues
@@ -22,7 +23,7 @@ from jeeves.orchestration.models import (
 REPO = "gdsanger/Jeeves"
 
 
-class ImprovementTrackingTests(TestCase):
+class TrackingBase(TestCase):
     @classmethod
     def setUpTestData(cls):
         users = get_user_model()
@@ -73,6 +74,8 @@ class ImprovementTrackingTests(TestCase):
         }
         return client
 
+
+class ImprovementTrackingTests(TrackingBase):
     def test_worker_discovers_existing_issue_and_reads_assignment(self):
         client = self.client_for_sync()
         factory = Mock(return_value=client)
@@ -277,4 +280,91 @@ class ImprovementTrackingTests(TestCase):
                     client.pull_request("https://wrong.example/repo", 54)
         self.assertEqual(
             requests, [("GET", f"/repos/{REPO}/pulls/54"), ("GET", f"/repos/{REPO}/issues/42")]
+        )
+
+
+class AgentPullDiscoveryTests(TrackingBase):
+    """ADR 0139: the draft PR of the implementation workflow is linked by its fixed branch."""
+
+    def started(self):
+        Proposal.objects.create(
+            skill=tracking.AGENT_SKILL,
+            run_urn=str(self.proposal.urn),
+            category="C",
+            status=Proposal.Status.EXECUTED,
+            on_behalf_of=self.user,
+            actions=[{"tool": "dispatch_agent", "arguments": {"repo": REPO}}],
+        )
+
+    @staticmethod
+    def pull(number, *, ref="jeeves/issue-42", head=REPO, base=REPO):
+        return {
+            "number": number,
+            "head": {"ref": ref, "repo": {"full_name": head}},
+            "base": {"ref": "main", "repo": {"full_name": base}},
+        }
+
+    def test_nothing_is_looked_up_before_an_implementation_was_started(self):
+        client = self.client_for_sync()
+        tracking.sync(client_factory=lambda _: client)
+        client.pulls_from_branch.assert_not_called()
+        self.assertFalse(ImprovementPullRequest.objects.exists())
+
+    def test_only_the_agent_branch_of_the_same_repository_is_linked_once(self):
+        self.started()
+        client = self.client_for_sync()
+        client.pulls_from_branch.return_value = [
+            self.pull(60),
+            self.pull(61, ref="jeeves/issue-420"),
+            self.pull(62, head="stranger/Jeeves"),
+            self.pull(63, base="gdsanger/Other"),
+            self.pull("64"),
+            self.pull(42),
+            "junk",
+        ]
+        tracking.sync(client_factory=lambda _: client)
+        client.pulls_from_branch.assert_called_once_with(REPO, "jeeves/issue-42")
+        self.assertEqual(
+            list(ImprovementPullRequest.objects.values_list("number", flat=True)), [60]
+        )
+        linked = AuditEntry.objects.get(action="orchestration.improvement_pull_linked")
+        self.assertEqual((linked.actor_type, linked.on_behalf_of), ("jeeves", self.user))
+        # A person who unlinks it keeps it unlinked.
+        tracking.unlink_pull(self.proposal, 60, user=self.user)
+        later = timezone.now() + timedelta(minutes=16)
+        with patch("django.utils.timezone.now", return_value=later):
+            tracking.sync(client_factory=lambda _: client)
+        self.assertFalse(ImprovementPullRequest.objects.exists())
+
+    def test_a_failed_lookup_keeps_the_issue_reading(self):
+        self.started()
+        client = self.client_for_sync()
+        client.pulls_from_branch.side_effect = GitHubError("down", reason="unreachable")
+        tracking.sync(client_factory=lambda _: client)
+        entry = ImprovementTracking.objects.get(improvement=self.proposal)
+        self.assertEqual((entry.state, entry.error), ("open", ""))
+
+    def test_the_branch_lookup_is_a_get_on_the_pulls_list(self):
+        requests = []
+
+        def response(request):
+            requests.append((request.method, request.url.path, dict(request.url.params)))
+            return httpx.Response(200, json=[])
+
+        with httpx.Client(transport=httpx.MockTransport(response)) as http:
+            with patch.object(Connection, "get_secret", return_value="token-not-sent"):
+                client = GitHubClient(self.connection, http=http)
+                self.assertEqual(client.pulls_from_branch(REPO, "jeeves/issue-42"), [])
+                for bad in ("../x", "a b", ""):
+                    with self.assertRaises(GitHubError):
+                        client.pulls_from_branch(REPO, bad)
+        self.assertEqual(
+            requests,
+            [
+                (
+                    "GET",
+                    f"/repos/{REPO}/pulls",
+                    {"head": "gdsanger:jeeves/issue-42", "state": "all", "per_page": "10"},
+                )
+            ],
         )

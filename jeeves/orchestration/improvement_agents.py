@@ -1,5 +1,11 @@
 """Start one agent stage of a published improvement through the approval gate (ADR 0135).
 
+One click starts a stage (ADR 0139): ``start`` prepares its category C approval and approves it
+with the same click in the app. The implementation is the main stage: the workflow plans,
+implements, opens one draft pull request, posts the plan on the issue and the review on the pull
+request. ``plan`` is no longer offered on its own (old plan approvals stay visible); a ``review``
+of a later state of a linked open pull request can still be started.
+
 Three stages, each its own category C approval and its own lineage in the approvals ledger (no
 new schema): ``plan``, ``implement`` and ``review``. The stage skills are labels of the
 approval (``improvement-agent-<role>``), not skills that run. ``plan`` and ``implement`` belong
@@ -121,8 +127,11 @@ def overview(improvement):
     """Every stage with its status; one review per open pull request. Local reads only."""
     if improvement_issues.state(improvement)["issue"] is None:
         return None
-    labels = {"plan": _("Plan erstellen"), "implement": _("Umsetzen")}
-    stages = [{**state(improvement, role), "label": labels[role]} for role in ("plan", "implement")]
+    labels = {"plan": _("Plan (einzeln)"), "implement": _("Umsetzen lassen")}
+    stages = [{**state(improvement, "implement"), "label": labels["implement"]}]
+    plan = state(improvement, "plan")
+    if plan["approval"] is not None:  # an earlier separate plan stays visible, never offered
+        stages.insert(0, {**plan, "label": labels["plan"]})
     tracking = improvement_tracking.overview(improvement)
     reviews = [
         {**state(improvement, "review", pull["row"].number), "url": pull["url"], "row": pull["row"]}
@@ -192,7 +201,8 @@ def prepare(pk, *, user, role, expected_revision, pull=None):
         title=titles[role] % {"title": improvement.title, "pull": pull},
         summary=_(
             "GitHub Actions in %(repo)s startet den Agenten. Er lädt das Issue #%(issue)s "
-            "selbst; Jeeves übergibt nur Rolle, Issue- und PR-Nummer."
+            "selbst; Jeeves übergibt nur Rolle, Issue- und PR-Nummer. Eine Umsetzung öffnet "
+            "einen Draft-PR, den du prüfst und mergst."
         )
         % {"repo": repo, "issue": number},
         on_behalf_of=user,
@@ -206,6 +216,28 @@ def prepare(pk, *, user, role, expected_revision, pull=None):
             }
         ],
     )
+
+
+def start(pk, *, user, role, expected_revision, pull=None):
+    """Prepare a stage and approve it with the same click (ADR 0139).
+
+    The click is the person's approval in the app: the prepared proposal is approved with its own
+    fingerprint and dispatched once. A stage that is already sending or decided is returned as it
+    is; nothing is approved twice.
+    """
+    approval = prepare(pk, user=user, role=role, expected_revision=expected_revision, pull=pull)
+    if approval.status not in Proposal.OPEN:
+        return approval
+    try:
+        return approvals.approve(
+            approval,
+            by_user=user,
+            expected_fingerprint=approval.fingerprint,
+            note=_("Mit dem Klick auf der Verbesserung freigegeben."),
+            validate=validate_approval,
+        )
+    except approvals.ProposalError as exc:
+        raise AgentError("pull" if exc.reason == "agent_pull_stale" else "blocked") from exc
 
 
 def setup_problem(connection) -> str:
