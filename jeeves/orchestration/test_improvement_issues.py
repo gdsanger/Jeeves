@@ -52,6 +52,15 @@ class ImprovementIssueTests(TestCase):
             )
 
     def test_only_the_approved_text_is_sent_once_and_link_is_built_from_number(self):
+        values = {
+            "expected_outcome": "Vertragsfristen erscheinen im Vorgang.",
+            "verification_check": "Zehn Verträge prüfen.",
+            "baseline": "Vier fehlende Fristen.",
+            "observation_window": "14 Tage nach Bereitstellung",
+        }
+        plan = improvements.save_verification_plan(
+            self.improvement.pk, user=self.user, expected_revision=0, **values
+        )
         client = Mock()
         client.call_tool.return_value = ToolResult(
             is_error=False,
@@ -78,9 +87,25 @@ class ImprovementIssueTests(TestCase):
         self.approve(approval, client)
         self.approve(approval, client)
         client.call_tool.assert_called_once_with("create_issue", expected)
-        detail = self.client.get(reverse("web:improvement", args=[self.improvement.pk]))
-        self.assertContains(detail, f"https://github.com/{REPO}/issues/42")
+        detail_url = reverse("web:improvement", args=[self.improvement.pk])
+        detail = self.client.get(detail_url)
+        issue_url = f"https://github.com/{REPO}/issues/42"
+        self.assertContains(detail, issue_url)
         self.assertNotContains(detail, "wrong.example")
+
+        updated_fields = {**values, "observation_window": "21 Tage nach Bereitstellung"}
+        response = self.client.post(
+            reverse("web:improvement_plan", args=[self.improvement.pk]),
+            {"plan-revision": plan.revision, **{f"plan-{k}": v for k, v in updated_fields.items()}},
+            follow=True,
+        )
+        self.assertContains(response, issue_url)
+        self.assertContains(response, updated_fields["observation_window"])
+        plan.refresh_from_db()
+        self.assertEqual(plan.observation_window, updated_fields["observation_window"])
+        self.improvement.refresh_from_db()
+        self.assertEqual(self.improvement.revision, detail.context["proposal"].revision)
+        client.call_tool.assert_called_once_with("create_issue", expected)
         with self.assertRaisesRegex(improvement_issues.HandoffError, "blocked"):
             self.prepare()
 

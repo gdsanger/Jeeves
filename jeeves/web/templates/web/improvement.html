@@ -13,7 +13,7 @@
     {% if assessment.effort.reason %}<p><strong>{% translate "Aufwand" %}</strong> · {{ assessment.effort.reason }}</p>{% endif %}
     {% if assessment_stale %}<p class="muted">{% translate "Diese Einschätzung stammt aus einem früheren Stand der Befunde." %}</p>{% endif %}
   {% endif %}
-  <form method="post">
+  <form method="post" action="{% url 'web:improvement' proposal.pk %}">
     {% csrf_token %}
     {{ form.revision }}
     {{ form.non_field_errors }}{{ form.revision.errors }}{{ form.action.errors }}
@@ -31,6 +31,20 @@
       {% if proposal.brief %}<div class="prose">{{ proposal.brief|linebreaksbr }}</div>{% endif %}
       {% if can_reopen %}<button class="btn" name="action" value="reopen">{% translate "Wieder öffnen" %}</button>{% endif %}
     {% endif %}
+  </form>
+</section>
+<section class="card">
+  <h2>{% translate "Prüfplan" %}</h2>
+  <p class="muted small">{% translate "Der Prüfplan ist optional und bleibt in Jeeves." %}</p>
+  <form method="post" action="{% url 'web:improvement_plan' proposal.pk %}">
+    {% csrf_token %}
+    {{ plan_form.revision }}
+    {{ plan_form.non_field_errors }}{{ plan_form.revision.errors }}
+    {% for field in plan_form.visible_fields %}
+      {{ field.errors }}{{ field.label_tag }}{{ field }}
+      {% if field.help_text %}<p class="muted small">{{ field.help_text }}</p>{% endif %}
+    {% endfor %}
+    <button class="btn">{% translate "Prüfplan speichern" %}</button>
   </form>
 </section>
 {% if issue_approved %}
