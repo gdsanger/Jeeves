@@ -1002,6 +1002,7 @@ TOOL_CONNECTION_KINDS = (
     Connection.Kind.MCP,
     Connection.Kind.M365,
     Connection.Kind.WEB,
+    Connection.Kind.GITHUB_ISSUES,
     Connection.Kind.GITHUB_ACTIONS,
 )
 

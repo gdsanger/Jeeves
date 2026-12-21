@@ -733,6 +733,39 @@ class ConnectionSyncErrorTests(TestCase):
         self.assertContains(response, "erlaubten Hosts")
 
 
+class BuiltInToolSyncTests(TestCase):
+    """Every connection kind with built-in write tools can be synced and classified in the app."""
+
+    def setUp(self):
+        self.user = get_user_model().objects.create_user("christian", password="pw")
+        self.client.force_login(self.user)
+
+    def test_github_issue_and_action_connections_list_their_tool(self):
+        for kind, slug, config, tool in (
+            (
+                Connection.Kind.GITHUB_ISSUES,
+                "github-issues-jeeves",
+                {"owners": ["gdsanger"]},
+                "create_issue",
+            ),
+            (
+                Connection.Kind.GITHUB_ACTIONS,
+                "github-actions",
+                {"repo": "gdsanger/Jeeves"},
+                "dispatch_agent",
+            ),
+        ):
+            with self.subTest(kind=kind):
+                conn = Connection.objects.create(name=slug, slug=slug, kind=kind, config=config)
+                self.assertContains(
+                    self.client.get(reverse("web:connections")),
+                    reverse("web:connection_tools", args=[conn.pk]),
+                )
+                self.client.post(reverse("web:connection_tools", args=[conn.pk]))
+                row = Tool.objects.get(connection=conn, name=tool)
+                self.assertEqual(row.classification, Tool.Classification.UNCLASSIFIED)
+
+
 class IsolatedIncludesKeepTheCsrfTokenContract(SimpleTestCase):
     """`{% include ... only %}` drops context-processor values, `csrf_token` among them.
 
