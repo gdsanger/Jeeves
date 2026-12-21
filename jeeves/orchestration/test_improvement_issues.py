@@ -174,3 +174,28 @@ class ImprovementIssueTests(TestCase):
         self.assertNotEqual(fresh.pk, approval.pk)
         self.assertEqual(fresh.status, Proposal.Status.PENDING)
         client.call_tool.assert_not_called()
+
+    def post(self):
+        return self.client.post(
+            reverse("web:improvement_issue_prepare", args=[self.improvement.pk]),
+            {"revision": self.improvement.revision},
+            follow=True,
+        )
+
+    def test_each_missing_piece_is_named_with_a_link(self):
+        self.tool.classification = Tool.Classification.READ
+        self.tool.save(update_fields=["classification"])
+        self.assertEqual(improvement_issues.setup_state(REPO), (self.connection, "tool"))
+        response = self.post()
+        self.assertContains(response, "nicht als schreibend")
+        self.assertContains(response, reverse("web:connections"))
+
+        Connection.objects.filter(pk=self.connection.pk).update(secret_encrypted="")
+        self.assertEqual(improvement_issues.setup_state(REPO)[1], "secret")
+        self.assertContains(self.post(), "noch kein Token")
+
+        Connection.objects.filter(pk=self.connection.pk).update(config={"repos": ["other/x"]})
+        self.assertEqual(improvement_issues.setup_state(REPO), (None, "missing"))
+        response = self.post()
+        self.assertContains(response, "Issues: Read")
+        self.assertContains(response, "&quot;owners&quot;: [&quot;gdsanger&quot;]")

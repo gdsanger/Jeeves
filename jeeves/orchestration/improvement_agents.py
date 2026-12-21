@@ -178,16 +178,7 @@ def prepare(pk, *, user, role, expected_revision, pull=None):
     if current["status"] != READY:
         raise AgentError("blocked")
     connection = github_actions.connection_for(repo)
-    if (
-        not connection
-        or not connection.has_secret
-        or not Tool.objects.filter(
-            connection=connection,
-            name=TOOL,
-            removed_at__isnull=True,
-            classification=Tool.Classification.WRITE,
-        ).exists()
-    ):
+    if setup_problem(connection):
         raise AgentError("connection")
     titles = {
         "plan": _("Agent starten (Plan): %(title)s"),
@@ -215,3 +206,26 @@ def prepare(pk, *, user, role, expected_revision, pull=None):
             }
         ],
     )
+
+
+def setup_problem(connection) -> str:
+    """What is missing before the write tool can run: ``missing`` (no connection serves the
+    repository), ``secret`` (no token), ``tool`` (``{TOOL}`` not classified as write), or ""."""
+    if connection is None:
+        return "missing"
+    if not connection.has_secret:
+        return "secret"
+    if not Tool.objects.filter(
+        connection=connection,
+        name=TOOL,
+        removed_at__isnull=True,
+        classification=Tool.Classification.WRITE,
+    ).exists():
+        return "tool"
+    return ""
+
+
+def setup_state(repo):
+    """The connection for ``repo`` (if any) and what it still lacks; for the person's hint."""
+    connection = github_actions.connection_for(repo)
+    return connection, setup_problem(connection)

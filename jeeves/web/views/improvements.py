@@ -6,10 +6,13 @@ from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils.html import format_html
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
+from jeeves.connections.models import Connection
 from jeeves.orchestration import (
     improvement_agents,
     improvement_issues,
@@ -202,6 +205,57 @@ def _render(request, proposal, form, plan_form):
     )
 
 
+_SETUP_MISSING = {
+    Connection.Kind.GITHUB_ISSUES: gettext_lazy(
+        "Für %(repo)s fehlt eine GitHub-Schreibverbindung. Lege sie unter Verbindungen an: "
+        "Art „%(kind)s“, als Geheimnis ein fine-grained Token von %(owner)s nur mit „Issues: Read "
+        'and write“, Konfiguration {"owners": ["%(owner)s"]}. Danach Werkzeuge abgleichen und '
+        "%(tool)s als schreibend einstufen. Derselbe Token darf auch in der Verbindung "
+        "„GitHub-Agent auslösen“ stehen, wenn er beide Rechte hat."
+    ),
+    Connection.Kind.GITHUB_ACTIONS: gettext_lazy(
+        "Für %(repo)s fehlt eine Verbindung der Art „%(kind)s“. Lege sie unter Verbindungen an: "
+        "als Geheimnis ein fine-grained Token nur für dieses Repository mit „Actions: Read and "
+        'write“, Konfiguration {"repo": "%(repo)s"}. Danach Werkzeuge abgleichen und %(tool)s '
+        "als schreibend einstufen."
+    ),
+}
+
+
+def _setup_hint(connection, problem, *, kind, tool):
+    """Say exactly what the write connection still lacks and link to where it is set up."""
+    repo = improvement_issues.destination()
+    values = {
+        "repo": repo,
+        "owner": repo.split("/", 1)[0],
+        "kind": Connection.Kind(kind).label,
+        "tool": tool,
+        "slug": connection.slug if connection else "",
+    }
+    if problem == "secret":
+        text = _("Die Verbindung „%(slug)s“ hat noch kein Token. Trag es dort ein.") % values
+    elif problem == "tool":
+        text = (
+            _(
+                "Das Werkzeug %(tool)s der Verbindung „%(slug)s“ ist noch nicht als schreibend "
+                "eingestuft. Gleiche dort die Werkzeuge ab und stufe es ein."
+            )
+            % values
+        )
+    else:
+        text = _SETUP_MISSING[kind] % values
+    return format_html(
+        '{} <a href="{}">{}</a>', text, reverse("web:connections"), _("Zu den Verbindungen")
+    )
+
+
+def _error(exc, errors, module, kind):
+    if str(exc) != "connection":
+        return errors[str(exc)]
+    connection, problem = module.setup_state(improvement_issues.destination())
+    return _setup_hint(connection, problem, kind=kind, tool=module.TOOL)
+
+
 @login_required
 @require_POST
 def prepare_issue(request, pk):
@@ -217,11 +271,12 @@ def prepare_issue(request, pk):
             "repo": _(
                 "Für die Weiterentwicklung ist kein gültiges GitHub-Repository eingerichtet."
             ),
-            "connection": _("Für dieses Repository fehlt eine GitHub-Schreibverbindung."),
             "blocked": _("Prüfe zuerst die bisherige GitHub-Übergabe."),
             "stale": _("Prüfe den aktuellen Stand des Verbesserungsvorschlags."),
         }
-        messages.error(request, errors[str(exc)])
+        messages.error(
+            request, _error(exc, errors, improvement_issues, Connection.Kind.GITHUB_ISSUES)
+        )
         return redirect("web:improvement", pk=pk)
     return redirect("web:proposal", pk=approval.pk)
 
@@ -253,11 +308,10 @@ def prepare_agent(request, pk):
             "repo": _("Das Issue liegt nicht im eingerichteten Weiterentwicklungs-Repository."),
             "pull": _("Für ein Review braucht es einen zugeordneten, offenen Pull Request."),
             "blocked": _("Diese Stufe wurde schon ausgelöst oder muss zuerst geklärt werden."),
-            "connection": _(
-                "Für dieses Repository fehlt eine freigegebene GitHub-Actions-Verbindung."
-            ),
         }
-        messages.error(request, errors[str(exc)])
+        messages.error(
+            request, _error(exc, errors, improvement_agents, Connection.Kind.GITHUB_ACTIONS)
+        )
         return redirect("web:improvement", pk=pk)
     return redirect("web:proposal", pk=approval.pk)
 

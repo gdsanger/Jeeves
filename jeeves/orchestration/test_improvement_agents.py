@@ -217,6 +217,14 @@ class ImprovementAgentTests(TestCase):
         self.actions.save(update_fields=["config"])
         with self.assertRaisesRegex(improvement_agents.AgentError, "connection"):
             self.prepare("plan")
+        self.assertEqual(improvement_agents.setup_state(REPO), (None, "missing"))
+        response = self.client.post(
+            reverse("web:improvement_agent", args=[self.improvement.pk]),
+            {"revision": self.improvement.revision, "role": "plan"},
+            follow=True,
+        )
+        self.assertContains(response, "Actions: Read")
+        self.assertContains(response, reverse("web:connections"))
         self.actions.config = {"repo": REPO}
         self.actions.save(update_fields=["config"])
         for classification in (Tool.Classification.READ, Tool.Classification.UNCLASSIFIED):
