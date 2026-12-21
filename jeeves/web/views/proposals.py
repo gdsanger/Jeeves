@@ -24,6 +24,7 @@ from jeeves.approvals import service as approvals
 from jeeves.approvals.models import Proposal
 from jeeves.context.models import Source
 from jeeves.orchestration import (
+    capability_checks,
     casework,
     improvement_agents,
     improvement_issues,
@@ -121,6 +122,7 @@ def proposal_detail(request, pk: int):
             "improvement_issue": _improvement_handoff(proposal),
             "improvement_agent": improvement_agents.is_agent_skill(proposal.skill),
             "limits_reached": approvals.limits_reached(proposal),
+            "capability_check": capability_checks.latest(proposal, request.user),
             "retried_by": Proposal.objects.filter(retry_of=proposal).first(),
             "sentry_issue": sentry.short_id_of(proposal),
             "sentry_notice": sentry.notice_of(proposal),

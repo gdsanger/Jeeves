@@ -15,7 +15,12 @@ from jeeves.orchestration import capability_observations as observations
 from jeeves.orchestration import improvements
 from jeeves.orchestration.models import CapabilityGap, Task
 
-SOURCE_URLS = {"case": "web:case", "matter": "web:matter", "support": "web:support_case"}
+SOURCE_URLS = {
+    "case": "web:case",
+    "matter": "web:matter",
+    "support": "web:support_case",
+    "proposal": "web:proposal",
+}
 
 
 class ConfirmForm(forms.Form):
