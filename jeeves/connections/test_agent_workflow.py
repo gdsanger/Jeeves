@@ -62,7 +62,10 @@ class AgentWorkflowContractTests(SimpleTestCase):
         for forbidden in ("/merge", "pr merge", "auto_merge", "--force", "push -f"):
             self.assertNotIn(forbidden, text)
         self.assertIn('"draft=true"', PUBLISH.read_text(encoding="utf-8"))
-        self.assertEqual(self.jobs["publish"]["if"], "inputs.role == 'implement'")
+        self.assertEqual(
+            self.jobs["publish"]["if"],
+            "inputs.role == 'implement' && needs.agent.outputs.changed == 'true'",
+        )
 
     def test_the_patch_may_not_touch_workflows_or_git(self):
         publish = load_publish()
@@ -80,3 +83,20 @@ class AgentWorkflowContractTests(SimpleTestCase):
         source = PUBLISH.read_text(encoding="utf-8")
         self.assertLess(source.index("ruff_version()"), source.index('"git", "apply"'))
         self.assertLess(source.index("tidy(changed"), source.index('"commit"'))
+
+    def test_an_implementation_without_change_is_explained_not_failed(self):
+        """An issue that needs no code ends with a comment on the issue, not a red run."""
+        package = next(
+            s for s in self.jobs["agent"]["steps"] if s.get("name") == "Package the implementation"
+        )
+        self.assertNotIn("test -s", package["run"])
+        self.assertIn("changed=false", package["run"])
+        self.assertEqual(
+            self.jobs["agent"]["outputs"]["changed"], "${{ steps.package.outputs.changed }}"
+        )
+        job = self.jobs["no-change"]
+        self.assertEqual(
+            job["if"], "inputs.role == 'implement' && needs.agent.outputs.changed == 'false'"
+        )
+        self.assertEqual(job["permissions"], {"issues": "write"})
+        self.assertFalse(any(MODEL_STEP.search(t) for t in self.steps_text("no-change")))
