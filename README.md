@@ -23,6 +23,8 @@ Improvement plan (J01 to J18, one GitHub issue each, e.g.
 | Business applications | Agira, KiGis, MoneyPlan, Sentry, Home Assistant through MCP connections with classified tools (read tools free, write tools behind approval) |
 | Dashboard | "Braucht dich", today and tomorrow (calendar, due todos), board tiles for KiGis, Agira and the house, morning briefing, web push, health checks, autonomy and AI costs with a budget |
 
+See the [roadmap](docs/roadmap.md) for completed and upcoming work.
+
 ## Architecture in one picture
 
 ```
