@@ -501,7 +501,7 @@ Contract tests that guard these rules are named after the rule
   proposal as its source, ADR 0136) are shown, not rebuilt. Nothing runs before a click
   (ADR 0075). The check never offers a capability code knows cannot run on its source; a match
   links to where it starts, and the person may still collect it, or an unclear check with their
-own note, as a gap (ADR 0137).
+  own note, as a gap (ADR 0137).
 - A case worker (agent with `case_file: true`, repository agent `case-worker`) is started only
   by `jeeves.orchestration.casework`: a click on an open unclear proposal about a mail or file,
   or by itself after a task left such a proposal (`JEEVES_CASE_AUTOSTART`, autonomous, held
