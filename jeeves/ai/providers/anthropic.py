@@ -45,6 +45,23 @@ UNSUPPORTED_SCHEMA_KEYWORDS = frozenset(
 # Keywords whose value maps names to subschemas: the names are data, never keywords.
 _NAMED_SUBSCHEMAS = frozenset({"properties", "patternProperties", "$defs", "definitions"})
 
+# Combinators the structured-output API accepts only with branches that are schemas of their own
+# (a type, an enum, a reference ...). A branch that only constrains the surrounding object, such as
+# ``{"required": [...]}`` ("either these fields or those"), makes every call a HTTP 400. Such a
+# combinator is dropped from the schema sent to the API, like the keywords above; code still
+# validates the answer against it.
+_COMBINATORS = frozenset({"anyOf", "oneOf", "allOf"})
+_SCHEMA_KEYWORDS = frozenset(
+    {"type", "enum", "const", "$ref", "properties", "items", "anyOf", "oneOf", "allOf"}
+)
+
+
+def _constraint_only(branches) -> bool:
+    """Whether every branch of a combinator only constrains the object it sits in."""
+    return isinstance(branches, list) and all(
+        isinstance(branch, dict) and not (_SCHEMA_KEYWORDS & branch.keys()) for branch in branches
+    )
+
 
 def api_schema(schema):
     """The schema without keywords the API does not support, recursively."""
@@ -55,6 +72,8 @@ def api_schema(schema):
     cleaned = {}
     for key, value in schema.items():
         if key in UNSUPPORTED_SCHEMA_KEYWORDS:
+            continue
+        if key in _COMBINATORS and _constraint_only(value):
             continue
         if key in _NAMED_SUBSCHEMAS and isinstance(value, dict):
             cleaned[key] = {name: api_schema(sub) for name, sub in value.items()}

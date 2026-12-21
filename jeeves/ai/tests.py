@@ -176,6 +176,29 @@ class AnthropicAdapterTests(TestCase):
         self.assertEqual(sent["properties"]["when"]["pattern"], "^[0-9]{4}$")
         self.assertEqual(schema["properties"]["priority"]["minimum"], 1)  # caller's copy intact
 
+    def test_constraint_only_any_of_is_dropped(self):
+        """Regression: ``anyOf`` of ``required`` lists (sentry-to-agira) made every call a 400."""
+        result = {
+            "type": "object",
+            "properties": {"title": {"type": "string"}, "reason_code": {"type": "string"}},
+            "anyOf": [{"required": ["title"]}, {"required": ["reason_code"]}],
+            "additionalProperties": False,
+        }
+        schema = {
+            "type": "object",
+            "properties": {"result": {"anyOf": [result, {"type": "null"}]}},
+            "required": ["result"],
+            "additionalProperties": False,
+        }
+        sent = AnthropicProvider(client=mock.Mock()).build_params(self.request(json_schema=schema))[
+            "output_config"
+        ]["format"]["schema"]
+        branches = sent["properties"]["result"]["anyOf"]  # typed branches stay
+        self.assertEqual(branches[1], {"type": "null"})
+        self.assertNotIn("anyOf", branches[0])
+        self.assertEqual(set(branches[0]["properties"]), {"title", "reason_code"})
+        self.assertIn("anyOf", result)  # caller's copy intact, code still validates it
+
     def test_no_fallbacks_for_models_without_support(self):
         params = AnthropicProvider(client=mock.Mock()).build_params(
             self.request(model="claude-haiku-5-5")
