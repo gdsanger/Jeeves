@@ -14,8 +14,10 @@ the mail, file, todo or other source the run read), never from model output:
   as "Erledigt". One open run per skill and trigger at a time.
 - Everything else reuses what already exists and is only shown here: "Stattdessen"
   (``reclassify``, ADR 0060) for mails, "Stattdessen" for uploads (ADR 0052), the matter panel
-  (ADR 0065), the support case (ADR 0057) and the source page with its actions and skill
-  suggestions (ADR 0056, ADR 0067). Those that only add or look leave the proposal open.
+  (ADR 0065), the support case (ADR 0057), the source page with its actions and skill
+  suggestions (ADR 0056, ADR 0067) and the capability check with the proposal as its source
+  (ADR 0129, ADR 0136), the way to an improvement. Those that only add or look leave the
+  proposal open.
 
 Nothing here runs without a person's click; a Sentry proposal keeps its own "Neu analysieren"
 (ADR 0040) and a support proposal goes back to its case.

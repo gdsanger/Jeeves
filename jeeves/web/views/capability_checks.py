@@ -9,7 +9,12 @@ from django.views.decorators.http import require_http_methods
 from jeeves.orchestration import capability_checks, capability_observations
 from jeeves.orchestration.models import Task
 
-_SOURCE_URL = {"case": "web:case", "matter": "web:matter", "support": "web:support_case"}
+_SOURCE_URL = {
+    "case": "web:case",
+    "matter": "web:matter",
+    "support": "web:support_case",
+    "proposal": "web:proposal",
+}
 
 
 @login_required

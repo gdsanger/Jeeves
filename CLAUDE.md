@@ -497,8 +497,9 @@ Contract tests that guard these rules are named after the rule
 - Ways forward from an unclear proposal come only from `jeeves.orchestration.unclear`, built by
   code from what the run read: run again with the same inputs and the person's hint (only a
   declared `hint`/`instruction` input, never a target), or a todo; the existing follow-ups
-  (reclassify, matter, support, source actions) are shown, not rebuilt. Nothing runs before a
-  click (ADR 0075).
+  (reclassify, matter, support, source actions, the capability check of ADR 0129 with the
+  proposal as its source, ADR 0136) are shown, not rebuilt. Nothing runs before a click
+  (ADR 0075).
 - A case worker (agent with `case_file: true`, repository agent `case-worker`) is started only
   by `jeeves.orchestration.casework`: a click on an open unclear proposal about a mail or file,
   or by itself after a task left such a proposal (`JEEVES_CASE_AUTOSTART`, autonomous, held

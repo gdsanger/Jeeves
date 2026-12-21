@@ -1,4 +1,4 @@
-"""Diagnose one unmet need from a case or matter using the capability catalogue (ADR 0129)."""
+"""Diagnose one unmet need from a case, matter or unclear proposal (ADR 0129, ADR 0136)."""
 
 import json
 
@@ -7,16 +7,17 @@ from django_q.exceptions import TimeoutException
 from jsonschema import Draft202012Validator
 
 from jeeves.ai import gateway
+from jeeves.approvals.models import Proposal
 from jeeves.context.models import Matter
 from jeeves.core.urn import URN
 from jeeves.skills.models import SkillRun
 
-from . import capabilities, casework, service
+from . import capabilities, casework, service, unclear
 from .models import CaseBrief, SupportCase, Task
 
 NAME = "check-capability"
 HINT_LIMIT = 800
-SOURCES = {"case": CaseBrief, "matter": Matter, "support": SupportCase}
+SOURCES = {"case": CaseBrief, "matter": Matter, "support": SupportCase, "proposal": Proposal}
 
 RESULT_SCHEMA = {
     "type": "object",
@@ -81,6 +82,8 @@ def _evidence(source, hint):
             evidence["summary"] = summary
     elif isinstance(source, SupportCase):
         evidence = {"request": source.request_text, "summary": source.summary}
+    elif isinstance(source, Proposal):
+        evidence = _proposal_evidence(source)
     else:
         evidence = {"request": source.text}
         run = casework.brief_run(source)
@@ -90,6 +93,18 @@ def _evidence(source, hint):
             evidence["summary"] = run.summary
     evidence["hint"] = hint
     return {key: value.strip()[:2400] for key, value in evidence.items() if value.strip()}
+
+
+def _proposal_evidence(proposal):
+    """What the proposal and the run behind it said; only the owner's own run counts."""
+    evidence = {"title": proposal.title, "summary": proposal.summary}
+    run = unclear.skill_run(proposal)
+    if run is not None and run.on_behalf_of_id == proposal.on_behalf_of_id:
+        evidence["reasoning"] = run.reasoning
+    agent = unclear.agent_run(proposal)
+    if agent is not None and agent.on_behalf_of_id == proposal.on_behalf_of_id:
+        evidence["reasoning"] = agent.summary
+    return evidence
 
 
 def case_summary(matter):

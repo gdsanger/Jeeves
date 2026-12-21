@@ -203,6 +203,11 @@
     <div class="btns"><button class="btn ok">{% translate "Als Aufgabe notieren" %}</button>
     <span class="muted small">{% translate "Ich qualifiziere sie und biete dir die Übergaben an (Agira, KiGis …). Der Vorschlag gilt damit als erledigt." %}</span></div>
   </form>
+  <div style="margin-top:12px" id="verbesserung">
+    <span class="label">{% translate "Fehlt Jeeves etwas?" %}</span>
+    <div class="btns"><a class="btn" href="{% url 'web:capability_check' 'proposal' proposal.pk %}">{% if capability_check %}{% translate "Fähigkeitsprüfung öffnen" %}{% else %}{% translate "Fähigkeit prüfen" %}{% endif %}</a>
+    <span class="muted small">{% translate "Jeeves prüft, ob es dafür schon eine Fähigkeit gibt oder eine Funktionslücke vorliegt. Eine bestätigte Lücke kannst du sammeln und als Verbesserung für die Weiterentwicklung vorbereiten. Der Vorschlag bleibt dabei offen." %}</span></div>
+  </div>
   {% if unclear_source %}
   <div class="btns" style="margin-top:12px">
     <a class="btn small" href="{% url 'web:source' unclear_subject.urn %}#aktionen" title="{% translate 'Antworten, weiterleiten, Brief, Handlungsempfehlung' %}">{% translate "Alle Aktionen an der Quelle" %}</a>
@@ -219,6 +224,10 @@
   {% endif %}
 </section>
 {% if unclear_matter_panel %}{% include "web/_matter_panel.html" with panel=unclear_matter_panel next=request.get_full_path csrf_token=csrf_token only %}{% endif %}
+{% endif %}
+
+{% if capability_check and not unclear %}
+<section class="card"><p class="small">{% translate "Zu diesem Vorschlag gibt es eine Fähigkeitsprüfung." %} <a href="{% url 'web:capability_check' 'proposal' proposal.pk %}">{% translate "Fähigkeitsprüfung öffnen" %}</a></p></section>
 {% endif %}
 
 {% if hand_on %}
