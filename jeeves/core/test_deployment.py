@@ -81,6 +81,101 @@ class StaticFilesTests(SimpleTestCase):
         self.assertEqual(middleware[index + 1], "whitenoise.middleware.WhiteNoiseMiddleware")
 
 
+class RolloutConfirmationTests(SimpleTestCase):
+    """deploy.sh confirms a rollout only after the smoke test (local docker/curl stubs)."""
+
+    def setUp(self):
+        import shutil
+        import tempfile
+
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        origin, self.app = self.tmp / "origin", self.tmp / "app"
+        self.state = self.tmp / "state"
+        self.env_file = self.tmp / "jeeves.env"
+        self.env_file.write_text("SECRET_SENTINEL=do-not-print\nPOSTGRES_PASSWORD=x\n")
+        self.log = self.tmp / "log"
+        (origin / "deploy").mkdir(parents=True)
+        shutil.copy(DEPLOY_DIR / "deploy.sh", origin / "deploy" / "deploy.sh")
+        (origin / "deploy" / "compose.yaml").write_text("name: x\n")
+        self.git("init", "-q", "-b", "main", str(origin))
+        self.git("-C", str(origin), "add", "-A")
+        self.git("-C", str(origin), "commit", "-q", "-m", "first")
+        self.sha = self.git("-C", str(origin), "rev-parse", "HEAD")
+        self.git("clone", "-q", str(origin), str(self.app))
+        bin_dir = self.tmp / "bin"
+        bin_dir.mkdir()
+        docker = bin_dir / "docker"
+        docker.write_text(
+            "#!/bin/sh\n"
+            'case " $* " in\n'
+            f'  *" up -d --remove-orphans --wait "*) if [ -e "{self.state}/rollout-confirmed" ];'
+            f" then echo present >> {self.log}; else echo absent >> {self.log}; fi;"
+            ' [ -n "$STUB_UP_FAIL" ] && exit 1;;\n'
+            '  *" port web "*) echo 127.0.0.1:1;;\n'
+            '  *" build "*) echo "tag=$JEEVES_REVISION" >> ' + str(self.log) + ";;\n"
+            "esac\nexit 0\n"
+        )
+        curl = bin_dir / "curl"
+        curl.write_text('#!/bin/sh\necho "${STUB_CURL:-200}"\n')
+        sleep = bin_dir / "sleep"
+        sleep.write_text("#!/bin/sh\nexit 0\n")
+        for stub in (docker, curl, sleep):
+            stub.chmod(0o755)
+        self.bin = bin_dir
+
+    def git(self, *args):
+        env = {
+            **os.environ,
+            "GIT_AUTHOR_NAME": "t",
+            "GIT_AUTHOR_EMAIL": "t@example.invalid",
+            "GIT_COMMITTER_NAME": "t",
+            "GIT_COMMITTER_EMAIL": "t@example.invalid",
+        }
+        return subprocess.run(
+            ["git", *args], env=env, check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    def deploy(self, **extra):
+        env = {
+            **os.environ,
+            "PATH": f"{self.bin}:{os.environ['PATH']}",
+            "JEEVES_APP_DIR": str(self.app),
+            "JEEVES_ENV_FILE": str(self.env_file),
+            "JEEVES_PULL_STATE_DIR": str(self.state),
+            **extra,
+        }
+        env.pop("JEEVES_DEPLOY_LOCK_HELD", None)
+        env.pop("JEEVES_DEPLOY_REEXEC", None)
+        return subprocess.run(
+            ["bash", str(DEPLOY_DIR / "deploy.sh"), "main"],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+
+    def test_marker_is_cleared_before_replacement_and_written_after_smoke_test(self):
+        self.state.mkdir()
+        (self.state / "rollout-confirmed").write_text("old\n")
+        (self.state / "deployed").write_text("keep\n")
+        result = self.deploy()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("absent", self.log.read_text())
+        self.assertEqual((self.state / "rollout-confirmed").read_text().strip(), self.sha)
+        self.assertEqual((self.state / "deployed").read_text(), "keep\n")
+        self.assertIn(f"tag={self.sha[:12]}", self.log.read_text())
+        self.assertNotIn("do-not-print", result.stdout + result.stderr)
+
+    def test_failed_smoke_test_or_startup_leaves_no_confirmation(self):
+        self.state.mkdir()
+        (self.state / "rollout-confirmed").write_text("old\n")
+        self.assertNotEqual(self.deploy(STUB_CURL="500").returncode, 0)
+        self.assertFalse((self.state / "rollout-confirmed").exists())
+        self.assertNotEqual(self.deploy(STUB_UP_FAIL="1").returncode, 0)
+        self.assertFalse((self.state / "rollout-confirmed").exists())
+
+
 class PullDeploymentTests(SimpleTestCase):
     """deploy-pull.sh follows the branch "stable" and deploys each revision once (ADR 0070)."""
 

@@ -23,6 +23,11 @@
     {% if pull.row.checked_at %}<span class="muted small">{{ pull.row.checked_at|date:"d.m.Y H:i" }}</span>{% endif %}
     {% if pull.row.error == "not_found" %}<span class="status-error">{% translate "PR nicht gefunden oder kein Lesezugriff." %}</span>
     {% elif pull.row.error %}<span class="status-error">{% translate "GitHub-Abgleich fehlgeschlagen." %}</span>{% endif %}
+    {% if pull.deployment %}
+      <span class="tag {% if pull.deployment == 'unconfirmed' %}muted{% endif %}">{{ pull.deployment_label }}</span>
+      {% if pull.deployment_revision %}<span class="muted small">{% translate "Instanz-Revision" %} {{ pull.deployment_revision }}</span>{% endif %}
+      {% if pull.deployment_compared_at %}<span class="muted small">{% translate "Abgleich" %} {{ pull.deployment_compared_at|date:"d.m.Y H:i" }}</span>{% endif %}
+    {% endif %}
     <form method="post" class="inline" action="{% url 'web:improvement_pull_unlink' proposal.pk pull.row.number %}">
       {% csrf_token %}<button class="btn">{% translate "Zuordnung lösen" %}</button>
     </form>

@@ -3,6 +3,7 @@
 import re
 import time
 from datetime import timedelta
+from pathlib import Path
 
 from django.conf import settings
 from django.db import transaction
@@ -13,7 +14,7 @@ from django.utils.translation import gettext as _
 
 from jeeves.approvals.models import Proposal
 from jeeves.audit import service as audit
-from jeeves.connections.github import GitHubClient, GitHubError
+from jeeves.connections.github import FULL_SHA, GitHubClient, GitHubError
 from jeeves.connections.models import Connection
 from jeeves.context import github as context_github
 
@@ -22,6 +23,8 @@ from .models import ImprovementProposal, ImprovementPullRequest, ImprovementTrac
 
 MAX_PULLS = 12
 BATCH = 24
+MARKER = "rollout-confirmed"
+MARKER_MAX_BYTES = 128
 
 
 class TrackingError(ValueError):
@@ -144,14 +147,92 @@ def _pull_fields(data, repo):
         or target.lower() != repo.lower()
     ):
         raise GitHubError("Unexpected pull request.", reason="bad_response")
-    if data.get("merged") is True or data.get("merged_at"):
+    merged = data.get("merged")
+    if state == "closed" and (merged is True or (merged is None and data.get("merged_at"))):
         state = "merged"
     elif state == "open" and data.get("draft") is True:
         state = "draft"
-    return {"state": state, "title": str(data.get("title") or "")[:256]}
+    merge_sha = data.get("merge_commit_sha")
+    # An open or closed-unmerged pull request has only a test-merge SHA, which is ignored.
+    if state != "merged" or not isinstance(merge_sha, str) or not FULL_SHA.fullmatch(merge_sha):
+        merge_sha = ""
+    return {"state": state, "title": str(data.get("title") or "")[:256], "merge_sha": merge_sha}
 
 
-def _read(row, clients, *, factory):
+def confirmed_revision():
+    """Full SHA of the last successful rollout of this instance, or ``None`` (unconfirmed).
+
+    The marker written by deploy/deploy.sh counts only if it is a single valid full SHA that
+    matches the running image's revision (exactly, or as its prefix of at least 12 hex digits).
+    """
+    revision = str(settings.JEEVES_REVISION or "").strip().lower()
+    if not re.fullmatch(r"[0-9a-f]{12,40}", revision):
+        return None
+    try:
+        with open(Path(settings.JEEVES_DEPLOY_STATE_DIR) / MARKER, "rb") as handle:
+            raw = handle.read(MARKER_MAX_BYTES + 1)
+    except OSError:
+        return None
+    if len(raw) > MARKER_MAX_BYTES:
+        return None
+    try:
+        text = raw.decode("ascii")
+    except UnicodeDecodeError:
+        return None
+    sha = text.strip()
+    if not FULL_SHA.fullmatch(sha) or not sha.startswith(revision):
+        return None
+    return sha
+
+
+def _inclusion(data, merge_sha, deployed_sha):
+    """True/False from a consistent comparison response, ``None`` when it cannot be trusted."""
+    merge_base = data.get("merge_base_commit")
+    base = merge_base.get("sha") if isinstance(merge_base, dict) else None
+    if not isinstance(base, str) or not FULL_SHA.fullmatch(base):
+        return None
+    status = data.get("status")
+    if status == "ahead":
+        return True if base == merge_sha else None
+    if status == "behind":
+        return False if base == deployed_sha else None
+    if status == "diverged":
+        return False if base not in (merge_sha, deployed_sha) else None
+    return None
+
+
+def _compare(rows, stamp, pull, merge_sha, client, deadline):
+    deployed = confirmed_revision()
+    if deployed is None:
+        return
+    known = (
+        pull.deploy_merge_sha == merge_sha
+        and pull.deploy_revision_sha == deployed
+        and pull.deploy_included is not None
+    )
+    if known:
+        return
+    if merge_sha == deployed:
+        included = True
+    else:
+        if deadline is not None and time.monotonic() >= deadline:
+            return
+        try:
+            data = client.compare(pull.tracking.repo, merge_sha, deployed)
+        except GitHubError:
+            return
+        included = _inclusion(data, merge_sha, deployed)
+        if included is None:
+            return
+    rows.filter(attempted_at=stamp).update(
+        deploy_merge_sha=merge_sha,
+        deploy_revision_sha=deployed,
+        deploy_included=included,
+        deploy_compared_at=timezone.now(),
+    )
+
+
+def _read(row, clients, *, factory, deadline=None):
     stamp = timezone.now()
     rows = type(row).objects.filter(pk=row.pk)
     if not rows.filter(attempted_at=row.attempted_at).update(attempted_at=stamp):
@@ -173,7 +254,16 @@ def _read(row, clients, *, factory):
     except GitHubError as exc:
         rows.filter(attempted_at=stamp).update(error=exc.reason[:40])
         return
+    if isinstance(row, ImprovementPullRequest) and not fields["merge_sha"]:
+        fields.update(
+            deploy_merge_sha="",
+            deploy_revision_sha="",
+            deploy_included=None,
+            deploy_compared_at=None,
+        )
     rows.filter(attempted_at=stamp).update(**fields, checked_at=timezone.now(), error="")
+    if isinstance(row, ImprovementPullRequest) and fields["merge_sha"]:
+        _compare(rows, stamp, row, fields["merge_sha"], client, deadline)
 
 
 def sync(*, client_factory=GitHubClient):
@@ -211,7 +301,12 @@ def sync(*, client_factory=GitHubClient):
     for row in sorted([*issues, *pulls], key=lambda item: item.attempted_at or oldest)[:BATCH]:
         if time.monotonic() - started >= settings.JEEVES_GITHUB_SYNC_BUDGET_SECONDS:
             break
-        _read(row, clients, factory=client_factory)
+        _read(
+            row,
+            clients,
+            factory=client_factory,
+            deadline=started + settings.JEEVES_GITHUB_SYNC_BUDGET_SECONDS,
+        )
 
 
 def overview(improvement):
@@ -225,6 +320,7 @@ def overview(improvement):
         "merged": _("Gemergt"),
         "closed": _("Geschlossen ohne Merge"),
     }
+    revision = confirmed_revision()
     return {
         "issue": tracking,
         "issue_label": issue_labels.get(tracking.state),
@@ -233,7 +329,40 @@ def overview(improvement):
                 "row": pull,
                 "label": stages.get(pull.state),
                 "url": f"https://github.com/{tracking.repo}/pull/{pull.number}",
+                **_deployment(pull, revision),
             }
             for pull in tracking.pull_requests.all()
         ],
+    }
+
+
+def _deployment(pull, revision):
+    """Deployment evidence per merged pull request, judged now from the live marker only."""
+    if pull.state != "merged":
+        return {"deployment": None}
+    unconfirmed = {
+        "deployment": "unconfirmed",
+        "deployment_label": _("Deployment nicht bestätigt"),
+    }
+    if revision is None or not pull.merge_sha:
+        return unconfirmed
+    if pull.merge_sha == revision:
+        included, compared_at = True, None
+    elif (
+        pull.deploy_merge_sha == pull.merge_sha
+        and pull.deploy_revision_sha == revision
+        and pull.deploy_included is not None
+    ):
+        included, compared_at = pull.deploy_included, pull.deploy_compared_at
+    else:
+        return unconfirmed
+    if included:
+        label = _("Auf dieser Instanz ausgerollt")
+    else:
+        label = _("Laufender Stand enthält diesen Merge nicht")
+    return {
+        "deployment": "deployed" if included else "absent",
+        "deployment_label": label,
+        "deployment_revision": revision[:12],
+        "deployment_compared_at": compared_at,
     }

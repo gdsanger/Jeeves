@@ -33,7 +33,9 @@ READ_PATHS = (
     re.compile(r"^/repos/[^/]+/[^/]+/issues/[0-9]+$"),
     re.compile(r"^/repos/[^/]+/[^/]+/pulls/[0-9]+$"),
     re.compile(r"^/repos/[^/]+/[^/]+/issues/\d+/comments$"),
+    re.compile(r"^/repos/[^/]+/[^/]+/compare/[0-9a-f]{40}\.\.\.[0-9a-f]{40}$"),
 )
+FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
 
 
 class GitHubError(Exception):
@@ -162,6 +164,22 @@ class GitHubClient:
 
     def pull_request(self, repo: str, number: int) -> dict:
         return self._record(repo, "pulls", number)
+
+    def compare(self, repo: str, base: str, head: str) -> dict:
+        """Compare two full commit SHAs; the answer's base commit must be the requested one."""
+        if (
+            not valid_repo(repo)
+            or not isinstance(base, str)
+            or not isinstance(head, str)
+            or not FULL_SHA.fullmatch(base)
+            or not FULL_SHA.fullmatch(head)
+        ):
+            raise GitHubError("Invalid repository or commit.", reason="bad_target")
+        data = self.get(f"/repos/{repo}/compare/{base}...{head}", {"per_page": 1})
+        base_commit = data.get("base_commit") if isinstance(data, dict) else None
+        if not isinstance(base_commit, dict) or base_commit.get("sha") != base:
+            raise GitHubError("Unexpected comparison.", reason="bad_response")
+        return data
 
     def _record(self, repo: str, collection: str, number: int) -> dict:
         if not valid_repo(repo) or type(number) is not int or number < 1:

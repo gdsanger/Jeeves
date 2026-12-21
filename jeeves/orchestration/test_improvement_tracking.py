@@ -129,6 +129,124 @@ class ImprovementTrackingTests(TestCase):
         self.assertRedirects(self.client.post(unlink), detail)
         self.assertFalse(ImprovementPullRequest.objects.exists())
 
+    def merged_client(self, merge_sha, compare=None):
+        client = self.client_for_sync()
+        client.pull_request.return_value.update(
+            state="closed", merged=True, merge_commit_sha=merge_sha
+        )
+        client.compare = Mock(return_value=compare)
+        if compare is None:
+            client.compare.side_effect = GitHubError("down", reason="unreachable")
+        return client
+
+    def marker(self, sha, revision=None):
+        import tempfile
+        from pathlib import Path
+
+        from django.test import override_settings
+
+        folder = tempfile.mkdtemp()
+        (Path(folder) / "rollout-confirmed").write_text(f"{sha}\n")
+        override = override_settings(
+            JEEVES_DEPLOY_STATE_DIR=folder, JEEVES_REVISION=revision or sha[:12]
+        )
+        override.enable()
+        self.addCleanup(override.disable)
+        return Path(folder) / "rollout-confirmed"
+
+    def test_deployment_evidence_from_compare_and_live_marker(self):
+        merge, deployed = "a" * 40, "b" * 40
+        marker = self.marker(deployed)
+        pull = tracking.link_pull(self.proposal, "54", user=self.user)
+        client = self.merged_client(
+            merge,
+            {
+                "base_commit": {"sha": merge},
+                "merge_base_commit": {"sha": merge},
+                "status": "ahead",
+            },
+        )
+        tracking.sync(client_factory=lambda _: client)
+        client.compare.assert_called_once_with(REPO, merge, deployed)
+        detail = reverse("web:improvement", args=[self.proposal.pk])
+        self.client.force_login(self.user)
+        self.assertContains(self.client.get(detail), "Auf dieser Instanz ausgerollt")
+        # Page view makes no GitHub call; a replaced marker removes the evidence at once.
+        marker.write_text("c" * 40 + "\n")
+        self.assertContains(self.client.get(detail), "Deployment nicht bestätigt")
+        marker.write_text("not a sha")
+        self.assertContains(self.client.get(detail), "Deployment nicht bestätigt")
+        marker.unlink()
+        self.assertContains(self.client.get(detail), "Deployment nicht bestätigt")
+        client.compare.assert_called_once()
+        pull.refresh_from_db()
+        self.assertTrue(pull.deploy_included)
+        self.proposal.refresh_from_db()
+        self.assertEqual(self.proposal.status, "approved")
+
+    def test_known_pair_is_not_compared_again_and_absence_is_distinct(self):
+        merge, deployed = "a" * 40, "b" * 40
+        self.marker(deployed)
+        tracking.link_pull(self.proposal, "54", user=self.user)
+        client = self.merged_client(
+            merge,
+            {
+                "base_commit": {"sha": merge},
+                "merge_base_commit": {"sha": deployed},
+                "status": "behind",
+            },
+        )
+        tracking.sync(client_factory=lambda _: client)
+        later = timezone.now() + timedelta(hours=2)
+        with patch("django.utils.timezone.now", return_value=later):
+            tracking.sync(client_factory=lambda _: client)
+        client.compare.assert_called_once()
+        pull = ImprovementPullRequest.objects.get()
+        self.assertIs(pull.deploy_included, False)
+        overview = tracking.overview(self.proposal)
+        self.assertEqual(overview["pulls"][0]["deployment"], "absent")
+
+    def test_open_pull_test_merge_sha_and_failed_compare_stay_unconfirmed(self):
+        self.marker("b" * 40)
+        tracking.link_pull(self.proposal, "54", user=self.user)
+        client = self.client_for_sync()
+        client.pull_request.return_value["merge_commit_sha"] = "a" * 40
+        client.compare = Mock()
+        tracking.sync(client_factory=lambda _: client)
+        client.compare.assert_not_called()
+        self.assertEqual(ImprovementPullRequest.objects.get().merge_sha, "")
+        failing = self.merged_client("a" * 40)
+        with patch("django.utils.timezone.now", return_value=timezone.now() + timedelta(hours=2)):
+            tracking.sync(client_factory=lambda _: failing)
+        overview = tracking.overview(self.proposal)
+        self.assertEqual(overview["pulls"][0]["deployment"], "unconfirmed")
+
+    def test_exact_match_needs_no_request_and_compare_rejects_bad_input(self):
+        merge = "d" * 40
+        self.marker(merge)
+        tracking.link_pull(self.proposal, "54", user=self.user)
+        client = self.merged_client(merge)
+        tracking.sync(client_factory=lambda _: client)
+        client.compare.assert_not_called()
+        self.assertEqual(tracking.overview(self.proposal)["pulls"][0]["deployment"], "deployed")
+        requests = []
+
+        def response(request):
+            requests.append(request.url.path)
+            return httpx.Response(200, json={"base_commit": {"sha": merge}})
+
+        with httpx.Client(transport=httpx.MockTransport(response)) as http:
+            with patch.object(Connection, "get_secret", return_value="t"):
+                gh = GitHubClient(self.connection, http=http)
+                for base, head in ((merge, "abc"), ("../x", merge), (merge, "E" * 40)):
+                    with self.assertRaises(GitHubError):
+                        gh.compare(REPO, base, head)
+                self.assertEqual(requests, [])
+                gh.compare(REPO, merge, "e" * 40)
+                with self.assertRaises(GitHubError):
+                    gh.compare(REPO, "f" * 40, "e" * 40)
+        self.assertEqual(requests[0], f"/repos/{REPO}/compare/{merge}...{'e' * 40}")
+
     def test_rest_calls_remain_get_only_and_fixed_to_the_requested_record(self):
         requests = []
 
