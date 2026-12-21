@@ -31,6 +31,7 @@ from django.views.decorators.http import require_POST
 from jeeves.agents.definition import all_agent_folders
 from jeeves.agents.definition import lint as lint_agent
 from jeeves.agents.models import AgentRun
+from jeeves.ai import gateway
 from jeeves.approvals import service as approvals
 from jeeves.connections import catalogue, oauth, webpush
 from jeeves.connections.mcp_client import McpError
@@ -463,7 +464,15 @@ def control_room(request):
             task_urn__in=[str(t.urn) for t in tasks if t.kind == Task.Kind.AGENT]
         )
     }
-    rows = [{"task": t, "agent_run": agent_runs.get(t.run_urn)} for t in tasks]
+    details = gateway.error_details(t.run_urn for t in tasks if t.status == Task.Status.FAILED)
+    rows = [
+        {
+            "task": t,
+            "agent_run": agent_runs.get(t.run_urn),
+            "error_detail": details.get(t.run_urn, ""),
+        }
+        for t in tasks
+    ]
     return render(
         request,
         "web/control_room.html",

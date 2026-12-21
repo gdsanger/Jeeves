@@ -112,6 +112,9 @@ class AiCall(models.Model):
     cost_eur = models.DecimalField(_("Kosten (EUR)"), max_digits=12, decimal_places=6, default=0)
     duration_ms = models.PositiveIntegerField(default=0)
     error_type = models.CharField(_("Fehlerart"), max_length=100, blank=True)
+    # The provider's own explanation of a refused call (``ProviderError.detail``), never content
+    # of our request; shown in the control room so a refusal can be understood.
+    error_detail = models.CharField(_("Fehlermeldung des Anbieters"), max_length=500, blank=True)
 
     class Meta:
         verbose_name = _("KI-Aufruf")

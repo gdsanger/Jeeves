@@ -102,7 +102,7 @@
       <td>{{ task.pk }}</td>
       <td>{{ task.get_kind_display }} <strong>{{ task.name }}</strong></td>
       <td>{{ task.get_origin_display }}</td>
-      <td class="status-{{ task.result_status|default:task.status }}">{{ task.get_status_display }}{% if task.error_type %} · <span class="small">{{ task.error_type }}</span>{% endif %}</td>
+      <td class="status-{{ task.result_status|default:task.status }}">{{ task.get_status_display }}{% if task.error_type %} · <span class="small">{{ task.error_type }}</span>{% endif %}{% if row.error_detail %}<div class="small muted">{{ row.error_detail }}</div>{% endif %}</td>
       <td>{% if run %}{{ run.steps|length }}{% if run.has_written %} <span class="tag cat-B">{% translate "hat geschrieben" %}</span>{% endif %}{% else %}–{% endif %}</td>
       <td class="small">{{ task.created_at|date:"d.m. H:i" }}</td>
       <td>{% if task.status in "queued running held" %}<form method="post" action="{% url 'web:task_cancel' task.pk %}">{% csrf_token %}<button class="btn no">{% translate "Abbrechen" %}</button></form>{% endif %}</td>

@@ -29,6 +29,7 @@ from .models import MTOK, AiCall, BudgetReservation, ModelPrice
 from .providers import get_provider
 from .providers.base import (
     ATTACHMENT_TYPES,
+    ERROR_DETAIL_MAX,
     Attachment,
     Completion,
     CompletionRequest,
@@ -175,6 +176,7 @@ def _book(
     cost=0,
     duration_ms=0,
     error_type="",
+    error_detail="",
     reservation=None,
     observation=None,
 ):
@@ -204,6 +206,7 @@ def _book(
         cost_eur=cost,
         duration_ms=duration_ms,
         error_type=error_type,
+        error_detail=error_detail[:ERROR_DETAIL_MAX],
     )
     if call.cost_eur > 0:
         budget.check_alerts(month)
@@ -366,6 +369,7 @@ def _settle(
     usage,
     status,
     error_type="",
+    error_detail="",
     reservation=None,
     observation=None,
     outcome="settle",
@@ -389,6 +393,7 @@ def _settle(
             cost=_to_eur(price, usage) if cost is None else cost,
             duration_ms=int((time.monotonic() - started) * 1000),
             error_type=error_type,
+            error_detail=error_detail,
             reservation=res,
             observation=observation,
         )
@@ -451,6 +456,7 @@ def _call(choice: ModelChoice, kind: str, request: CompletionRequest, *, skill, 
             usage=exc.usage,
             status=AiCall.Status.ERROR,
             error_type=exc.error_type,
+            error_detail=exc.detail,
             outcome=_failure_outcome(exc),
             **common,
         )
@@ -470,6 +476,20 @@ def _call(choice: ModelChoice, kind: str, request: CompletionRequest, *, skill, 
         **common,
     )
     return completion
+
+
+def error_details(run_urns) -> dict[str, str]:
+    """The provider's explanation of the latest refused call of each run, by run URN."""
+    urns = [str(urn) for urn in run_urns if urn]
+    details: dict[str, str] = {}
+    for urn, detail in (
+        AiCall.objects.filter(run_urn__in=urns)
+        .exclude(error_detail="")
+        .order_by("created_at")
+        .values_list("run_urn", "error_detail")
+    ):
+        details[urn] = detail
+    return details
 
 
 def _failure_outcome(exc: ProviderError) -> str:
@@ -567,6 +587,7 @@ def embed(
             usage=exc.usage,
             status=AiCall.Status.ERROR,
             error_type=exc.error_type,
+            error_detail=exc.detail,
             outcome=_failure_outcome(exc),
             **common,
         )
