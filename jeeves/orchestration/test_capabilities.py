@@ -68,6 +68,19 @@ class SnapshotTests(TestCase):
         self.assertFalse(row["prerequisites_met"])
         self.assertEqual(row["unmet"], [{"type": "skill", "id": "extract-commitments"}])
 
+    def test_archive_capabilities_are_separate_and_need_their_own_skill(self):
+        rows = self.indexed()
+        self.assertTrue(rows["archive-business-document"]["prerequisites_met"])
+        self.assertTrue(rows["archive-private-document"]["prerequisites_met"])
+        with override_settings(JEEVES_SKILLS_DISABLED=["archive-business"]):
+            rows = self.indexed()
+        self.assertFalse(rows["archive-business-document"]["prerequisites_met"])
+        self.assertEqual(
+            rows["archive-business-document"]["unmet"],
+            [{"type": "skill", "id": "archive-business"}],
+        )
+        self.assertTrue(rows["archive-private-document"]["prerequisites_met"])
+
     def test_export_contains_definitions_and_status(self):
         out = StringIO()
         call_command("list_capabilities", stdout=out)

@@ -369,19 +369,22 @@ def person_contexts(urn: str) -> list[str] | None:
 ARCHIVE_CONTEXTS = ("privat", "aufbewahren")
 
 
-def archive_source(urn: str, *, title: str, fields: dict, run_urn: str = "") -> Source | None:
-    """Archive an indexed upload as a private document (ADR 0061).
+def archive_source(
+    urn: str, *, title: str, fields: dict, run_urn: str = "", labels=ARCHIVE_CONTEXTS
+) -> Source | None:
+    """Archive an indexed upload (ADR 0061).
 
     Code writes this; the archive skill only returned the fields. The source gets a neutral
-    title, the labels ``privat`` and ``aufbewahren`` (added to the ones it has) and the fields
-    under ``metadata["archive"]``. Its text and chunks are not touched, so the search finds it
-    as before. Returns ``None`` for an unknown or removed source."""
+    title, the labels (default ``privat`` and ``aufbewahren``, a business document only
+    ``aufbewahren``; added to the ones it has) and the fields under ``metadata["archive"]``.
+    Its text and chunks are not touched, so the search finds it as before. Returns ``None``
+    for an unknown or removed source."""
     with transaction.atomic():
         source = Source.objects.select_for_update().filter(urn=str(urn)).first()
         if source is None or source.status == Source.Status.REMOVED:
             return None
         contexts = list(source.contexts or [])
-        contexts += [c for c in ARCHIVE_CONTEXTS if c not in contexts]
+        contexts += [c for c in labels if c not in contexts]
         source.title = title[:300]
         source.contexts = contexts
         source.metadata = {

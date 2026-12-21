@@ -41,6 +41,20 @@ document. It is the date until which the proposal can be approved.
   (pending) or "Vorschlag offen bis …" (unclear) and nothing once a proposal is closed; the
   agenda says "Freigabe endet".
 
+## Extension: business documents (issue 185)
+
+A company-addressed document such as an Umsatzsteuerbescheid was refused by `archive-private`
+and nothing else archived it. The upload skill `archive-business` ("Geschäftsdokument
+archivieren", A, no actions, same result schema) fills the gap. It reuses the follow-up
+`archive_upload`, `context.archive_source` and the audit event `context.upload_archived`; code
+picks the variant from the run's skill (`JEEVES_ARCHIVE_BUSINESS_SKILL`): only the label
+`aufbewahren` (never `privat`), title "Bescheid · Finanzamt Landshut · 03.12.2026". Reference
+and tax numbers stay in `metadata["archive"]`, never in the title, ranking reasons or audit.
+"Stattdessen" on the private refusal, "Neu analysieren" and the ranked upload offers carry the
+follow-up. The skill is not offered in a mail's reclassification (ADR 0060). A run that is ok
+but archives nothing (source missing or removed) now fails its task instead of ending as done.
+The capability catalogue lists business and private archiving separately.
+
 ## Alternatives not chosen
 
 - A copy of the file under an archive path in S3: uploads are content-addressed and stored once

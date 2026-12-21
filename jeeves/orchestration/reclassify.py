@@ -39,6 +39,7 @@ from jeeves.skills.models import SkillRun
 from jeeves.storage.models import Upload
 
 from . import noise
+from .archive import is_business
 from .models import Task
 from .service import OfferError, candidates_for, submit, upload_candidates, upload_inputs
 
@@ -125,7 +126,10 @@ def options(proposal: Proposal) -> list[Option]:
         for s in mail_candidates()
         if s.name != proposal.skill
     ]
-    skills = [s for s in upload_candidates() if s.name != proposal.skill]
+    # The business archive relabels nothing in Outlook and has no place in a mail's correction.
+    skills = [
+        s for s in upload_candidates() if s.name != proposal.skill and not is_business(s.name)
+    ]
     for upload in _attachments(mail, proposal.on_behalf_of):
         for s in skills:
             result.append(
