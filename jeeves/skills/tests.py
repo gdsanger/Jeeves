@@ -6,10 +6,11 @@ import yaml
 from cryptography.fernet import Fernet
 from django.contrib.auth import get_user_model
 from django.core.management import CommandError, call_command
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 
 from jeeves.ai.models import ModelPrice
 from jeeves.ai.providers import override_provider
+from jeeves.ai.providers.anthropic import _COMBINATORS, _constraint_only, api_schema
 from jeeves.ai.providers.fake import FakeProvider
 from jeeves.approvals.models import ActionExecution, Proposal
 from jeeves.connections.catalogue import ToolSpec, classify_tool, sync_tools
@@ -18,7 +19,7 @@ from jeeves.connections.models import Connection, Tool
 from jeeves.rules.models import Rule
 from jeeves.skills.definition import SkillInvalid, lint, load, valid_skills
 from jeeves.skills.models import SkillRun
-from jeeves.skills.runner import parse_envelope, run_skill
+from jeeves.skills.runner import envelope_schema, parse_envelope, run_skill
 
 RESULT_SCHEMA = {
     "type": "object",
@@ -470,3 +471,22 @@ class DraftTests(TestCase):
         drafts.save("notiz", self.md, self.yaml, on_behalf_of=self.user)
         first.refresh_from_db()
         self.assertEqual(first.status, SkillDraft.Status.DISCARDED)
+
+
+class StructuredOutputSchemaTests(SimpleTestCase):
+    def test_every_skill_result_schema_reaches_the_api_without_constraint_branches(self):
+        """Contract: no repository skill sends a combinator the structured-output API rejects."""
+
+        def walk(node):
+            if isinstance(node, dict):
+                for key, value in node.items():
+                    if key in _COMBINATORS:
+                        self.assertFalse(_constraint_only(value), key)
+                    walk(value)
+            elif isinstance(node, list):
+                for item in node:
+                    walk(item)
+
+        for skill in valid_skills():
+            with self.subTest(skill=skill.name):
+                walk(api_schema(envelope_schema(skill.result_schema)))
