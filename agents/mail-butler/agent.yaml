@@ -1,6 +1,6 @@
 runtime: jeeves
-model: {provider: anthropic, model: claude-haiku-5-5, effort: low}
-max_tokens: 1024
+model: {provider: anthropic, model: claude-sonnet-5-5, effort: low}
+max_tokens: 2048
 skills: [triage-mail, mail-to-agira-issue, mail-to-kigis-invoice, draft-mail-reply, mark-mail, trash-mail]
 triggers:
   events: [mail.received]
