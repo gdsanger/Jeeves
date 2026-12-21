@@ -446,12 +446,15 @@ def proposal_correct(request, pk: int):
 @login_required
 @require_POST
 def proposal_mail_body(request, pk: int):
-    """The HTML editor of a mail action (ADR 0073): save the body, or save and approve."""
+    """The HTML editor of a mail action (ADR 0073): save the body, or save and approve.
+    Files picked in the editor's form go along (ADR 0098): they are attached after the body is
+    saved and before approving, so a picked file is never silently left behind."""
     proposal = get_object_or_404(_own_proposals(request), pk=pk)
     try:
         index = int(request.POST.get("action_index", ""))
     except ValueError:
         index = -1
+    files = request.FILES.getlist("files")
     try:
         proposal = approvals.correct_mail_body(
             proposal,
@@ -460,6 +463,14 @@ def proposal_mail_body(request, pk: int):
             html=request.POST.get("html", ""),
             expected_fingerprint=request.POST.get("fingerprint", ""),
         )
+        if files:
+            proposal = outgoing_mail.attach_uploaded(
+                proposal,
+                files,
+                by_user=request.user,
+                action_index=index,
+                expected_fingerprint=proposal.fingerprint,
+            )
         if "approve" in request.POST:
             proposal = approvals.approve(
                 proposal,
@@ -471,7 +482,12 @@ def proposal_mail_body(request, pk: int):
         _report(request, exc)
         return redirect("web:proposal", pk=pk)
     if "approve" not in request.POST:
-        messages.success(request, _("Mailtext gespeichert. Bitte jetzt freigeben."))
+        messages.success(
+            request,
+            _("Mailtext und Anhänge gespeichert. Bitte jetzt freigeben.")
+            if files
+            else _("Mailtext gespeichert. Bitte jetzt freigeben."),
+        )
     elif proposal.status == Proposal.Status.EXECUTED:
         messages.success(request, _("Freigegeben und ausgeführt."))
     else:
@@ -501,6 +517,16 @@ def proposal_files(request, pk: int):
             )
             messages.success(request, _("Anhang entfernt."))
         else:
+            if request.POST.get("html"):
+                # "Anhängen" inside the mail editor: keep the text the person typed so far.
+                proposal = approvals.correct_mail_body(
+                    proposal,
+                    by_user=request.user,
+                    action_index=index,
+                    html=request.POST["html"],
+                    expected_fingerprint=fingerprint,
+                )
+                fingerprint = proposal.fingerprint
             outgoing_mail.attach_uploaded(
                 proposal,
                 request.FILES.getlist("files"),

@@ -104,13 +104,15 @@
         <button class="btn" name="remove" value="{{ file.position }}" title="{% translate 'Anhang entfernen' %}">×</button>
       </form>
       {% empty %}<span class="muted small">{% translate "Keine." %}</span>{% endfor %}
+      {% if not action.mail_body %}
       <form method="post" action="{% url 'web:proposal_files' proposal.pk %}" enctype="multipart/form-data" class="btns">{% csrf_token %}
         <input type="hidden" name="action_index" value="{{ forloop.counter0 }}">
         <input type="hidden" name="fingerprint" value="{{ proposal.fingerprint }}">
         <input type="file" name="files" multiple required>
         <button class="btn">{% translate "Anhängen" %}</button>
       </form>
-      <p class="muted small">{% translate "Bis zu 10 Dateien, zusammen höchstens etwa 3 MB. Erst anhängen, dann den Text bearbeiten: Anhängen lädt die Seite neu." %}</p>
+      <p class="muted small">{% translate "Bis zu 10 Dateien, zusammen höchstens etwa 3 MB." %}</p>
+      {% endif %}
     </div>
     {% elif action.attachments %}
     <div class="mail-files"><span class="label">{% translate "Anhänge" %}</span>
@@ -118,7 +120,7 @@
     </div>
     {% endif %}
     {% if action.mail_body and proposal.status == "pending" %}
-    <form method="post" action="{% url 'web:proposal_mail_body' proposal.pk %}" class="mail-editor-form">{% csrf_token %}
+    <form method="post" action="{% url 'web:proposal_mail_body' proposal.pk %}" enctype="multipart/form-data" class="mail-editor-form">{% csrf_token %}
       <input type="hidden" name="action_index" value="{{ forloop.counter0 }}">
       <input type="hidden" name="fingerprint" value="{{ proposal.fingerprint }}">
       <input type="hidden" name="html" value="">
@@ -137,6 +139,14 @@
         <div class="mail-body" contenteditable="true" role="textbox" aria-multiline="true" data-mail-editor>{{ action.mail_body|mail_html }}</div>
       </div>
       <p class="muted small">{% translate "Genau dieser Text geht raus, darunter hängt Jeeves die Signatur des Postfachs an. Erlaubt sind einfache Formatierungen; alles andere entfernt Jeeves beim Speichern." %}</p>
+      {% if action.can_attach %}
+      <p class="btns mail-files-pick">
+        <span class="label">{% translate "Dateien anhängen" %}</span>
+        <input type="file" name="files" multiple>
+        <button class="btn" formaction="{% url 'web:proposal_files' proposal.pk %}" formnovalidate>{% translate "Anhängen" %}</button>
+      </p>
+      <p class="muted small">{% translate "Bis zu 10 Dateien, zusammen höchstens etwa 3 MB. Gewählte Dateien gehen auch bei „Speichern und freigeben“ mit." %}</p>
+      {% endif %}
       <p class="btns">
         <input type="text" name="note" placeholder="{% translate 'Notiz (optional)' %}" style="max-width:280px">
         {% if not kigis_send %}<button class="btn ok" name="approve" value="1">{% translate "Speichern und freigeben" %}</button>{% endif %}

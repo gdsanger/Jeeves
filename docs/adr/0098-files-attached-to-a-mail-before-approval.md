@@ -41,3 +41,14 @@ without the receipt it mentioned.
   bytes to Jeeves and naming a stored file there would let a model choose what is sent; the
   person attaches on the proposal page. Not for drafts (`draft_mail`, `draft_reply`,
   `forward_mail`), because a draft is finished in Outlook, where files can be added anyway.
+
+## Amendment (2026-12-21): the file picker is part of the mail editor
+
+The first version had the file picker in a form of its own next to the HTML editor (ADR 0073).
+A person who picked a file and then pressed "Speichern und freigeben" sent the mail without it:
+the browser only submits the form the button belongs to, and the page said "Ausgeführt". Now the
+picker sits inside the editor's form. "Speichern und freigeben" (and "Nur Mailtext speichern")
+first saves the body, then attaches the picked files, then approves the version with the files;
+a refused file stops before the approval. "Anhängen" in the editor keeps the text typed so far.
+Not a client-side warning only, because a check in JavaScript can be missed and the mail cannot
+be called back once sent.
