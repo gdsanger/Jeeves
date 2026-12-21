@@ -5,7 +5,7 @@
   <h2>{% translate "Regeländerung simulieren" %}</h2>
   <p class="muted small">{% translate "Vergleicht die aktiven Regeln eines Skills mit einem Kandidaten an gespeicherten Läufen. Es wird kein Modell und kein Fachwerkzeug aufgerufen, kein Vorschlag angelegt und keine Regel geändert. Aktiviert wird weiterhin im Admin bzw. unter Support-Regeln." %}</p>
   <form method="get" class="btns">
-    <label class="small">{% translate "Skill" %} <input name="skill" list="sim-skills" value="{{ skill }}" required></label>
+    <label class="small">{% translate "Skill" %} <input type="text" name="skill" list="sim-skills" value="{{ skill }}" required></label>
     <datalist id="sim-skills">{% for s in skills %}<option value="{{ s }}">{% endfor %}</datalist>
     <button class="btn">{% translate "Aktive Regeln laden" %}</button>
   </form>

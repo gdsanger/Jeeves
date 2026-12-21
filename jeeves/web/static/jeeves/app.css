@@ -89,9 +89,16 @@ a.tag{text-decoration:none}
 .msg.error{border-color:var(--red);color:#f1b3ae}
 pre,textarea,code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}
 pre{background:var(--ink);border:1px solid var(--line);border-radius:10px;padding:12px;overflow:auto;white-space:pre-wrap;margin:6px 0}
-input[type=text],input[type=email],input[type=password],input[type=url],textarea,select{width:100%;background:var(--ink);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:9px 11px;font:inherit}
+input:not([type]),input[type=text],input[type=email],input[type=password],input[type=url],textarea,select{width:100%;background:var(--ink);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:9px 11px;font:inherit}
 textarea{min-height:90px}
 input[type=file]{color:var(--muted)}
+input[type=radio],input[type=checkbox]{accent-color:var(--brass)}
+input.short{width:auto}input.grow{width:auto;flex:1 1 220px;min-width:0}
+/* A row of radio choices and a stack of fields (commitment forms). */
+fieldset.choice{display:flex;gap:18px;flex-wrap:wrap;border:0;padding:0;margin:8px 0}
+fieldset.choice label{display:inline-flex;align-items:center;gap:6px;margin:0;color:var(--text);font-size:13px;cursor:pointer}
+fieldset.choice input{margin:0}
+.fields{display:grid;gap:8px;margin:8px 0}
 label{display:block;color:var(--muted);font-size:12.5px;margin:10px 0 4px}
 table{width:100%;border-collapse:collapse}
 th.num,td.num{text-align:right;white-space:nowrap}.table-scroll{overflow-x:auto}

@@ -38,6 +38,6 @@
 <form method="post" class="btns" action="{% url 'web:improvement_pull_link' proposal.pk %}">
   {% csrf_token %}
   <label for="improvement-pull">{% translate "PR-Nummer oder GitHub-Link aus dem Issue-Repository" %}</label>
-  <input name="pull" id="improvement-pull" maxlength="240" required>
+  <input type="text" name="pull" id="improvement-pull" class="grow" maxlength="240" required>
   <button class="btn">{% translate "Pull Request zuordnen" %}</button>
 </form>

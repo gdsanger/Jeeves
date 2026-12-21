@@ -2,10 +2,10 @@
 <form method="post" action="{% url 'web:commitments' %}">{% csrf_token %}
   {% if matter %}<input type="hidden" name="matter" value="{{ matter.pk }}">{% endif %}
   {% if source_urn %}<input type="hidden" name="source_urn" value="{{ source_urn }}">{% endif %}
-  <label class="small"><input type="radio" name="direction" value="mine" checked> {% translate "Von mir zugesagt" %}</label>
-  <label class="small"><input type="radio" name="direction" value="theirs"> {% translate "Warte auf andere" %}</label>
-  <input name="what" maxlength="300" required placeholder="{% translate 'Was?' %}" style="width:100%">
-  <input name="counterparty" maxlength="200" required placeholder="{% translate 'An wen / von wem?' %}" style="width:100%">
+  <fieldset class="choice"><label><input type="radio" name="direction" value="mine" checked> {% translate "Von mir zugesagt" %}</label>
+  <label><input type="radio" name="direction" value="theirs"> {% translate "Warte auf andere" %}</label></fieldset>
+  <div class="fields"><input type="text" name="what" maxlength="300" required placeholder="{% translate 'Was?' %}" aria-label="{% translate 'Was?' %}">
+  <input type="text" name="counterparty" maxlength="200" required placeholder="{% translate 'An wen / von wem?' %}" aria-label="{% translate 'An wen / von wem?' %}"></div>
   <div class="btns"><label class="small">{% translate "Fällig am" %} <input type="date" name="due_on"></label>
   <label class="small"><input type="checkbox" name="confirmed" value="1" checked> {% translate "bestätigt" %}</label>
   <button class="btn primary">{% translate "Speichern" %}</button></div>

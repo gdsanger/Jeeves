@@ -10,10 +10,10 @@
   </div>
   <details><summary class="small">{% translate "Ändern und übernehmen / mit Zusage verknüpfen" %}</summary>
     <form method="post" action="{% url 'web:commitment_candidate' c.pk 'aendern' %}">{% csrf_token %}
-      <label class="small"><input type="radio" name="direction" value="mine"{% if c.direction == "mine" %} checked{% endif %}> {% translate "Von mir zugesagt" %}</label>
-      <label class="small"><input type="radio" name="direction" value="theirs"{% if c.direction == "theirs" %} checked{% endif %}> {% translate "Warte auf andere" %}</label>
-      <input name="what" value="{{ c.what }}" maxlength="300" required style="width:100%">
-      <input name="counterparty" value="{{ c.counterparty }}" maxlength="200" required style="width:100%" placeholder="{% translate 'An wen / von wem?' %}">
+      <fieldset class="choice"><label><input type="radio" name="direction" value="mine"{% if c.direction == "mine" %} checked{% endif %}> {% translate "Von mir zugesagt" %}</label>
+      <label><input type="radio" name="direction" value="theirs"{% if c.direction == "theirs" %} checked{% endif %}> {% translate "Warte auf andere" %}</label></fieldset>
+      <div class="fields"><input type="text" name="what" value="{{ c.what }}" maxlength="300" required aria-label="{% translate 'Was?' %}">
+      <input type="text" name="counterparty" value="{{ c.counterparty }}" maxlength="200" required placeholder="{% translate 'An wen / von wem?' %}" aria-label="{% translate 'An wen / von wem?' %}"></div>
       <div class="btns"><label class="small">{% translate "Fällig am" %} <input type="date" name="due_on" value="{{ c.due_on|date:'Y-m-d' }}"></label><button class="btn">{% translate "Geändert übernehmen" %}</button></div>
     </form>
     <form method="post" action="{% url 'web:commitment_candidate' c.pk 'verknuepfen' %}" class="btns">{% csrf_token %}

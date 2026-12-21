@@ -69,7 +69,7 @@
       <td>{{ r.model }}{% if r.skill %}<div class="muted small">{{ r.skill }}</div>{% endif %}</td>
       <td>{{ r.reserved_eur|floatformat:2 }} €</td>
       <td class="small">{{ r.error_type }}</td>
-      <td><form method="post" action="{% url 'web:ai_budget_reconcile' r.pk %}" class="btns">{% csrf_token %}<input name="actual_eur" size="9" required inputmode="decimal" aria-label="{% translate 'Tatsächliche Kosten in Euro' %}"><button class="btn">{% translate "Abgleichen" %}</button></form></td>
+      <td><form method="post" action="{% url 'web:ai_budget_reconcile' r.pk %}" class="btns">{% csrf_token %}<input type="text" class="short" name="actual_eur" size="9" required inputmode="decimal" aria-label="{% translate 'Tatsächliche Kosten in Euro' %}"><button class="btn">{% translate "Abgleichen" %}</button></form></td>
     </tr>
     {% endfor %}
   </table>
