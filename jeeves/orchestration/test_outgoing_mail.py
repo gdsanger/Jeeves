@@ -2,6 +2,7 @@
 
 import base64
 import json
+from unittest import mock
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
@@ -445,6 +446,73 @@ class AttachmentTests(SendAfterApprovalTests):
         proposal = Proposal.objects.get()
         self.assertRedirects(response, reverse("web:proposal", args=[proposal.pk]))
         self.assertEqual(proposal.actions[0]["arguments"]["attachments"][0]["name"], "beleg.pdf")
+
+    def editor(self, proposal, url="web:proposal_mail_body", **data):
+        return self.client.post(
+            reverse(url, args=[proposal.pk]),
+            {
+                "action_index": "0",
+                "fingerprint": proposal.fingerprint,
+                "html": "Hallo Sarah,<br>anbei der Beleg.",
+                **data,
+            },
+        )
+
+    def test_the_file_picker_sits_in_the_editor_form(self):
+        """A file picked next to the text must travel with "Speichern und freigeben": the
+        picker is part of the editor's form, not a second form a person may forget to send."""
+        proposal = self.new_mail()
+        page = self.client.get(reverse("web:proposal", args=[proposal.pk])).content.decode()
+        start = page.index('class="mail-editor-form"')
+        form = page[page.rindex("<form", 0, start) : page.index("</form>", start)]
+        self.assertIn('enctype="multipart/form-data"', form)
+        self.assertIn('type="file" name="files"', form)
+        self.assertIn(reverse("web:proposal_files", args=[proposal.pk]), form)
+
+    def test_save_and_approve_attaches_the_picked_file_before_approving(self):
+        proposal = self.new_mail()
+        seen = {}
+
+        def approve(proposal, **kw):
+            seen["arguments"] = proposal.actions[0]["arguments"]
+            seen["fingerprint"] = kw["expected_fingerprint"] == proposal.fingerprint
+            return proposal
+
+        with mock.patch.object(approvals, "approve", side_effect=approve):
+            response = self.editor(proposal, approve="1", files=[self.file()])
+        self.assertRedirects(
+            response, reverse("web:proposal", args=[proposal.pk]), fetch_redirect_response=False
+        )
+        self.assertEqual(seen["arguments"]["attachments"][0]["name"], "beleg.pdf")
+        self.assertIn("anbei der Beleg", seen["arguments"]["text"])
+        self.assertTrue(seen["fingerprint"])
+
+    def test_save_without_approving_keeps_text_and_file(self):
+        proposal = self.new_mail()
+        self.editor(proposal, save="1", files=[self.file()])
+        proposal.refresh_from_db()
+        self.assertEqual(proposal.status, Proposal.Status.PENDING)
+        self.assertEqual(proposal.actions[0]["arguments"]["attachments"][0]["name"], "beleg.pdf")
+        self.assertIn("anbei der Beleg", proposal.actions[0]["arguments"]["text"])
+
+    @override_settings(JEEVES_MAIL_ATTACHMENT_MAX_BYTES=5)
+    def test_a_refused_file_stops_the_approval(self):
+        proposal = self.new_mail()
+        with mock.patch.object(approvals, "approve") as approve:
+            self.editor(proposal, approve="1", files=[self.file()])
+        approve.assert_not_called()
+        proposal.refresh_from_db()
+        self.assertEqual(proposal.status, Proposal.Status.PENDING)
+        self.assertNotIn("attachments", proposal.actions[0]["arguments"])
+
+    def test_attach_button_in_the_editor_keeps_the_typed_text(self):
+        proposal = self.new_mail()
+        response = self.editor(proposal, url="web:proposal_files", files=[self.file()])
+        self.assertRedirects(response, reverse("web:proposal", args=[proposal.pk]))
+        proposal.refresh_from_db()
+        arguments = proposal.actions[0]["arguments"]
+        self.assertEqual(arguments["attachments"][0]["name"], "beleg.pdf")
+        self.assertIn("anbei der Beleg", arguments["text"])
 
 
 class AttachmentContract(Base):
