@@ -122,9 +122,10 @@ class Watch:
         return (self.tool, *self.also_tools)
 
 
-def _link(value) -> str:
-    """Only plain http(s) URLs leave a source; anything else is dropped."""
-    if not isinstance(value, str) or len(value) > 500:
+def _link(value, limit: int = 500) -> str:
+    """Only plain http(s) URLs leave a source; anything else is dropped. The default limit
+    fits a stored notice URL; a link that is only redirected to may be longer."""
+    if not isinstance(value, str) or len(value) > limit:
         return ""
     parsed = urlparse(value)
     return value if parsed.scheme in ("http", "https") and parsed.netloc else ""

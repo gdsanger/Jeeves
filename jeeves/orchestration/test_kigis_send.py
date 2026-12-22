@@ -109,6 +109,27 @@ class SendTests(TestCase):
         self.assertRedirects(response, PREVIEW_LINK, fetch_redirect_response=False)
         self.assertEqual(client.calls, [("beleg_vorschau", {"beleg_id": UUID_A})])
 
+    def test_preview_accepts_a_long_presigned_link(self):
+        # A presigned S3 URL with content disposition and type is longer than 500 characters.
+        self.classify()
+        link = (
+            "https://s3.example.com/kigis/vorschau/"
+            + "a" * 36
+            + "/Rechnung-Entwurf.pdf?response-content-disposition=inline%3B%20filename%3D%22"
+            + "Rechnung-Entwurf.pdf%22&response-content-type=application%2Fpdf"
+            + "&X-Amz-Credential="
+            + "b" * 300
+            + "&X-Amz-Signature="
+            + "c" * 64
+        )
+        self.assertGreater(len(link), 500)
+        response, _client = self.run_with(
+            {"beleg_vorschau": ok({"link": link, "vorschau": True})},
+            self.client.post,
+            reverse("web:notice_preview", args=[self.notice.pk]),
+        )
+        self.assertRedirects(response, link, fetch_redirect_response=False)
+
     def test_preview_needs_a_read_classified_tool(self):
         self.classify(beleg_vorschau="write")
         with self.assertRaises(OfferError):

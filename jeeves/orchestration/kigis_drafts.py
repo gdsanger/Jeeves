@@ -47,6 +47,9 @@ READ_TOOL = "beleg_abrufen"
 SEND_TOOL = "beleg_senden"
 CATEGORY = "C"
 HOLDING = KIGIS_SEND_HOLDING
+# KiGis answers with a presigned S3 URL: signature, content type and file name are part of the
+# query, so it is longer than a stored notice URL. It is only redirected to, never stored.
+PREVIEW_LINK_MAX = 4000
 
 
 def _tool_ready(connection: Connection, name: str, classification: str) -> bool:
@@ -105,7 +108,8 @@ def preview_url(notice: Notice, *, by_user) -> str:
     """A fresh preview link for the draft (KiGis' watermarked PDF), only on the person's click."""
     beleg_id = _draft_id(notice)
     connection = _connection((PREVIEW_TOOL, Tool.Classification.READ))
-    url = _link(_read(connection, PREVIEW_TOOL, beleg_id, by_user=by_user).get("link"))
+    answer = _read(connection, PREVIEW_TOOL, beleg_id, by_user=by_user)
+    url = _link(answer.get("link"), PREVIEW_LINK_MAX)
     if not url:
         raise OfferError("KiGis hat keinen Vorschau-Link geliefert.", reason="no_preview")
     return url
