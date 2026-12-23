@@ -29,6 +29,10 @@ PROBLEMS = {
         "list_channels (lesend) sowie create_post (schreibend)."
     ),
     "call_failed": gettext_lazy("Der Dienst hat nicht geantwortet. Bitte später noch einmal."),
+    "unreadable": gettext_lazy(
+        "Buffer hat geantwortet, aber in einer Form, die ich nicht verstehe. So sieht sie aus "
+        "(nur Feldnamen, keine Inhalte):"
+    ),
     "no_articles": gettext_lazy("In der Artikelliste habe ich keinen Artikel gefunden."),
     "no_skill": gettext_lazy("Für Social-Posts ist kein Skill eingerichtet."),
     "open": gettext_lazy("Es ist schon ein Post in Arbeit oder wartet auf dich."),
@@ -43,7 +47,8 @@ PROBLEMS = {
 
 
 def _problem(request, exc: service.SocialError) -> None:
-    messages.error(request, PROBLEMS.get(exc.reason, str(exc)))
+    text = str(PROBLEMS.get(exc.reason, exc))
+    messages.error(request, f"{text} {exc.detail}" if exc.detail else text)
 
 
 def _page(request, channels=None):
