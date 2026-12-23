@@ -86,8 +86,8 @@ capabilities:
     skills: [archive-private]
   - id: review-business-week
     label: Review the business week
-    description: Summarize project and customer activity using stored data.
-    implementation: [jeeves/orchestration/weekly_review.py]
+    description: Summarize project and customer activity using stored data, with the visits of the person's own website from Umami.
+    implementation: [jeeves/orchestration/weekly_review.py, jeeves/orchestration/website_stats.py]
   - id: suggest-social-posts
     label: Suggest social posts from the website
     description: Every few days pick an article of the person's own website, write a post about it for LinkedIn, Facebook and Instagram and publish it through Buffer after approval.

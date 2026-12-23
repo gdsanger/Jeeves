@@ -1735,6 +1735,29 @@ class WeeklyReview(models.Model):
         return URN("jeeves", "weekly-review", str(self.pk))
 
 
+class WebsiteWeek(models.Model):
+    """Totals of the person's own website for one reporting week, read from Umami (ADR 0143).
+    Written only by ``jeeves.orchestration.website_stats``. ``read_at`` set: read completely
+    after the week ended, never read again. Until then ``error_code`` says why, as a short code."""
+
+    website_id = models.CharField(max_length=36)
+    week_start = models.DateField(_("Woche ab"))
+    figures = models.JSONField(default=dict)
+    read_at = models.DateTimeField(_("Gelesen am"), null=True, blank=True)
+    error_code = models.CharField(max_length=40, blank=True)
+
+    class Meta:
+        verbose_name = _("Homepage-Woche")
+        verbose_name_plural = _("Homepage-Wochen")
+        ordering = ["-week_start"]
+        constraints = [
+            models.UniqueConstraint(fields=["website_id", "week_start"], name="website_week_once")
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.week_start:%d.%m.%Y}"
+
+
 class LearningSettings(models.Model):
     """The person's thresholds for rule suggestions (ADR 0127): how far back decisions count,
     how many comparable decisions a pattern needs and how many of them must be unchanged.

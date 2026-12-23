@@ -32,6 +32,7 @@ LABELS = {
     "errors_carried": gettext_lazy("Wiederkehrende Fehler"),
     "commitments_open": gettext_lazy("Offene Zusagen"),
     "commitments_overdue": gettext_lazy("Davon überfällig"),
+    "website_visitors": gettext_lazy("Besucher der Homepage"),
 }
 
 

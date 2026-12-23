@@ -55,4 +55,17 @@
   {% include "web/_review_records.html" with records=f.commitments.records only %}
   {% if f.commitments.next %}<p class="small"><strong>{% translate "Nächster Schritt:" %}</strong> {{ f.commitments.next }}</p>{% endif %}
 </section>
+
+{% if f.website %}<section class="card agenda">
+  <h2>{% translate "Homepage" %}</h2>
+  {% with w=f.website %}{% if not w.available %}<p class="muted small">{% translate "Nicht verfügbar:" %} {{ w.reason }}.</p>{% else %}
+  <p class="small">{% blocktranslate with v=w.visitors b=w.visits p=w.pageviews %}{{ v }} Besucher, {{ b }} Besuche, {{ p }} Seitenaufrufe.{% endblocktranslate %}{% if w.counted_from %} <span class="tag cat-B">{% blocktranslate with d=w.counted_from %}gezählt erst ab {{ d }}, daher ohne Vergleich{% endblocktranslate %}</span>{% endif %}</p>
+  <h3>{% translate "Meistgelesene Seiten (ohne Startseite)" %}</h3>
+  {% for r in w.pages %}<div class="a"><span class="time">{{ r.visitors }}</span><span>{% if w.domain %}<a href="https://{{ w.domain }}{{ r.path }}" rel="noopener">{{ r.path }}</a>{% else %}{{ r.path }}{% endif %}</span></div>{% empty %}<p class="muted small">{% translate "Keine." %}</p>{% endfor %}
+  <h3>{% translate "Herkunft" %}</h3>
+  {% for r in w.referrers %}<div class="a"><span class="time">{{ r.visitors }}</span><span>{{ r.domain }}</span></div>{% empty %}<p class="muted small">{% translate "Keine verweisende Website erkannt." %}</p>{% endfor %}
+  <h3>{% translate "Besucher über Social-Posts" %}</h3>
+  {% for r in w.posts %}<div class="a"><span class="time">{{ r.visitors }}</span><span>{{ r.title }} <span class="muted small">{{ r.network }}</span></span></div>{% empty %}<p class="muted small">{% translate "Keine gezählt. Instagram-Posts haben keinen Link und fehlen hier immer." %}</p>{% endfor %}
+  {% endif %}{% endwith %}
+</section>{% endif %}
 {% endblock %}

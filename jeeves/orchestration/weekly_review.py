@@ -15,6 +15,8 @@ gives the same totals.
   Sentry error count once.
 - **Recurring errors:** Sentry errors open during the week, new or carried over.
 - **Promises:** open at the end of the week (status and due date from their history), overdue.
+- **Website:** visitors, most read pages, origin and visitors per social post, if an Umami
+  connection exists (ADR 0143). ``generate`` reads the finished week once before computing.
 
 A source read from a business application (KiGis invoices, Sentry) counts only if it was read
 completely after the week ended; otherwise it is marked unavailable and its figures are left
@@ -43,6 +45,7 @@ from jeeves.audit.models import AuditEntry
 from jeeves.context import entities as entity_read
 from jeeves.context.models import Entity, EntityIdentifier, EntityRelation
 
+from . import website_stats
 from .dashboard import _open_amount
 from .models import (
     Commitment,
@@ -440,6 +443,10 @@ def compute(user, week: Week) -> dict:
         "errors": _errors(user, week, sources["sentry"]),
         "commitments": _commitments(user, week, customers),
     }
+    website = website_stats.figures(user, week)
+    if website is not None:
+        figures["website"], source = website
+        figures["sources"].append(source)
     figures["groups"] = _groups(figures, user)
     return figures
 
@@ -447,7 +454,7 @@ def compute(user, week: Week) -> dict:
 def totals(figures: dict) -> dict:
     """The headline numbers, ``None`` where a source was unavailable."""
     invoices, errors = figures.get("invoices", {}), figures.get("errors", {})
-    return {
+    numbers = {
         "approvals_open": figures["approvals"]["open_at_end"],
         "approvals_median_hours": figures["approvals"]["median_hours"],
         "invoices_overdue": invoices.get("overdue") if invoices.get("available") else None,
@@ -456,6 +463,12 @@ def totals(figures: dict) -> dict:
         "commitments_open": figures["commitments"]["open_at_end"],
         "commitments_overdue": figures["commitments"]["overdue"],
     }
+    website = figures.get("website")
+    if website is not None:
+        # A week Umami counted only in part is no basis for a comparison.
+        whole = website.get("available") and not website.get("counted_from")
+        numbers["website_visitors"] = website["visitors"] if whole else None
+    return numbers
 
 
 def comparison(report: WeeklyReview) -> list[dict]:
@@ -479,6 +492,8 @@ def generate(user, week: Week, *, by_user=None, origin=WeeklyReview.Origin.MANUA
     same figures). ``by_user`` is the person who clicked, ``None`` for the worker."""
     if week.end_at > timezone.now():
         raise ReviewError("The week has not ended yet.", reason="not_ended")
+    website_stats.ensure(week)
+    website_stats.ensure(week.before())
     figures, previous = compute(user, week), compute(user, week.before())
     with transaction.atomic():
         report, created = WeeklyReview.objects.update_or_create(

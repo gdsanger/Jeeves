@@ -429,6 +429,12 @@ Contract tests that guard these rules are named after the rule
     source not read completely after the week's end is unavailable, never estimated. Findings
     group by confirmed customer or project. The schedule `jeeves:weekly-review` (in the app
     only) can be switched on only after two reviewed reports (ADR 0126).
+  - Umami (visits of the person's own website) is read only: `UmamiClient` sends only `GET` to
+    allow-listed paths of one website, plain `http` only to a local host. It is read only through
+    `jeeves.orchestration.website_stats`, when a weekly review is generated, never on a page
+    view: one finished week, once, stored as `WebsiteWeek` totals (nothing about one visitor). A
+    failed read leaves the rest of the report and is named; a week Umami counted only in part is
+    shown but never compared. The figures choose no article and trigger nothing (ADR 0143).
   - Following up on sent mail lives only in `jeeves.orchestration.follow_ups`: Sent Items are
     read from a baseline, code (never a model) decides whether a mail waits for an answer (one
     To recipient, a question or request), an answer in the same thread ends the wait, an
