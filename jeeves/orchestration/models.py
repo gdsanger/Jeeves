@@ -2012,6 +2012,7 @@ class SocialSettings(models.Model):
     index_url = models.URLField(_("Artikelliste"), max_length=500, blank=True)
     channels = models.JSONField(_("Buffer-Kanäle"), default=dict, blank=True)
     next_on = models.DateField(_("Nächster Vorschlag"), null=True, blank=True)
+    exhausted = models.BooleanField(_("Alle Artikel verwendet"), default=False)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -2024,7 +2025,8 @@ class SocialSettings(models.Model):
 
 class SocialPost(models.Model):
     """One suggested post about one article (ADR 0142). What became of it is the state
-    of its proposal; ``settled`` says the next suggestion was scheduled from it."""
+    of its proposal; ``settled`` says the next suggestion was scheduled from it. ``by_hand``: no
+    suggestion, only the person's mark that they posted about this article themselves."""
 
     on_behalf_of = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
@@ -2041,6 +2043,7 @@ class SocialPost(models.Model):
         related_name="+",
     )
     settled = models.BooleanField(default=False)
+    by_hand = models.BooleanField(_("Von Hand gepostet"), default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

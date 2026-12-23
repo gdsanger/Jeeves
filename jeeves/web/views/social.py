@@ -35,6 +35,10 @@ PROBLEMS = {
         "(nur Feldnamen, keine Inhalte):"
     ),
     "no_articles": gettext_lazy("In der Artikelliste habe ich keinen Artikel gefunden."),
+    "all_used": gettext_lazy(
+        "Alle Artikel sind schon verwendet. Sobald ein neuer dazukommt, geht es weiter. Einen "
+        "alten kannst du selbst auswählen."
+    ),
     "not_listed": gettext_lazy("Dieser Artikel steht nicht mehr in der Artikelliste."),
     "no_skill": gettext_lazy("Für Social-Posts ist kein Skill eingerichtet."),
     "open": gettext_lazy("Es ist schon ein Post in Arbeit oder wartet auf dich."),
@@ -64,13 +68,15 @@ def _page(request, channels=None, articles=None):
         if chosen and offered and chosen["id"] not in {c["id"] for c in offered}:
             offered.append({**chosen, "disconnected": True})
         rows.append({"key": network, "label": info.label, "chosen": chosen, "offered": offered})
+    posts = list(service.history(user))
     return render(
         request,
         "web/social.html",
         {
             "nav": "social",
             "settings": row,
-            "posts": service.history(user),
+            "posts": posts,
+            "open_post": any(not post.settled for post in posts),
             "counts": service.counts(user),
             "networks": rows,
             "loaded": channels is not None,
@@ -154,6 +160,30 @@ def social_suggest(request):
             _("Sehr wohl. Der Post zu „%(title)s“ kommt gleich in den Eingang.")
             % {"title": post.article_title},
         )
+    return redirect("web:social")
+
+
+@login_required
+@require_POST
+def social_mark(request):
+    """The person posted about this article by hand."""
+    try:
+        post = service.mark_posted(request.user, request.POST.get("article", ""))
+    except service.SocialError as exc:
+        _problem(request, exc)
+    else:
+        messages.success(
+            request,
+            _("Gemerkt. „%(title)s“ schlage ich nicht mehr von selbst vor.")
+            % {"title": post.article_title},
+        )
+    return redirect("web:social")
+
+
+@login_required
+@require_POST
+def social_unmark(request, pk: int):
+    service.unmark_posted(request.user, pk)
     return redirect("web:social")
 
 
