@@ -12,7 +12,8 @@ Every few days Jeeves suggests one post about one article, for each network the 
   constraint). While Jeeves is paused nothing is suggested. A run that failed is tried again
   the next day.
 - **What**: the skill ``social-post`` writes one text per network and hashtags and has no
-  actions. Code removes any address the model wrote, adds the article's link and builds one
+  actions. Code removes any address the model wrote, adds the article's link (marked with
+  network and article as ``utm_*`` parameters for the website's statistics) and builds one
   proposal with one action per network, Buffer's ``create_post`` (classified *write*). Channel,
   link and image come from the settings and the picked article, never from the model.
 - **Images** are the article page's own ``og:image`` entries (same host, JPEG or PNG). LinkedIn
@@ -35,7 +36,7 @@ import random
 import re
 from dataclasses import dataclass
 from datetime import date, timedelta
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
@@ -413,6 +414,16 @@ def suggest(user, *, by_schedule: bool = False) -> SocialPost:
     return post
 
 
+def tracked(url: str, network: str) -> str:
+    """The article's address with the usual ``utm_*`` parameters, so the website's own statistics
+    can tell which network and which article's post a visitor came from. Nothing about a person."""
+    parts = urlsplit(url)
+    page = re.sub(r"[^a-z0-9]+", "-", parts.path.rsplit(".", 1)[0].lower()).strip("-")
+    query = [(k, v) for k, v in parse_qsl(parts.query) if not k.startswith("utm_")]
+    query += [("utm_source", network), ("utm_medium", "social"), ("utm_campaign", page[:100])]
+    return urlunsplit(parts._replace(query=urlencode(query)))
+
+
 def compose(network: str, text: str, hashtags, url: str) -> str:
     """The post as it goes out: the model's text without any address, the article's link, tags.
     Links in an Instagram caption cannot be clicked, so it only names the website."""
@@ -425,7 +436,7 @@ def compose(network: str, text: str, hashtags, url: str) -> str:
     if network == "instagram":
         tail = f"\n\nDer ganze Artikel steht auf {host_of(url)}."
     else:
-        tail = f"\n👉 {url}"
+        tail = f"\n👉 {tracked(url, network)}"
     tail += f"\n\n{' '.join(tags[:HASHTAGS_MAX])}" if tags else ""
     return body[: NETWORKS[network].text_max - len(tail)].rstrip() + tail
 
@@ -447,7 +458,7 @@ def _actions(post: SocialPost, channels: dict, result: dict) -> list[dict]:
             ),
         }
         targets = ["channelId", "metadata"]
-        link = {"linkAttachment": {"url": post.article_url}}
+        link = {"linkAttachment": {"url": tracked(post.article_url, network)}}
         if network == "linkedin":
             arguments["metadata"] = {"linkedin": link}
         elif network == "facebook":

@@ -33,6 +33,10 @@ day he asked for Facebook and Instagram in parallel, with images.
   hashtags are added; channel, link and image are targets. Category C, fixed. On the proposal
   page the person edits each text and leaves networks out; approving posts exactly what is left,
   once. "Nur als Entwurf" sets `saveToDraft`, so the way can be tried without publishing.
+- **Links say where a visitor came from**: code adds `utm_source` (network), `utm_medium=social`
+  and `utm_campaign` (the article's path) to the link in the text and to the preview, so the
+  website's own statistics (Umami) can count visits per post later. Instagram has no link.
+  Reading the statistics is not part of this.
 - **Independent actions.** Execution used to stop at the first failure. These actions carry
   `independent`, set by code only: a post one network refuses does not hold back the others. A
   refused post is still never retried, and the proposal counts as failed.

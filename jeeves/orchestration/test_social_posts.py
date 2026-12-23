@@ -22,6 +22,7 @@ from jeeves.skills.runner import reads_web
 
 INDEX = "https://example.org/llms.txt"
 NEW = "https://example.org/logbuch/neu.html"
+NEW_LI = f"{NEW}?utm_source=linkedin&utm_medium=social&utm_campaign=logbuch-neu"
 OLD = "https://example.org/logbuch/alt.html"
 PROJECT = "https://example.org/projekte/jeeves.html"
 LIST = f"""# example.org
@@ -74,11 +75,19 @@ class PureTests(SimpleTestCase):
         self.assertNotIn("evil.example", text)
         self.assertNotIn("[LINK]", text)
         self.assertTrue(
-            text.endswith(f"Im Artikel mehr:\n👉 {NEW}\n\n#KI #SoftwareArchitektur #KIGIL"), text
+            text.endswith(f"Im Artikel mehr:\n👉 {NEW_LI}\n\n#KI #SoftwareArchitektur #KIGIL"), text
         )
         for network, info in social_posts.NETWORKS.items():
             long = social_posts.compose(network, "x" * 9000, ["KI"], NEW)
             self.assertLessEqual(len(long), info.text_max)
+
+    def test_a_link_names_network_and_article_and_keeps_its_own_parameters(self):
+        self.assertEqual(social_posts.tracked(NEW, "linkedin"), NEW_LI)
+        self.assertEqual(
+            social_posts.tracked("https://example.org/a/B_c.html?x=1&utm_source=alt", "facebook"),
+            "https://example.org/a/B_c.html"
+            "?x=1&utm_source=facebook&utm_medium=social&utm_campaign=a-b-c",
+        )
 
     def test_instagram_names_the_website_without_a_link(self):
         text = social_posts.compose("instagram", "Text", list("abcdefg"), NEW)
@@ -195,9 +204,17 @@ class SocialTests(TestCase):
         self.assertEqual(
             [a["arguments"]["channelId"] for a in proposal.actions], ["c1", "c2", "c3"]
         )
-        link = {"linkAttachment": {"url": NEW}}
+        link = {"linkAttachment": {"url": NEW_LI}}
         self.assertEqual(linkedin["arguments"]["metadata"], {"linkedin": link})
-        self.assertEqual(facebook["arguments"]["metadata"], {"facebook": {"type": "post", **link}})
+        self.assertEqual(
+            facebook["arguments"]["metadata"],
+            {
+                "facebook": {
+                    "type": "post",
+                    "linkAttachment": {"url": social_posts.tracked(NEW, "facebook")},
+                }
+            },
+        )
         self.assertNotIn("assets", facebook["arguments"])
         self.assertEqual(
             instagram["arguments"]["assets"],
