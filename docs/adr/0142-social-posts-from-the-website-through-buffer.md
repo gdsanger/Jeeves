@@ -21,6 +21,12 @@ day he asked for Facebook and Instagram in parallel, with images.
 - **Only in `jeeves.orchestration.social_posts`.** Code reads the list of articles the person entered
   (`llms.txt`), keeps links to the same host, and picks: never suggested first, newest first, then
   the one suggested longest ago.
+- **The person can pick instead.** On a click the page reads the same list and offers its entries,
+  with an optional hint for the text (say, introducing a project to readers who do not know it).
+  Code accepts only an address that stands in the list at that moment; the hint is a task input
+  and reaches the texts only, never channel, link or image. Without a pick the automatic choice
+  stays as it is. An unclear social post is not run again from its proposal (ADR 0075): that run
+  would belong to no post, and a new suggestion does the same.
 - **Random gap** of 5 to 9 days (settings), counted from the person's decision; one open post at a
   time; nothing while paused; a failed run is tried again the next day.
 - **The skill `social-post` writes nothing.** It returns one text per network and reads the article through the context source

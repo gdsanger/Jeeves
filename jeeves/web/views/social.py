@@ -1,5 +1,6 @@
-"""Social posts from the person's own website (ADR 0142): settings, "Jetzt vorschlagen", and
-the posts on their proposal page. Everything goes through ``jeeves.orchestration.social_posts``."""
+"""Social posts from the person's own website (ADR 0142): settings, "Jetzt vorschlagen" (also for
+an article the person picks), and the posts on their proposal page. Everything goes through
+``jeeves.orchestration.social_posts``."""
 
 from __future__ import annotations
 
@@ -34,6 +35,7 @@ PROBLEMS = {
         "(nur Feldnamen, keine Inhalte):"
     ),
     "no_articles": gettext_lazy("In der Artikelliste habe ich keinen Artikel gefunden."),
+    "not_listed": gettext_lazy("Dieser Artikel steht nicht mehr in der Artikelliste."),
     "no_skill": gettext_lazy("Für Social-Posts ist kein Skill eingerichtet."),
     "open": gettext_lazy("Es ist schon ein Post in Arbeit oder wartet auf dich."),
     "empty": gettext_lazy("Der Post darf nicht leer sein."),
@@ -42,7 +44,7 @@ PROBLEMS = {
     ),
     "hashtags": gettext_lazy("Instagram erlaubt höchstens fünf Hashtags."),
     "no_network": gettext_lazy("Bitte mindestens einen Kanal ausgewählt lassen."),
-    "no_image": gettext_lazy("Der nächste Artikel hat noch kein Bild für Instagram."),
+    "no_image": gettext_lazy("Der Artikel hat noch kein Bild für Instagram."),
 }
 
 
@@ -51,7 +53,7 @@ def _problem(request, exc: service.SocialError) -> None:
     messages.error(request, f"{text} {exc.detail}" if exc.detail else text)
 
 
-def _page(request, channels=None):
+def _page(request, channels=None, articles=None):
     user = request.user
     row = service.settings_of(user)
     rows = []
@@ -72,6 +74,8 @@ def _page(request, channels=None):
             "counts": service.counts(user),
             "networks": rows,
             "loaded": channels is not None,
+            "articles": articles,
+            "hint_max": service.HINT_MAX,
             "days_min": settings.JEEVES_SOCIAL_DAYS_MIN,
             "days_max": settings.JEEVES_SOCIAL_DAYS_MAX,
         },
@@ -101,6 +105,18 @@ def social_channels(request):
 
 @login_required
 @require_POST
+def social_articles(request):
+    """Read the list of articles, only on this click, so the person can pick one."""
+    try:
+        articles = service.choices(request.user)
+    except service.SocialError as exc:
+        _problem(request, exc)
+        return redirect("web:social")
+    return _page(request, articles=articles)
+
+
+@login_required
+@require_POST
 def social_settings(request):
     channels = {}
     for network in service.NETWORKS:
@@ -125,7 +141,11 @@ def social_settings(request):
 @require_POST
 def social_suggest(request):
     try:
-        post = service.suggest(request.user)
+        post = service.suggest(
+            request.user,
+            article_url=request.POST.get("article", ""),
+            hint=request.POST.get("hint", ""),
+        )
     except service.SocialError as exc:
         _problem(request, exc)
     else:

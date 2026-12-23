@@ -442,7 +442,8 @@ Contract tests that guard these rules are named after the rule
     mailbox, mail and recipient come from the stored sent mail; a reminder whose mail was
     answered meanwhile expires and its tool refuses (ADR 0079).
   - Social posts (LinkedIn, Facebook, Instagram) live only in `jeeves.orchestration.social_posts`:
-    code picks the article from the list page the person entered (same host only) and the day
+    code picks the article from the list page the person entered (same host only), unless the
+    person picks one of that list, with an optional hint for the text only; code picks the day
     (random gap after the person's decision, one open post at a time, nothing while paused); the
     skill `social-post` writes one text per network, writes nothing itself and reads the article
     through `web_article` (address from the task's own inputs, the one page read outside the

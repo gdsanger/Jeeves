@@ -6,7 +6,9 @@ Every few days Jeeves suggests one post about one article, for each network the 
 - **Which article** is decided by code: the person enters the address of a page that lists the
   articles as Markdown links (``llms.txt``). Links to the same host, outside the start page and
   legal pages, count. Never suggested before wins (newest date first), else the one suggested
-  longest ago. The page and the article are read through the ``web`` connection.
+  longest ago. The page and the article are read through the ``web`` connection. The person may
+  instead pick one article of that list and add a hint on what the text is for; nothing else
+  about the post changes.
 - **When**: a random number of days (``JEEVES_SOCIAL_DAYS_MIN`` to ``_MAX``) after the person
   decided on the last post, so suggestions never pile up. One open post at a time (database
   constraint). While Jeeves is paused nothing is suggested. A run that failed is tried again
@@ -66,6 +68,7 @@ CONTEXTS = ["privat"]
 JSON_START_RE = re.compile(r"[\[{]")
 SHAPE_DEPTH = 4
 SHAPE_MAX = 900
+HINT_MAX = 500
 HASHTAGS_MAX = 5  # Instagram takes no more, as Buffer documents it
 FIRST_HOUR = 8  # no suggestion in the middle of the night
 SKIPPED_PAGES = ("impressum", "datenschutz")
@@ -320,6 +323,22 @@ def pick(user, articles: list[Article]) -> Article | None:
     return min(articles, key=lambda a: last[a.url], default=None)
 
 
+def choices(user) -> list[dict]:
+    """The articles the person can pick from, read on their click, in the order of the list."""
+    row = settings_of(user)
+    if not row.index_url:
+        raise SocialError("Source and channel are needed.", reason="incomplete")
+    used = set(
+        SocialPost.objects.filter(on_behalf_of=user, proposal__isnull=False).values_list(
+            "article_url", flat=True
+        )
+    )
+    return [
+        {"url": a.url, "title": a.title, "day": a.day, "used": a.url in used}
+        for a in _articles(row)
+    ]
+
+
 def _page(url: str, *, user) -> dict:
     connection = _tool(
         settings.JEEVES_WEB_CONNECTION,
@@ -368,8 +387,11 @@ def feed_image(images: list[dict]) -> dict | None:
 # Suggesting -----------------------------------------------------------------------------
 
 
-def suggest(user, *, by_schedule: bool = False) -> SocialPost:
-    """Pick an article and queue the skill. One open post per person."""
+def suggest(
+    user, *, article_url: str = "", hint: str = "", by_schedule: bool = False
+) -> SocialPost:
+    """Pick an article and queue the skill. One open post per person. ``article_url``: the
+    person's own pick, which must stand in their list; ``hint``: what the text is for."""
     row = settings_of(user)
     if not (row.index_url and row.channels):
         raise SocialError("Source and channel are needed.", reason="incomplete")
@@ -379,13 +401,26 @@ def suggest(user, *, by_schedule: bool = False) -> SocialPost:
     if SocialPost.objects.filter(on_behalf_of=user, settled=False).exists():
         raise SocialError("A post is already open.", reason="open")
     _tool(settings.JEEVES_SOCIAL_CONNECTION, POST_TOOL, Tool.Classification.WRITE)
-    article = pick(user, _articles(row))
+    articles = _articles(row)
+    if article_url:
+        article = next((a for a in articles if a.url == article_url), None)
+        if article is None:
+            raise SocialError("Not in the list of articles.", reason="not_listed")
+    else:
+        article = pick(user, articles)
     images = usable_images(_page(article.url, user=user).get("images"), article.url)
     if set(row.channels) == {"instagram"} and feed_image(images) is None:
         raise SocialError("The article has no image for Instagram.", reason="no_image")
     earlier = SocialPost.objects.filter(
         on_behalf_of=user, article_url=article.url, proposal__status=Proposal.Status.EXECUTED
     ).count()
+    inputs = {
+        "article_url": article.url,
+        "article_title": article.title,
+        "earlier_posts": earlier,
+    }
+    if hint := hint.strip()[:HINT_MAX]:
+        inputs["hint"] = hint
     try:
         with transaction.atomic():
             post = SocialPost.objects.create(
@@ -397,11 +432,7 @@ def suggest(user, *, by_schedule: bool = False) -> SocialPost:
             post.task = service.submit(
                 Task.Kind.SKILL,
                 settings.JEEVES_SOCIAL_SKILL,
-                {
-                    "article_url": article.url,
-                    "article_title": article.title,
-                    "earlier_posts": earlier,
-                },
+                inputs,
                 on_behalf_of=user,
                 origin=Task.Origin.SCHEDULE if by_schedule else Task.Origin.USER,
                 origin_urn=str(post.urn),

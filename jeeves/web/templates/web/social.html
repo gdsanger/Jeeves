@@ -5,7 +5,15 @@
   <h2>{% translate "Social-Posts" %}</h2>
   <p class="muted small">{% blocktranslate %}Alle {{ days_min }} bis {{ days_max }} Tage schlage ich einen Post zu einem Artikel deiner Homepage vor, mit eigenem Text je Kanal. Erst deine Freigabe veröffentlicht ihn, über Buffer. Der nächste Abstand zählt ab deiner Entscheidung.{% endblocktranslate %}</p>
   {% if settings.enabled %}<p><span class="tag ok">{% translate "eingeschaltet" %}</span> {% if posts and not posts.0.settled %}{% translate "Der aktuelle Post ist noch offen." %}{% elif settings.next_on %}{% blocktranslate with d=settings.next_on|date:"d.m.Y" %}Nächster Vorschlag ab {{ d }}.{% endblocktranslate %}{% endif %}</p>{% else %}<p><span class="tag">{% translate "ausgeschaltet" %}</span></p>{% endif %}
-  <form method="post" action="{% url 'web:social_suggest' %}" class="btns">{% csrf_token %}<button class="btn primary">{% translate "Jetzt einen Post vorschlagen" %}</button></form>
+  {% if articles %}<form method="post" action="{% url 'web:social_suggest' %}">{% csrf_token %}
+    <p><label class="label" for="so-article">{% translate "Artikel für diesen Post" %}</label><br>
+    <select id="so-article" name="article" required style="width:100%"><option value="">{% translate "bitte auswählen" %}</option>{% for a in articles %}<option value="{{ a.url }}">{{ a.title }}{% if a.day %} · {{ a.day }}{% endif %}{% if a.used %} ({% translate "schon vorgeschlagen" %}){% endif %}</option>{% endfor %}</select></p>
+    <p><label class="label" for="so-hint">{% translate "Hinweis für den Text (optional)" %}</label><br>
+    <textarea id="so-hint" name="hint" rows="3" maxlength="{{ hint_max }}" style="width:100%" placeholder="{% translate 'z. B. „Stell das Projekt Lesern vor, die es noch nicht kennen“' %}"></textarea></p>
+    <div class="btns"><button class="btn primary">{% translate "Post zu diesem Artikel vorschlagen" %}</button> <a class="btn" href="{% url 'web:social' %}">{% translate "Abbrechen" %}</a></div>
+  </form>
+  {% else %}<div class="btns"><form method="post" action="{% url 'web:social_suggest' %}">{% csrf_token %}<button class="btn primary">{% translate "Jetzt einen Post vorschlagen" %}</button></form>
+  <form method="post" action="{% url 'web:social_articles' %}">{% csrf_token %}<button class="btn">{% translate "Artikel selbst auswählen" %}</button></form></div>{% endif %}
   {% for p in posts %}<div class="a"><span class="time">{{ p.created_at|date:"d.m." }}</span><span>{% if p.proposal %}<a href="{% url 'web:proposal' p.proposal.pk %}">{{ p.article_title }}</a> <span class="tag status-{{ p.proposal.status }}">{{ p.proposal.get_status_display }}</span>{% else %}{{ p.article_title }} <span class="muted small">{{ p.task.get_status_display }}</span>{% endif %} <a class="muted small" href="{{ p.article_url }}" target="_blank" rel="noopener">{% translate "Artikel" %}</a></span></div>
   {% empty %}<p class="muted small">{% translate "Noch kein Post." %}</p>{% endfor %}
   {% if counts.posts %}<p class="muted small">{% blocktranslate with n=counts.posts a=counts.articles %}Bisher an Buffer übergeben: {{ n }} (zu {{ a }} Artikeln).{% endblocktranslate %}</p>{% endif %}

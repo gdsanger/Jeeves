@@ -4,6 +4,7 @@ import json
 from datetime import timedelta
 from unittest import mock
 
+import jsonschema
 from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
@@ -13,7 +14,7 @@ from jeeves.approvals import service as approvals
 from jeeves.connections.catalogue import ToolSpec, classify_tool, sync_tools
 from jeeves.connections.mcp_client import ToolResult
 from jeeves.connections.models import Connection, Tool
-from jeeves.orchestration import jobs, service, social_posts
+from jeeves.orchestration import jobs, service, social_posts, unclear
 from jeeves.orchestration.models import SocialPost, SocialSettings, Task
 from jeeves.skills import sources
 from jeeves.skills.definition import load
@@ -325,6 +326,53 @@ class SocialTests(TestCase):
             self.assertEqual(refused.exception.reason, "open")
             approvals.reject(self.written(post), by_user=self.user)
         self.assertEqual(seen, [NEW, OLD, PROJECT, NEW])
+
+    def test_the_person_picks_an_article_of_the_list_and_gives_a_hint(self, _async):
+        self.assertNotContains(self.client.get(reverse("web:social")), PROJECT)
+        page = self.client.post(reverse("web:social_articles"))
+        self.assertContains(page, f'value="{PROJECT}"')
+        self.assertNotContains(page, "other.example")
+        self.client.post(
+            reverse("web:social_suggest"), {"article": PROJECT, "hint": "  Stell es vor.  "}
+        )
+        post = SocialPost.objects.get()
+        self.assertEqual(post.article_url, PROJECT)
+        self.assertEqual(post.task.inputs["hint"], "Stell es vor.")
+        proposal = self.written(post)
+        self.assertEqual(proposal.category, "C")
+        self.assertNotIn("Stell es vor", json.dumps(proposal.actions))
+        approvals.reject(proposal, by_user=self.user)
+        self.assertContains(
+            self.client.post(reverse("web:social_articles")), "schon vorgeschlagen", count=1
+        )
+        # Without a pick the automatic choice is unchanged, and no hint is made up.
+        post = social_posts.suggest(self.user)
+        self.assertEqual(post.article_url, NEW)
+        self.assertNotIn("hint", post.task.inputs)
+
+    def test_an_address_outside_the_list_is_refused(self, _async):
+        for url in ("https://other.example/a.html", "https://example.org/impressum.html", "x"):
+            page = self.client.post(reverse("web:social_suggest"), {"article": url}, follow=True)
+            self.assertContains(page, "steht nicht mehr in der Artikelliste")
+        self.assertFalse(SocialPost.objects.exists())
+
+    def test_the_skill_takes_the_inputs_and_an_unclear_run_offers_no_retry(self, _async):
+        post = social_posts.suggest(self.user, article_url=PROJECT, hint="x" * 900)
+        jsonschema.validate(post.task.inputs, load("social-post").input_schema)
+        run = SkillRun.objects.create(
+            skill="social-post", status="unclear", inputs=post.task.inputs, on_behalf_of=self.user
+        )
+        proposal = approvals.create(
+            skill="social-post",
+            run_urn=str(run.urn),
+            category="C",
+            title="Unklar",
+            actions=[],
+            on_behalf_of=self.user,
+            unclear=True,
+        )
+        self.assertTrue(unclear.is_open(proposal))
+        self.assertIsNone(unclear.retry_plan(proposal))
 
     def test_schedule_waits_for_the_day_the_decision_and_the_emergency_stop(self, _async):
         noon = timezone.localtime().replace(hour=12)

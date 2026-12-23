@@ -158,6 +158,7 @@ urlpatterns = [
     ),
     path("social/", social.social_page, name="social"),
     path("social/kanaele/", social.social_channels, name="social_channels"),
+    path("social/artikel/", social.social_articles, name="social_articles"),
     path("social/einstellungen/", social.social_settings, name="social_settings"),
     path("social/vorschlagen/", social.social_suggest, name="social_suggest"),
     path("faelle/", cases.cases, name="cases"),
