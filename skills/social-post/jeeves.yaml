@@ -1,0 +1,29 @@
+category: C
+model: {provider: anthropic, model: claude-sonnet-5-5, effort: medium}
+max_tokens: 4000
+cost_limit_eur: 0.15
+label: Social-Posts schreiben
+# Reads one article of Christian's own website (ADR 0142). No actions: code adds link, hashtags
+# and image and turns the texts into the proposal that posts through Buffer after approval.
+context_sources: [web_article]
+input_schema:
+  type: object
+  properties:
+    article_url: {type: string, pattern: "^https://", maxLength: 500}
+    article_title: {type: string, maxLength: 300}
+    earlier_posts: {type: integer, minimum: 0}
+  required: [article_url, article_title]
+  additionalProperties: false
+result_schema:
+  type: object
+  properties:
+    linkedin: {type: string, minLength: 1, maxLength: 2400}
+    facebook: {type: string, minLength: 1, maxLength: 1500}
+    instagram: {type: string, minLength: 1, maxLength: 1500}
+    hashtags:
+      type: array
+      minItems: 3
+      maxItems: 5
+      items: {type: string, minLength: 2, maxLength: 40}
+  required: [linkedin, facebook, instagram, hashtags]
+  additionalProperties: false

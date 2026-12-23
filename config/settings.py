@@ -332,6 +332,13 @@ JEEVES_TODO_REMINDER_SKILL = env("JEEVES_TODO_REMINDER_SKILL", default="todo-rem
 # moves it to the Monday) and the skill that writes it; an empty skill switches drafting off.
 JEEVES_FOLLOW_UP_DAYS = env.int("JEEVES_FOLLOW_UP_DAYS", default=5)
 JEEVES_FOLLOW_UP_SKILL = env("JEEVES_FOLLOW_UP_SKILL", default="follow-up-mail")
+# Social posts from the person's own website (ADR 0142): the skill that writes them, the MCP
+# connection to Buffer that publishes them, and the days between two suggestions (a random
+# number in this range, counted from the person's decision).
+JEEVES_SOCIAL_SKILL = env("JEEVES_SOCIAL_SKILL", default="social-post")
+JEEVES_SOCIAL_CONNECTION = env("JEEVES_SOCIAL_CONNECTION", default="buffer")
+JEEVES_SOCIAL_DAYS_MIN = env.int("JEEVES_SOCIAL_DAYS_MIN", default=5)
+JEEVES_SOCIAL_DAYS_MAX = env.int("JEEVES_SOCIAL_DAYS_MAX", default=9)
 # Finds candidate promises in one mail, on a click (ADR 0120). Writes nothing.
 JEEVES_COMMITMENT_SKILL = env("JEEVES_COMMITMENT_SKILL", default="extract-commitments")
 # Support cases (ADR 0057): the skill that works out a source, and the read-only code research

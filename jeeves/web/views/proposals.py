@@ -34,6 +34,7 @@ from jeeves.orchestration import (
     outgoing_mail,
     reclassify,
     sentry,
+    social_posts,
     sources,
     todos,
 )
@@ -131,6 +132,7 @@ def proposal_detail(request, pk: int):
             "sentry_research": sentry.research_offered(),
             "sentry_resolve": sentry.resolve_offered(),
             "kigis_send": kigis_drafts.send_view(proposal),
+            "social": social_posts.post_view(proposal),
             "chat_mail": outgoing_mail.send_view(proposal),
             "hand_on": upload_hand_on.alternatives(proposal),
             "reclassify_options": reclassify.options(proposal),

@@ -13,6 +13,10 @@
 - ``web_findings``: what the earlier rounds of the same task found (their results, as code
   stored them) and the list of pages actually read, for the skill that writes the report.
 
+- ``web_article``: one article of the person's own website for social posts (ADR 0142). Its
+  address is picked by code from the index page the person entered and read from the task's own
+  inputs only, never from a model.
+
 The research settings come from the **task's own inputs** (``trusted_inputs``: what the person
 entered, built by code), never from the model's inputs: URLs the person gave, allowed and
 blocked domains, number of rounds and pages per round.
@@ -678,3 +682,26 @@ def research_background(inputs: dict, *, trusted_inputs: dict | None = None, **_
     if not parts:
         return ""
     return "\n\n".join(parts)
+
+
+def web_article(inputs: dict, *, on_behalf_of, trusted_inputs: dict | None = None, **_) -> str:
+    """The article ``article_url`` of the task's own inputs, as one ``<web_page>`` section."""
+    url = str((inputs if trusted_inputs is None else trusted_inputs).get("article_url") or "")
+    connection = _connection(FETCH_TOOL)
+    problem, page = "", {}
+    if not url or connection is None:
+        problem = "no_url" if not url else "no_connection"
+    else:
+        try:
+            result = call_tool(connection, FETCH_TOOL, {"url": url}, on_behalf_of=on_behalf_of)
+        except (McpError, ToolRefused) as exc:
+            logger.warning("fetch_page failed: %s", type(exc).__name__)
+            problem = "tool"
+        else:
+            page = result.structured or {}
+            problem = str(page.get("error") or "tool_error") if result.is_error else ""
+            if not problem and host_of(str(page.get("final_url") or url)) != host_of(url):
+                problem = "other_host"  # a redirect must not swap the article for another site
+    if problem:
+        return f"<web_page>(Der Artikel konnte nicht gelesen werden: {problem}.)</web_page>"
+    return _page_section(WebSource(url=url), page)

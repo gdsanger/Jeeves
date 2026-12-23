@@ -88,3 +88,13 @@ capabilities:
     label: Review the business week
     description: Summarize project and customer activity using stored data.
     implementation: [jeeves/orchestration/weekly_review.py]
+  - id: suggest-social-posts
+    label: Suggest social posts from the website
+    description: Every few days pick an article of the person's own website, write a post about it for LinkedIn, Facebook and Instagram and publish it through Buffer after approval.
+    implementation: [jeeves/orchestration/social_posts.py]
+    skills: [social-post]
+    tools:
+      - connection: {kind: web, slug_setting: JEEVES_WEB_CONNECTION}
+        requires: {fetch_page: read}
+      - connection: {slug: buffer}
+        requires: {create_post: write}
