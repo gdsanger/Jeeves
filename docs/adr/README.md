@@ -147,3 +147,4 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0140](0140-analysis-closes-handled-sentry-errors-locally.md) | The Sentry analysis closes handled user errors locally as "nothing to do" | Accepted |
 | [0141](0141-a-refused-model-call-keeps-the-providers-explanation.md) | A refused model call keeps the provider's explanation | Accepted |
 | [0142](0142-social-posts-from-the-website-through-buffer.md) | Social posts from the own website, published through Buffer after approval | Proposed |
+| [0143](0143-website-visits-from-umami-in-the-weekly-review.md) | Visits of the own website come from Umami into the weekly review, read only | Proposed |
