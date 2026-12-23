@@ -264,6 +264,33 @@ def correct(
     return proposal
 
 
+def keep_actions(proposal: Proposal, *, by_user, keep, expected_fingerprint: str) -> Proposal:
+    """A person leaves actions out of a pending proposal before approving it: only the indexes
+    in ``keep`` stay. Refuses to leave none; that would be a rejection."""
+    with transaction.atomic():
+        proposal = Proposal.objects.select_for_update().get(pk=proposal.pk)
+        if proposal.status != Proposal.Status.PENDING:
+            raise ProposalError("Proposal is not pending.", reason="not_pending")
+        if expected_fingerprint != proposal.fingerprint:
+            raise ProposalError("Proposal changed since it was shown.", reason="stale")
+        before = len(proposal.actions)
+        actions = [a for i, a in enumerate(proposal.actions) if i in set(keep)]
+        if not actions:
+            raise ProposalError("No action left.", reason="no_action")
+        proposal.actions = actions
+        proposal.fingerprint = fingerprint(proposal.category, actions)
+        proposal.save(update_fields=["actions", "fingerprint"])
+    audit.record(
+        action="approvals.actions_removed",
+        actor_user=by_user,
+        on_behalf_of=by_user,
+        object_urn=proposal.urn,
+        skill=proposal.skill,
+        details={"removed": before - len(actions), "left": len(actions)},
+    )
+    return proposal
+
+
 def mail_body_key(action: dict) -> str:
     """The argument that holds the plain body of a mail action of a Microsoft 365 connection
     (reply, reply draft, forward, new draft), or "" for any other action (ADR 0073)."""
@@ -471,15 +498,15 @@ def limits_reached(proposal: Proposal) -> list[str]:
 
 def can_repropose(proposal: Proposal) -> bool:
     """A failed proposal whose actions never ran: the first one was refused by the tool gate
-    (e.g. the daily write limit), the rest skipped. Anything that may have written rules it
-    out; then the case needs a fresh run."""
+    (e.g. the daily write limit), the rest skipped or, if independent, refused as well. Anything
+    that may have written rules it out; then the case needs a fresh run."""
     if proposal.status != Proposal.Status.FAILED or not proposal.actions:
         return False
     executions = list(proposal.executions.all())
     if ActionExecution.wrote([proposal.pk]) or not executions:
         return False
     refused = [e for e in executions if e.status == ActionExecution.Status.REFUSED]
-    return len(refused) == 1 and refused[0].index == 0 and refused[0].error_type in NOT_SENT
+    return any(e.index == 0 for e in refused) and all(e.error_type in NOT_SENT for e in refused)
 
 
 def repropose(proposal: Proposal, *, by_user) -> Proposal:
@@ -628,12 +655,15 @@ def _output(result) -> dict:
 
 
 def execute(proposal: Proposal, *, client_factory=None) -> Proposal:
-    """Run the approved actions in order, each at most once. Stops at the first failure."""
+    """Run the approved actions in order, each at most once. Stops at the first failure, except
+    for actions code marked ``independent`` (the same post on several networks, ADR 0142): they
+    run whatever became of the ones before. One failed action makes the proposal failed."""
     if proposal.status != Proposal.Status.APPROVED:
         raise ProposalError("Only approved proposals are executed.", reason="not_approved")
     failed = False
     outputs: dict[int, dict] = {}
     for index, action in enumerate(proposal.actions):
+        skip = failed and action.get("independent") is not True
         try:
             with transaction.atomic():
                 execution = ActionExecution.objects.create(
@@ -641,12 +671,12 @@ def execute(proposal: Proposal, *, client_factory=None) -> Proposal:
                     index=index,
                     name=action["name"],
                     status=ActionExecution.Status.SKIPPED
-                    if failed
+                    if skip
                     else ActionExecution.Status.RUNNING,
                 )
         except IntegrityError:
             continue  # already started once: never again
-        if failed:
+        if skip:
             continue
         error_type = ""
         status = ActionExecution.Status.OK
@@ -680,7 +710,7 @@ def execute(proposal: Proposal, *, client_factory=None) -> Proposal:
         execution.finished_at = timezone.now()
         execution.save(update_fields=["status", "error_type", "output", "finished_at"])
         outputs[index] = output
-        failed = status != ActionExecution.Status.OK
+        failed = failed or status != ActionExecution.Status.OK
     proposal.status = Proposal.Status.FAILED if failed else Proposal.Status.EXECUTED
     proposal.save(update_fields=["status"])
     audit.record(

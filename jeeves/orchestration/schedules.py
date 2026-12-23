@@ -140,6 +140,15 @@ SYSTEM = {
         "cron": None,
         "args": None,
     },
+    # Social posts from the person's own website (ADR 0142): a database check each hour, one
+    # page fetch when a post is due; the skill runs in its own task.
+    "jeeves:social": {
+        "func": "jeeves.orchestration.jobs.suggest_social_posts",
+        "schedule_type": Schedule.HOURLY,
+        "minutes": None,
+        "cron": None,
+        "args": None,
+    },
     # The weekly business review (ADR 0126): a database check each hour; a report is made
     # only for a person who switched it on, once per week, in the app only.
     "jeeves:weekly-review": {

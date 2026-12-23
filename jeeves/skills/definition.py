@@ -48,10 +48,11 @@ CONTEXT_SOURCES = (
     "web",
     "web_findings",
     "research_background",
+    "web_article",
 )
 #: Sources that put internet text into the prompt (ADR 0087). A skill that declares one of them
 #: may not declare actions, may not be offered on an element (``suggest_for``) and gets no memory.
-WEB_SOURCES = ("web", "web_findings")
+WEB_SOURCES = ("web", "web_findings", "web_article")
 SUGGEST_FOR = ("upload", "todo", "mail", "matter")
 # Inputs code can build for a skill offered on a matter (ADR 0065): the matter itself, a mail of
 # the matter the person picks, and the options a recommendation may choose from.

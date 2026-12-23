@@ -5,7 +5,7 @@
   <a href="{% url 'web:matters' %}" class="{% if nav == 'matters' %}on{% endif %}">{% translate "Vorgänge" %}</a>
   <a href="{% url 'web:support_cases' %}" class="{% if nav == 'support' %}on{% endif %}">{% translate "Support" %}</a>
   <details class="nav-group" data-nav-group>
-    <summary class="{% if nav == 'inbox' or nav == 'mail' or nav == 'info' or nav == 'context' or nav == 'research' or nav == 'cases' or nav == 'house' or nav == 'entities' or nav == 'weekly_review' %}on{% endif %}">{% translate "Kontext" %}</summary>
+    <summary class="{% if nav == 'inbox' or nav == 'mail' or nav == 'info' or nav == 'context' or nav == 'research' or nav == 'cases' or nav == 'house' or nav == 'entities' or nav == 'weekly_review' or nav == 'social' %}on{% endif %}">{% translate "Kontext" %}</summary>
     <div class="nav-menu">
       <a href="{% url 'web:inbox' %}" class="{% if nav == 'inbox' %}on{% endif %}">{% translate "Eingang" %}<small>{% translate "Vorschläge und Hinweise" %}</small></a>
       <a href="{% url 'web:mail' %}" class="{% if nav == 'mail' %}on{% endif %}">{% translate "Post" %}<small>{% translate "Mails der Postfächer" %}</small></a>
@@ -13,6 +13,7 @@
       <a href="{% url 'web:context' %}" class="{% if nav == 'context' %}on{% endif %}">{% translate "Kontext" %}<small>{% translate "Dateien und Suche" %}</small></a>
       <a href="{% url 'web:entities' %}" class="{% if nav == 'entities' %}on{% endif %}">{% translate "Personen & Firmen" %}<small>{% translate "Kunden, Kontakte, Projekte" %}</small></a>
       <a href="{% url 'web:weekly_reviews' %}" class="{% if nav == 'weekly_review' %}on{% endif %}">{% translate "Wochenbericht" %}<small>{% translate "Was wartet, was überfällig ist" %}</small></a>
+      <a href="{% url 'web:social' %}" class="{% if nav == 'social' %}on{% endif %}">{% translate "Social Media" %}<small>{% translate "Posts aus deiner Homepage" %}</small></a>
       <a href="{% url 'web:cases' %}" class="{% if nav == 'cases' %}on{% endif %}">{% translate "Fälle" %}<small>{% translate "Fallbearbeiter selbst beauftragen" %}</small></a>
       <a href="{% url 'web:researches' %}" class="{% if nav == 'research' %}on{% endif %}">{% translate "Recherche" %}<small>{% translate "Im Internet recherchieren" %}</small></a>
       <a href="{% url 'web:house' %}" class="{% if nav == 'house' %}on{% endif %}">{% translate "Haus" %}<small>{% translate "Störungen, Updates, Strom" %}</small></a>

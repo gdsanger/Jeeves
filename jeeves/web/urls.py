@@ -20,6 +20,7 @@ from .views import (
     quick_capture,
     research,
     rule_simulation,
+    social,
     support,
 )
 
@@ -150,6 +151,15 @@ urlpatterns = [
         proposals.proposal_kigis_send,
         name="proposal_kigis_send",
     ),
+    path(
+        "eingang/<int:pk>/social/",
+        social.proposal_social,
+        name="proposal_social",
+    ),
+    path("social/", social.social_page, name="social"),
+    path("social/kanaele/", social.social_channels, name="social_channels"),
+    path("social/einstellungen/", social.social_settings, name="social_settings"),
+    path("social/vorschlagen/", social.social_suggest, name="social_suggest"),
     path("faelle/", cases.cases, name="cases"),
     path("faelle/<int:pk>/", cases.case, name="case"),
     path("weiterentwicklung/", improvements.index, name="improvements"),

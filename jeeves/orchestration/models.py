@@ -71,6 +71,7 @@ class Task(models.Model):
         WEB_RESEARCH = "web_research", _("Web-Recherche")
         MATTER_MAIL = "matter_mail", _("Mail am Vorgang vorschlagen")
         EXTRACT_COMMITMENTS = "commitments", _("Zusagen finden")
+        SOCIAL_POST = "social_post", _("Social-Post vorschlagen")
 
     OPEN = (Status.QUEUED, Status.RUNNING, Status.HELD)
 
@@ -1974,3 +1975,66 @@ class ImprovementPullRequest(models.Model):
 
     def __str__(self):
         return f"{self.tracking.repo}#{self.number}"
+
+
+class SocialSettings(models.Model):
+    """How Jeeves suggests social posts from the person's own website (ADR 0142): where the
+    articles are listed, which Buffer channels a post goes to and when the next one is due.
+    ``channels``: ``{network: {"id", "name"}}``, only the networks the person picked."""
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="social_settings"
+    )
+    enabled = models.BooleanField(_("Posts vorschlagen"), default=False)
+    index_url = models.URLField(_("Artikelliste"), max_length=500, blank=True)
+    channels = models.JSONField(_("Buffer-Kanäle"), default=dict, blank=True)
+    next_on = models.DateField(_("Nächster Vorschlag"), null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = _("Einstellung Social-Posts")
+        verbose_name_plural = _("Einstellungen Social-Posts")
+
+    def __str__(self) -> str:
+        return str(self.user)
+
+
+class SocialPost(models.Model):
+    """One suggested post about one article (ADR 0142). What became of it is the state
+    of its proposal; ``settled`` says the next suggestion was scheduled from it."""
+
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    article_url = models.URLField(_("Artikel"), max_length=500)
+    article_title = models.CharField(_("Titel"), max_length=300)
+    images = models.JSONField(_("Bilder der Seite"), default=list, blank=True)
+    task = models.ForeignKey(Task, null=True, on_delete=models.SET_NULL, related_name="+")
+    proposal = models.ForeignKey(
+        "jeeves_approvals.Proposal",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    settled = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("Social-Post")
+        verbose_name_plural = _("Social-Posts")
+        ordering = ["-created_at", "-pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["on_behalf_of"],
+                condition=models.Q(settled=False),
+                name="social_one_open_post",
+            )
+        ]
+
+    def __str__(self) -> str:
+        return self.article_title
+
+    @property
+    def urn(self) -> URN:
+        return URN("jeeves", "social-post", str(self.pk))

@@ -14,7 +14,7 @@
     {% if support_case %}<p class="small"><a href="{% url 'web:support_case' support_case.pk %}">← {% translate "Zum Support-Fall" %}</a> <span class="muted">{% translate "Dort kannst du den Text vor der Freigabe weiter bearbeiten und neu vorschlagen." %}</span></p>{% endif %}
     <span class="muted small">{{ proposal.skill }} · {{ proposal.run_urn }}{% if proposal.expires_at and proposal.status == 'pending' %} · {% translate "Freigabe möglich bis" %} {{ proposal.expires_at|date:"d.m.Y H:i" }}{% elif proposal.expires_at and proposal.status == 'unclear' %} · {% translate "Vorschlag offen bis" %} {{ proposal.expires_at|date:"d.m.Y H:i" }}{% endif %}</span>
   </div>
-  {% if run and run.result %}
+  {% if run and run.result and not social %}
   <div class="result">
     {% for row in run.result|result_fields %}
     <div class="field"><span class="label">{{ row.label }}</span>
@@ -50,6 +50,38 @@
   <div class="field"><span class="label">{% translate "Anschreiben" %}</span><pre>{{ kigis_send.text|default:"–" }}</pre></div>
   {% endif %}
   {% if kigis_send.notice and not kigis_send.notice.resolved_at %}<form method="post" action="{% url 'web:notice_preview' kigis_send.notice.pk %}" class="inline" target="_blank">{% csrf_token %}<button class="btn">{% translate "Rechnung ansehen (PDF)" %}</button></form>{% endif %}
+</section>
+{% endif %}
+
+{% if social %}
+<section class="card {% if proposal.status == 'pending' %}needs{% endif %}">
+  <h2>{% translate "Social-Post" %}</h2>
+  <div class="field"><span class="label">{% translate "Artikel" %}</span> <span class="value"><a href="{{ social.url }}" target="_blank" rel="noopener">{{ social.url }}</a></span></div>
+  {% if proposal.status == "pending" %}
+  <form method="post" action="{% url 'web:proposal_social' proposal.pk %}" class="mail-form">{% csrf_token %}
+    <input type="hidden" name="fingerprint" value="{{ proposal.fingerprint }}">
+    {% for p in social.posts %}
+    <div class="item">
+      <p><label><input type="checkbox" name="use-{{ p.network }}" checked> <b>{{ p.label }}</b></label> <span class="muted small">{{ p.channel }}</span></p>
+      {% if p.image %}<p><img src="{{ p.image }}" alt="" loading="lazy" referrerpolicy="no-referrer" style="max-width:min(100%,280px);height:auto;border-radius:8px"><br><span class="muted small">{% if p.network == "instagram" %}{% translate "Dieses Bild wird gepostet." %}{% else %}{% translate "Bild der Linkvorschau." %}{% endif %}</span></p>{% endif %}
+      <label class="label" for="social-{{ p.network }}">{% translate "Text" %}</label><br>
+      <textarea id="social-{{ p.network }}" name="text-{{ p.network }}" rows="{% if p.network == 'linkedin' %}20{% else %}10{% endif %}" maxlength="{{ p.max }}" required style="width:100%">{{ p.text }}</textarea>
+    </div>
+    {% endfor %}
+    <p class="muted small">{% translate "Genau diese Texte werden veröffentlicht, nur auf den angehakten Kanälen. „Nur als Entwurf“ legt sie in Buffer ab, ohne etwas zu veröffentlichen." %}</p>
+    <p class="btns">
+      <input type="text" name="note" placeholder="{% translate 'Notiz (optional)' %}" style="max-width:280px">
+      <button class="btn ok" name="post" value="1">{% translate "Freigeben und posten" %}</button>
+      <button class="btn" name="draft" value="1">{% translate "Nur als Entwurf zu Buffer" %}</button>
+      <button class="btn" name="save" value="1">{% translate "Nur Texte speichern" %}</button>
+    </p>
+  </form>
+  {% else %}
+  {% if social.draft %}<p class="muted small">{% translate "Nur als Entwurf an Buffer übergeben." %}</p>{% endif %}
+  {% for p in social.posts %}
+  <div class="field"><span class="label">{{ p.label }}</span> <span class="value">{{ p.channel }}{% if p.execution %} <span class="tag status-{{ p.execution.status }}">{{ p.execution.get_status_display }}</span> <span class="muted small">{{ p.execution.error_type }}</span>{% endif %}</span><pre>{{ p.text }}</pre></div>
+  {% endfor %}
+  {% endif %}
 </section>
 {% endif %}
 
@@ -95,7 +127,7 @@
 </section>
 {% endif %}
 
-{% if kigis_send %}<details class="card"><summary class="muted small">{% translate "Technische Details der Aktion" %}</summary>{% else %}<section class="card">{% endif %}
+{% if kigis_send or social %}<details class="card"><summary class="muted small">{% translate "Technische Details der Aktion" %}</summary>{% else %}<section class="card">{% endif %}
   <h2>{% translate "Aktionen" %}</h2>
   {% for action in actions %}
   <div class="item">
@@ -189,7 +221,7 @@
     {% endif %}
   </div>
   {% empty %}<p class="muted">{% if proposal.status == "unclear" %}{% translate "Keine Aktionen. Jeeves war sich nicht sicher. Unter „Wie weiter?“ kannst du es erneut versuchen lassen, eine Aufgabe daraus machen oder die Mail bzw. Datei anders weitergeben; „Erledigt“, wenn du dich selbst darum gekümmert hast, „Verwerfen“, wenn nichts zu tun war." %}{% else %}{% translate "Keine Aktionen." %}{% endif %}</p>{% endfor %}
-{% if kigis_send %}</details>{% else %}</section>{% endif %}
+{% if kigis_send or social %}</details>{% else %}</section>{% endif %}
 
 {% if unclear %}
 <section class="card needs" id="wie-weiter">
@@ -310,7 +342,7 @@
   <form method="post" class="btns">{% csrf_token %}
     <input type="hidden" name="fingerprint" value="{{ proposal.fingerprint }}">
     <input type="text" name="note" placeholder="{% translate 'Notiz (optional)' %}" style="max-width:360px">
-    {% if proposal.status == "pending" and not kigis_send and not has_mail_editor %}<button class="btn ok" formaction="{% url 'web:proposal_approve' proposal.pk %}">{% translate "Freigeben" %}</button>{% endif %}
+    {% if proposal.status == "pending" and not kigis_send and not social and not has_mail_editor %}<button class="btn ok" formaction="{% url 'web:proposal_approve' proposal.pk %}">{% translate "Freigeben" %}</button>{% endif %}
     {% if sentry_notice and not sentry_notice.resolved_at and proposal.status == "unclear" %}<button class="btn" formaction="{% url 'web:proposal_reanalyse' proposal.pk %}">{% translate "Neu analysieren" %}</button>{% endif %}
     {% if proposal.status == "unclear" %}
     <button class="btn ok" formaction="{% url 'web:proposal_reject' proposal.pk %}" title="{% translate 'Schließt den Vorschlag: du hast dich selbst darum gekümmert' %}">{% translate "Erledigt" %}</button>

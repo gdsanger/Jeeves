@@ -59,6 +59,7 @@ COUNT_MAX = 10
 ROBOTS_MAX_BYTES = 512 * 1024
 ROBOTS_CACHE_SECONDS = 3600
 PDF_MAX_PAGES = 40
+IMAGES_MAX = 10
 HTML_TYPES = ("text/html", "application/xhtml+xml")
 PDF_TYPES = ("application/pdf",)
 # Text-like answers are read as they are (Markdown docs, JSON, XML feeds, CSV). Script and
@@ -311,6 +312,7 @@ class Page:
     content_type: str
     text: str
     truncated: bool
+    images: tuple[dict, ...] = ()
 
 
 def _read_limited(response: httpx.Response, limit: int, seconds: float) -> tuple[bytes, bool]:
@@ -371,7 +373,8 @@ def fetch(url: str, *, client: httpx.Client | None = None) -> Page:
                 text = text[:limit]
             if not text.strip():
                 raise Refused("no_text")
-            return Page(start, current, title, content_type, text, truncated)
+            images = page_images(data, encoding, current) if content_type in HTML_TYPES else ()
+            return Page(start, current, title, content_type, text, truncated, images)
         raise Refused("redirects")
     finally:
         if own:
@@ -455,6 +458,48 @@ def html_text(markup: str) -> tuple[str, str]:
     parser.feed(markup or "")
     parser.close()
     return parser.result()
+
+
+class _PageImages(HTMLParser):
+    """The ``og:image`` entries of a page, each with the size and alt text that follow it."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.found: list[dict] = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag != "meta":
+            return
+        values = {k: v or "" for k, v in attrs}
+        name = (values.get("property") or values.get("name") or "").strip().lower()
+        content = values.get("content", "").strip()
+        if name in ("og:image", "og:image:url"):
+            if not self.found or self.found[-1]["url"] != content:
+                self.found.append({"url": content})
+        elif self.found and name in ("og:image:width", "og:image:height"):
+            if content.isascii() and content.isdigit() and len(content) <= 5:
+                self.found[-1][name.rsplit(":", 1)[-1]] = int(content)
+        elif self.found and name == "og:image:alt":
+            self.found[-1]["alt"] = " ".join(content.split())[:500]
+
+
+def page_images(data: bytes, encoding: str, base: str) -> tuple[dict, ...]:
+    """The images a page names for link previews: ``{"url", "width", "height", "alt"}``, public
+    https addresses only. Nothing is downloaded."""
+    try:
+        markup = data.decode(encoding, "replace")
+    except LookupError:
+        markup = data.decode("utf-8", "replace")
+    parser = _PageImages()
+    parser.feed(markup)
+    parser.close()
+    images = []
+    for image in parser.found[:IMAGES_MAX]:
+        try:
+            images.append({**image, "url": normalize(urljoin(base, image["url"]))})
+        except (Refused, ValueError):
+            continue
+    return tuple(images)
 
 
 def _extract(data: bytes, content_type: str, encoding: str) -> tuple[str, str]:
@@ -587,6 +632,7 @@ class WebTools:
                     "content_type": page.content_type,
                     "text": page.text,
                     "truncated": page.truncated,
+                    "images": list(page.images),
                     "ms": int((time.monotonic() - started) * 1000),
                 },
             )

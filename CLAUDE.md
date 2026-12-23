@@ -435,6 +435,17 @@ Contract tests that guard these rules are named after the rule
     out-of-office reply does not. A due mail gets one reminder draft (category C) whose
     mailbox, mail and recipient come from the stored sent mail; a reminder whose mail was
     answered meanwhile expires and its tool refuses (ADR 0079).
+  - Social posts (LinkedIn, Facebook, Instagram) live only in `jeeves.orchestration.social_posts`:
+    code picks the article from the list page the person entered (same host only) and the day
+    (random gap after the person's decision, one open post at a time, nothing while paused); the
+    skill `social-post` writes one text per network, writes nothing itself and reads the article
+    through `web_article` (address from the task's own inputs, the one page read outside the
+    research ledger). Code removes addresses from the model's text, adds link and hashtags, takes
+    the image from the article page's own `og:image` entries and proposes one Buffer
+    `create_post` per network (connection `buffer`), fixed category C; channel, link and image
+    are targets. Nothing is posted without approval of exactly these texts and networks; no own
+    client of a network. Only these actions are `independent`: set by code, one refused post does
+    not stop the others and is never retried (ADR 0142).
   - The morning briefing is built only by `jeeves.orchestration.briefing`, by code from the
     dashboard's snapshots, no model, once a day. Its mail is the one write without approval:
     mailbox and recipient from settings only, the recipient must be one of Jeeves' own mailboxes,

@@ -267,3 +267,22 @@ class SearchTests(TestCase):
         result = tools.call_tool("fetch_page", {"url": "https://10.0.0.1/"})
         self.assertTrue(result.is_error)
         self.assertEqual(result.structured, {"error": "blocked_address"})
+
+    def test_fetch_page_names_the_pages_own_preview_images(self):
+        page = html(
+            '<head><meta property="og:image" content="/a/w.jpg">'
+            '<meta property="og:image:width" content="1200">'
+            '<meta property="og:image:height" content="630">'
+            '<meta property="og:image" content="https://example.org/a/t.jpg">'
+            '<meta property="og:image:alt" content="Motiv &amp; mehr">'
+            '<meta property="og:image" content="https://10.0.0.1/x.jpg"></head><p>Text</p>'
+        )
+        tools = web.WebTools(self.connection, page_client=client({"https://example.org/x": page}))
+        result = tools.call_tool("fetch_page", {"url": "https://example.org/x"})
+        self.assertEqual(
+            result.structured["images"],
+            [
+                {"url": "https://example.org/a/w.jpg", "width": 1200, "height": 630},
+                {"url": "https://example.org/a/t.jpg", "alt": "Motiv & mehr"},
+            ],
+        )

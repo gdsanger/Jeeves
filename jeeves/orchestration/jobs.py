@@ -40,6 +40,7 @@ from . import (
     sentry,
     service,
     skill_authoring,
+    social_posts,
     support,
     support_agira,
     todos,
@@ -133,6 +134,8 @@ def _run_skill_task(task: Task) -> None:
         matter_writing.apply_mail(task, run)
     if task.followup == Task.Followup.EXTRACT_COMMITMENTS:
         commitment_candidates.apply_extraction(task, run)
+    if task.followup == Task.Followup.SOCIAL_POST:
+        social_posts.apply_post(task, run)
     if task.name == sentry.SKILL and run.status == SkillRun.Status.OK:
         sentry.apply_no_action(task, run)
     # Extraction worked but nothing was archived (source missing or removed): a failed task.
@@ -337,6 +340,10 @@ def weekly_review() -> None:
     from . import weekly_review as review
 
     review.run_scheduled()
+
+
+def suggest_social_posts() -> None:
+    social_posts.run_scheduled()
 
 
 def run_briefing() -> None:
