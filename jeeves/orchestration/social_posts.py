@@ -62,6 +62,9 @@ ACCOUNT_TOOL = "get_account"
 CHANNELS_TOOL = "list_channels"
 CATEGORY = "C"
 CONTEXTS = ["privat"]
+JSON_START_RE = re.compile(r"[\[{]")
+SHAPE_DEPTH = 4
+SHAPE_MAX = 900
 HASHTAGS_MAX = 5  # Instagram takes no more, as Buffer documents it
 FIRST_HOUR = 8  # no suggestion in the middle of the night
 SKIPPED_PAGES = ("impressum", "datenschutz")
@@ -91,9 +94,10 @@ NETWORKS = {
 
 
 class SocialError(Exception):
-    def __init__(self, message: str, *, reason: str):
+    def __init__(self, message: str, *, reason: str, detail: str = ""):
         super().__init__(message)
         self.reason = reason
+        self.detail = detail  # shown to the person, never logged
 
 
 @dataclass(frozen=True)
@@ -169,8 +173,24 @@ def _call(connection: Connection, name: str, arguments: dict, *, user) -> ToolRe
     return result
 
 
+def _json_in(text: str) -> list:
+    """Every JSON object or list inside a text. Buffer may put other words around it, such as
+    the remaining quota."""
+    decoder, found, position = json.JSONDecoder(), [], 0
+    while match := JSON_START_RE.search(text, position):
+        try:
+            value, position = decoder.raw_decode(text, match.start())
+        except (ValueError, RecursionError):
+            position = match.start() + 1
+        else:
+            if value:
+                found.append(value)
+    return found
+
+
 def _dicts(value):
-    """Every object inside a tool answer: Buffer does not document how it nests them."""
+    """Every object inside a tool answer, also inside a string that holds JSON: Buffer does not
+    document how it nests them."""
     if isinstance(value, dict):
         yield value
         for item in value.values():
@@ -178,22 +198,56 @@ def _dicts(value):
     elif isinstance(value, list):
         for item in value:
             yield from _dicts(item)
+    elif isinstance(value, str):
+        for item in _json_in(value):
+            yield from _dicts(item)
 
 
 def _answer(result: ToolResult) -> list:
-    if result.structured is not None:
-        return [result.structured]
-    found = []
-    for text in result.texts:
-        try:
-            found.append(json.loads(text))
-        except ValueError:
-            continue
-    return found
+    """The structured part and the texts: either may carry the data, or only the quota."""
+    return [result.structured, *result.texts]
+
+
+def _organization_ids(value) -> list[str]:
+    """The ids of the topmost objects below ``organizations``, not of what they contain."""
+    if isinstance(value, dict):
+        found = value.get("id") or value.get("organizationId")
+        if isinstance(found, str) and found:
+            return [found]
+        value = list(value.values())
+    if isinstance(value, list):
+        return [found for item in value for found in _organization_ids(item)]
+    return []
+
+
+def _shape(value, depth: int = 0) -> str:
+    """What an answer looks like, for the person to pass on: names of fields and kinds of
+    values, never a value."""
+    if isinstance(value, dict):
+        if depth >= SHAPE_DEPTH:
+            return "{…}"
+        fields = [f"{str(k)[:40]}: {_shape(v, depth + 1)}" for k, v in list(value.items())[:20]]
+        return "{" + ", ".join(fields) + "}"
+    if isinstance(value, list):
+        return f"[{len(value)} × {_shape(value[0], depth + 1)}]" if value else "[]"
+    if isinstance(value, str):
+        inside = _json_in(value)
+        if inside:
+            return "Text mit " + " und ".join(_shape(v, depth) for v in inside[:3])
+        return f"Text ({len(value)} Zeichen)"
+    return "leer" if value is None else type(value).__name__
+
+
+def _unreadable(tool: str, result: ToolResult) -> SocialError:
+    parts = [f"Struktur {_shape(result.structured)}"] if result.structured is not None else []
+    parts += [_shape(text) for text in result.texts[:3]]
+    detail = f"{tool}: " + ("; ".join(parts) or "keine Inhalte")
+    return SocialError(f"{tool} not understood.", reason="unreadable", detail=detail[:SHAPE_MAX])
 
 
 def channels(user) -> list[dict]:
-    """The channels of the Buffer account Jeeves can post to, read on the person's click."""
+    """The channels of the Buffer account Jeeves can post to, read on the person's click. An
+    answer code cannot read is reported with its shape, never taken for "no channels"."""
     slug = settings.JEEVES_SOCIAL_CONNECTION
     read = Tool.Classification.READ
     connection = _tool(slug, ACCOUNT_TOOL, read)
@@ -201,21 +255,30 @@ def channels(user) -> list[dict]:
     account = _call(connection, ACCOUNT_TOOL, {}, user=user)
     organizations = []
     for item in _dicts(_answer(account)):
-        for organization in item.get("organizations") or []:
-            if isinstance(organization, dict) and isinstance(organization.get("id"), str):
-                organizations.append(organization["id"])
+        for key in ("organizations", "organization", "currentOrganization"):
+            organizations += _organization_ids(item.get(key))
+    if not organizations:
+        raise _unreadable(ACCOUNT_TOOL, account)
     found: dict[str, dict] = {}
+    unread = None
     for organization in dict.fromkeys(organizations):
         listed = _call(connection, CHANNELS_TOOL, {"organizationId": organization}, user=user)
+        known = False
         for item in _dicts(_answer(listed)):
+            known = known or bool(item.get("service")) or item.get("channels") == []
             network = str(item.get("service") or "").lower()
-            if network in NETWORKS and item.get("id"):
-                found[str(item["id"])] = {
+            channel_id = item.get("id") or item.get("channelId")
+            if network in NETWORKS and channel_id:
+                found[str(channel_id)] = {
                     "network": network,
-                    "id": str(item["id"]),
-                    "name": str(item.get("displayName") or item.get("name") or item["id"])[:200],
+                    "id": str(channel_id),
+                    "name": str(item.get("displayName") or item.get("name") or channel_id)[:200],
                     "disconnected": item.get("isDisconnected") is True,
                 }
+        if not known:
+            unread = unread or _unreadable(CHANNELS_TOOL, listed)
+    if not found and unread is not None:
+        raise unread
     return list(found.values())
 
 

@@ -47,9 +47,13 @@ day he asked for Facebook and Instagram in parallel, with images.
 
 - Buffer publishes asynchronously; "Ausgeführt" means Buffer took the posts. If a network refuses
   one later, Buffer tells the person, Jeeves does not know.
+- Buffer refuses Jeeves' dynamic client registration (`invalid_client_metadata`), so the
+  connection uses an API key as bearer token; it lasts at most a year.
 - The LinkedIn channel has to be reconnected in Buffer about every 60 days; Instagram publishes
   automatically only for a business or creator account.
 - Every suggestion makes up to three writes against the daily limit of the `buffer` connection.
 - The shapes of Buffer's answers are not documented for MCP; the channel list is found by its
-  fields, and a channel id can be typed in instead. Buffer's API takes an image by `url`; that its
+  fields in the structured part and in every text, and a channel id can be typed in instead. An
+  answer that cannot be read is reported with its shape (field names, no values), never as "no
+  channels". Buffer's API takes an image by `url`; that its
   MCP tool does too is not confirmed yet and shows with the first draft.

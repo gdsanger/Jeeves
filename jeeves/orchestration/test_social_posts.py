@@ -366,6 +366,44 @@ class SocialTests(TestCase):
         )
         self.assertFalse(self.row().enabled)
 
+    def test_channels_are_found_however_buffer_wraps_them(self, _async):
+        account = {"organizations": [{"id": "org1", "limits": {"id": "x"}, "owner": {"id": "y"}}]}
+        channel = {"id": "c1", "service": "linkedin", "name": "Christian"}
+        quota = {"rateLimit": {"remaining": 9}}
+
+        def text(value):
+            return f"Remaining quota: [9/10]\n```json\n{json.dumps(value)}\n```\nReset in 5s"
+
+        answers = {
+            "text with words around": lambda v: ToolResult(is_error=False, texts=[text(v)]),
+            "structured holds the quota": lambda v: ToolResult(
+                is_error=False, texts=[json.dumps(v)], structured=quota
+            ),
+            "json in a string": lambda v: ok({"result": json.dumps(v)}),
+        }
+        for name, wrap in answers.items():
+            with self.subTest(name):
+                self.fake.calls.clear()
+                self.fake.answers["get_account"] = wrap(account)
+                self.fake.answers["list_channels"] = wrap([channel])
+                self.assertEqual([c["id"] for c in social_posts.channels(self.user)], ["c1"])
+                self.assertEqual(
+                    self.fake.calls[1:], [("list_channels", {"organizationId": "org1"})]
+                )
+
+    def test_an_answer_not_understood_shows_its_shape_without_values(self, _async):
+        self.fake.answers["list_channels"] = ok({"data": [{"netz": "geheim@example.org"}]})
+        page = self.client.post(reverse("web:social_channels"), follow=True)
+        self.assertContains(page, "list_channels: Struktur {data: [1 × {netz: Text (18 Zeichen)}]}")
+        self.assertNotContains(page, "geheim")
+        self.fake.answers["get_account"] = ToolResult(is_error=False, texts=["id: 5"])
+        page = self.client.post(reverse("web:social_channels"), follow=True)
+        self.assertContains(page, "get_account: Text (5 Zeichen)")
+
+    def test_an_empty_channel_list_is_no_error_of_reading(self, _async):
+        self.fake.answers["list_channels"] = ok({"channels": []})
+        self.assertEqual(social_posts.channels(self.user), [])
+
     def test_another_persons_post_is_not_reachable(self, _async):
         proposal = self.written(social_posts.suggest(self.user))
         self.client.force_login(get_user_model().objects.create_user("other", password="pw"))
