@@ -3,7 +3,7 @@
 {% block content %}
 <section class="card agenda">
   <h2>{% translate "Wochenbericht" %}</h2>
-  <p class="muted small">{% translate "Was gewartet hat, was überfällig ist und was immer wiederkommt, berechnet aus gespeicherten Daten, ohne KI. Eine Quelle, die nach Wochenende nicht vollständig gelesen wurde, gilt als nicht verfügbar, ich schätze dann nichts. Der Bericht bleibt in der App; nichts wird verschickt." %}</p>
+  <p class="muted small">{% translate "Was gewartet hat, was überfällig ist und was immer wiederkommt, berechnet aus gespeicherten Daten, ohne KI. Eine Quelle, die nach Wochenende nicht vollständig gelesen wurde, gilt als nicht verfügbar, ich schätze dann nichts. Ist Umami verbunden, stehen auch die Besucher der Homepage dabei. Der Bericht bleibt in der App; nichts wird verschickt." %}</p>
   <form method="post" action="{% url 'web:weekly_review_new' %}" class="btns">{% csrf_token %}
     <label class="small">{% translate "Woche mit dem Tag" %} <input type="date" name="day" value="{{ last_week.start|date:'Y-m-d' }}"></label>
     <button class="btn primary">{% translate "Bericht erzeugen" %}</button>

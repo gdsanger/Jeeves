@@ -30,6 +30,8 @@ class Connection(models.Model):
         GITHUB_ACTIONS = "gh_actions", _("GitHub-Agent auslösen")
         # Web search (Brave Search API key as secret) and page fetching, read only (ADR 0087).
         WEB = "web", _("Websuche (Brave)")
+        # Web analytics of the person's own website, read only (ADR 0143).
+        UMAMI = "umami", _("Umami (nur lesend)")
 
     name = models.CharField(_("Name"), max_length=100)
     # Lower case only: watches, rules and skills name a connection by this exact identifier,

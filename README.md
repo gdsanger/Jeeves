@@ -40,7 +40,7 @@ Agira · KiGis · MoneyPlan · Claude · Jeeves app (Layer 1)
 └────────────────┬──────────────────────────────────────────────┘
        PostgreSQL + pgvector · S3 · Ollama (BGE-M3) · django-q2 worker
                  │
-Microsoft 365 · Outline · GitHub · Home Assistant · Sentry · web (Layer 4)
+Microsoft 365 · Outline · GitHub · Home Assistant · Sentry · Umami · web (Layer 4)
 ```
 
 Each block may only import blocks below it (checked by `lint-imports`). Details:
