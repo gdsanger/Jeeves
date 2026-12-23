@@ -5,8 +5,12 @@ Every few days Jeeves suggests one post about one article, for each network the 
 
 - **Which article** is decided by code: the person enters the address of a page that lists the
   articles as Markdown links (``llms.txt``). Links to the same host, outside the start page and
-  legal pages, count. Never suggested before wins (newest date first), else the one suggested
-  longest ago. The page and the article are read through the ``web`` connection.
+  legal pages, count. One of those not used yet is drawn at random; used are those suggested
+  before and those the person marked as posted by hand. When all are used nothing is suggested
+  and the page says so; the list is read again every day, so a new article ends that. The page
+  and the article are read through the ``web`` connection. The person may instead pick any
+  article of that list, also a used one, and add a hint on what the text is for; nothing else
+  about the post changes.
 - **When**: a random number of days (``JEEVES_SOCIAL_DAYS_MIN`` to ``_MAX``) after the person
   decided on the last post, so suggestions never pile up. One open post at a time (database
   constraint). While Jeeves is paused nothing is suggested. A run that failed is tried again
@@ -40,7 +44,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Max
+from django.db.models import Count, Q
 from django.utils import timezone
 
 from jeeves.approvals import service as approvals
@@ -66,6 +70,7 @@ CONTEXTS = ["privat"]
 JSON_START_RE = re.compile(r"[\[{]")
 SHAPE_DEPTH = 4
 SHAPE_MAX = 900
+HINT_MAX = 500
 HASHTAGS_MAX = 5  # Instagram takes no more, as Buffer documents it
 FIRST_HOUR = 8  # no suggestion in the middle of the night
 SKIPPED_PAGES = ("impressum", "datenschutz")
@@ -306,18 +311,58 @@ def parse_index(text: str, index_url: str) -> list[Article]:
     return list(found.values())
 
 
-def pick(user, articles: list[Article]) -> Article | None:
-    """Never suggested first, newest date first; then the one suggested longest ago."""
-    last = dict(
-        SocialPost.objects.filter(on_behalf_of=user, proposal__isnull=False)
-        .values_list("article_url")
-        .annotate(last=Max("created_at"))
-        .order_by()
+def _used(user) -> set[str]:
+    """Articles suggested before, whatever became of it, or posted by hand."""
+    posts = SocialPost.objects.filter(on_behalf_of=user)
+    return set(
+        posts.filter(Q(proposal__isnull=False) | Q(by_hand=True)).values_list(
+            "article_url", flat=True
+        )
     )
-    fresh = [a for a in articles if a.url not in last]
-    if fresh:
-        return max(fresh, key=lambda a: a.day)
-    return min(articles, key=lambda a: last[a.url], default=None)
+
+
+def pick(user, articles: list[Article]) -> Article | None:
+    """One at random that was not used yet, ``None`` if there is none: never a repetition."""
+    used = _used(user)
+    fresh = [a for a in articles if a.url not in used]
+    return random.choice(fresh) if fresh else None
+
+
+def _listed(articles: list[Article], url: str) -> Article:
+    article = next((a for a in articles if a.url == url), None)
+    if article is None:
+        raise SocialError("Not in the list of articles.", reason="not_listed")
+    return article
+
+
+def choices(user) -> list[dict]:
+    """The articles the person can pick from, read on their click, in the order of the list."""
+    row = settings_of(user)
+    if not row.index_url:
+        raise SocialError("Source and channel are needed.", reason="incomplete")
+    used = _used(user)
+    return [
+        {"url": a.url, "title": a.title, "day": a.day, "used": a.url in used}
+        for a in _articles(row)
+    ]
+
+
+def mark_posted(user, article_url: str) -> SocialPost:
+    """The person posted about this article by hand: it is not drawn any more."""
+    article = _listed(_articles(settings_of(user)), article_url)
+    post, _ = SocialPost.objects.get_or_create(
+        on_behalf_of=user,
+        article_url=article.url,
+        by_hand=True,
+        defaults={"article_title": article.title, "settled": True},
+    )
+    return post
+
+
+def unmark_posted(user, pk: int) -> None:
+    """Take the mark back. Only a mark is ever removed, never a suggested post."""
+    if SocialPost.objects.filter(on_behalf_of=user, by_hand=True, pk=pk).delete()[0]:
+        SocialSettings.objects.filter(user=user).update(exhausted=False)
 
 
 def _page(url: str, *, user) -> dict:
@@ -368,8 +413,11 @@ def feed_image(images: list[dict]) -> dict | None:
 # Suggesting -----------------------------------------------------------------------------
 
 
-def suggest(user, *, by_schedule: bool = False) -> SocialPost:
-    """Pick an article and queue the skill. One open post per person."""
+def suggest(
+    user, *, article_url: str = "", hint: str = "", by_schedule: bool = False
+) -> SocialPost:
+    """Pick an article and queue the skill. One open post per person. ``article_url``: the
+    person's own pick, which must stand in their list; ``hint``: what the text is for."""
     row = settings_of(user)
     if not (row.index_url and row.channels):
         raise SocialError("Source and channel are needed.", reason="incomplete")
@@ -379,13 +427,24 @@ def suggest(user, *, by_schedule: bool = False) -> SocialPost:
     if SocialPost.objects.filter(on_behalf_of=user, settled=False).exists():
         raise SocialError("A post is already open.", reason="open")
     _tool(settings.JEEVES_SOCIAL_CONNECTION, POST_TOOL, Tool.Classification.WRITE)
-    article = pick(user, _articles(row))
+    articles = _articles(row)
+    article = _listed(articles, article_url) if article_url else pick(user, articles)
+    if article is None:
+        SocialSettings.objects.filter(pk=row.pk).update(exhausted=True)
+        raise SocialError("Every article was used.", reason="all_used")
     images = usable_images(_page(article.url, user=user).get("images"), article.url)
     if set(row.channels) == {"instagram"} and feed_image(images) is None:
         raise SocialError("The article has no image for Instagram.", reason="no_image")
     earlier = SocialPost.objects.filter(
         on_behalf_of=user, article_url=article.url, proposal__status=Proposal.Status.EXECUTED
     ).count()
+    inputs = {
+        "article_url": article.url,
+        "article_title": article.title,
+        "earlier_posts": earlier,
+    }
+    if hint := hint.strip()[:HINT_MAX]:
+        inputs["hint"] = hint
     try:
         with transaction.atomic():
             post = SocialPost.objects.create(
@@ -397,11 +456,7 @@ def suggest(user, *, by_schedule: bool = False) -> SocialPost:
             post.task = service.submit(
                 Task.Kind.SKILL,
                 settings.JEEVES_SOCIAL_SKILL,
-                {
-                    "article_url": article.url,
-                    "article_title": article.title,
-                    "earlier_posts": earlier,
-                },
+                inputs,
                 on_behalf_of=user,
                 origin=Task.Origin.SCHEDULE if by_schedule else Task.Origin.USER,
                 origin_urn=str(post.urn),
@@ -409,6 +464,7 @@ def suggest(user, *, by_schedule: bool = False) -> SocialPost:
                 followup=Task.Followup.SOCIAL_POST,
             )
             post.save(update_fields=["task"])
+            SocialSettings.objects.filter(pk=row.pk).update(exhausted=False)
     except IntegrityError as exc:
         raise SocialError("A post is already open.", reason="open") from exc
     return post

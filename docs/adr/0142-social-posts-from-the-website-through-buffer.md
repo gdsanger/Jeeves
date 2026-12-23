@@ -19,8 +19,17 @@ day he asked for Facebook and Instagram in parallel, with images.
   `create_post` classified *write*, `get_account` and `list_channels` *read*. No own client
   of a network. Christian chose this on 2026-12-23.
 - **Only in `jeeves.orchestration.social_posts`.** Code reads the list of articles the person entered
-  (`llms.txt`), keeps links to the same host, and picks: never suggested first, newest first, then
-  the one suggested longest ago.
+  (`llms.txt`), keeps links to the same host, and draws one at random
+  that was not used yet. Used are articles suggested before, whatever became of it, and those the
+  person marked as posted by hand. Nothing is repeated on its own: when all are used the page says
+  so and the list is read again every day. (Until the evening of 2026-12-23: newest first, then
+  the one suggested longest ago; Christian prefers chance without repetition.)
+- **The person can pick instead.** On a click the page reads the same list and offers its entries,
+  with an optional hint for the text (say, introducing a project to readers who do not know it).
+  Code accepts only an address that stands in the list at that moment; the hint is a task input
+  and reaches the texts only, never channel, link or image. A used article can be picked
+  again. An unclear social post is not run again from its proposal (ADR 0075): that run
+  would belong to no post, and a new suggestion does the same.
 - **Random gap** of 5 to 9 days (settings), counted from the person's decision; one open post at a
   time; nothing while paused; a failed run is tried again the next day.
 - **The skill `social-post` writes nothing.** It returns one text per network and reads the article through the context source

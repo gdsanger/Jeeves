@@ -12,6 +12,7 @@ input_schema:
     article_url: {type: string, pattern: "^https://", maxLength: 500}
     article_title: {type: string, maxLength: 300}
     earlier_posts: {type: integer, minimum: 0}
+    hint: {type: string, maxLength: 500}
   required: [article_url, article_title]
   additionalProperties: false
 result_schema:

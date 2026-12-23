@@ -4,6 +4,7 @@ import json
 from datetime import timedelta
 from unittest import mock
 
+import jsonschema
 from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
@@ -13,7 +14,7 @@ from jeeves.approvals import service as approvals
 from jeeves.connections.catalogue import ToolSpec, classify_tool, sync_tools
 from jeeves.connections.mcp_client import ToolResult
 from jeeves.connections.models import Connection, Tool
-from jeeves.orchestration import jobs, service, social_posts
+from jeeves.orchestration import jobs, service, social_posts, unclear
 from jeeves.orchestration.models import SocialPost, SocialSettings, Task
 from jeeves.skills import sources
 from jeeves.skills.definition import load
@@ -196,8 +197,7 @@ class SocialTests(TestCase):
         return SocialSettings.objects.get(user=self.user)
 
     def test_newest_article_becomes_a_fixed_c_proposal_with_targets_from_code(self, _async):
-        post = social_posts.suggest(self.user)
-        self.assertEqual(post.article_url, NEW)
+        post = social_posts.suggest(self.user, article_url=NEW)
         proposal = self.written(post)
         self.assertEqual((proposal.category, proposal.status), ("C", "pending"))
         linkedin, facebook, instagram = proposal.actions
@@ -315,16 +315,111 @@ class SocialTests(TestCase):
                 )
         self.assertEqual(self.posts_sent(), [])
 
-    def test_one_open_post_and_never_suggested_articles_first(self, _async):
+    def test_one_open_post_and_every_article_once_at_random(self, _async):
         seen = []
-        for _ in range(4):
+        for _ in range(3):
             post = social_posts.suggest(self.user)
             seen.append(post.article_url)
             with self.assertRaises(social_posts.SocialError) as refused:
                 social_posts.suggest(self.user)
             self.assertEqual(refused.exception.reason, "open")
             approvals.reject(self.written(post), by_user=self.user)
-        self.assertEqual(seen, [NEW, OLD, PROJECT, NEW])
+        self.assertEqual(set(seen), {NEW, OLD, PROJECT})
+        page = self.client.post(reverse("web:social_suggest"), follow=True)
+        self.assertContains(page, "Alle Artikel sind schon verwendet")
+        self.assertEqual(SocialPost.objects.count(), 3)
+        self.assertTrue(self.row().exhausted)
+        # Only the person can repeat one.
+        self.assertEqual(social_posts.suggest(self.user, article_url=OLD).article_url, OLD)
+
+    def test_all_are_drawn_from_when_nothing_was_used(self, _async):
+        articles = social_posts.parse_index(LIST, INDEX)
+        drawn = {social_posts.pick(self.user, articles).url for _ in range(200)}
+        self.assertEqual(drawn, {NEW, OLD, PROJECT})
+
+    def test_with_every_article_used_the_schedule_waits_for_a_new_one(self, _async):
+        for url in (NEW, OLD, PROJECT):
+            social_posts.mark_posted(self.user, url)
+        noon = timezone.localtime().replace(hour=12)
+        tomorrow = timezone.localdate() + timedelta(days=1)
+        with mock.patch.object(social_posts.timezone, "localtime", return_value=noon):
+            self.assertEqual(social_posts.run_scheduled(), 0)
+            self.assertEqual(self.row().next_on, tomorrow)
+            self.assertContains(self.client.get(reverse("web:social")), "Sobald ein neuer")
+            more = LIST + "- [Frisch](https://example.org/logbuch/frisch.html) (2026-12-24)\n"
+            self.fake.answers["fetch_page"] = lambda a: ok({"url": a["url"], "text": more})
+            self.assertEqual(social_posts.run_scheduled(today=tomorrow), 1)
+        post = SocialPost.objects.get(by_hand=False)
+        self.assertEqual(post.article_url, "https://example.org/logbuch/frisch.html")
+        self.assertFalse(self.row().exhausted)
+
+    def test_an_article_posted_by_hand_is_not_drawn_until_unmarked(self, _async):
+        for _ in range(2):
+            self.client.post(reverse("web:social_mark"), {"article": PROJECT})
+        self.client.post(reverse("web:social_mark"), {"article": "https://other.example/a.html"})
+        mark = SocialPost.objects.get()
+        self.assertContains(self.client.get(reverse("web:social")), "von Hand gepostet")
+        self.assertEqual(social_posts.counts(self.user)["posts"], 0)
+        articles = social_posts.parse_index(LIST, INDEX)
+        drawn = {social_posts.pick(self.user, articles).url for _ in range(200)}
+        self.assertEqual(drawn, {NEW, OLD})
+        suggested = social_posts.suggest(self.user)  # a mark is no open post
+        social_posts.mark_posted(self.user, OLD if suggested.article_url == NEW else NEW)
+        page = self.client.get(reverse("web:social"))
+        self.assertContains(page, "Der aktuelle Post ist noch offen")
+        SocialPost.objects.filter(by_hand=True).exclude(pk=mark.pk).delete()
+        other = get_user_model().objects.create_user("other", password="pw")
+        social_posts.unmark_posted(other, mark.pk)
+        social_posts.unmark_posted(self.user, suggested.pk)
+        self.assertEqual(SocialPost.objects.count(), 2)
+        self.client.post(reverse("web:social_unmark", args=[mark.pk]))
+        self.assertEqual(SocialPost.objects.get(), suggested)
+
+    def test_the_person_picks_an_article_of_the_list_and_gives_a_hint(self, _async):
+        self.assertNotContains(self.client.get(reverse("web:social")), PROJECT)
+        page = self.client.post(reverse("web:social_articles"))
+        self.assertContains(page, f'value="{PROJECT}"')
+        self.assertNotContains(page, "other.example")
+        self.client.post(
+            reverse("web:social_suggest"), {"article": PROJECT, "hint": "  Stell es vor.  "}
+        )
+        post = SocialPost.objects.get()
+        self.assertEqual(post.article_url, PROJECT)
+        self.assertEqual(post.task.inputs["hint"], "Stell es vor.")
+        proposal = self.written(post)
+        self.assertEqual(proposal.category, "C")
+        self.assertNotIn("Stell es vor", json.dumps(proposal.actions))
+        approvals.reject(proposal, by_user=self.user)
+        self.assertContains(
+            self.client.post(reverse("web:social_articles")), "schon verwendet", count=1
+        )
+        post = social_posts.suggest(self.user)
+        self.assertNotEqual(post.article_url, PROJECT)
+        self.assertNotIn("hint", post.task.inputs)
+
+    def test_an_address_outside_the_list_is_refused(self, _async):
+        for url in ("https://other.example/a.html", "https://example.org/impressum.html", "x"):
+            page = self.client.post(reverse("web:social_suggest"), {"article": url}, follow=True)
+            self.assertContains(page, "steht nicht mehr in der Artikelliste")
+        self.assertFalse(SocialPost.objects.exists())
+
+    def test_the_skill_takes_the_inputs_and_an_unclear_run_offers_no_retry(self, _async):
+        post = social_posts.suggest(self.user, article_url=PROJECT, hint="x" * 900)
+        jsonschema.validate(post.task.inputs, load("social-post").input_schema)
+        run = SkillRun.objects.create(
+            skill="social-post", status="unclear", inputs=post.task.inputs, on_behalf_of=self.user
+        )
+        proposal = approvals.create(
+            skill="social-post",
+            run_urn=str(run.urn),
+            category="C",
+            title="Unklar",
+            actions=[],
+            on_behalf_of=self.user,
+            unclear=True,
+        )
+        self.assertTrue(unclear.is_open(proposal))
+        self.assertIsNone(unclear.retry_plan(proposal))
 
     def test_schedule_waits_for_the_day_the_decision_and_the_emergency_stop(self, _async):
         noon = timezone.localtime().replace(hour=12)
@@ -347,7 +442,9 @@ class SocialTests(TestCase):
         self.assertIsNone(self.written(post, status=SkillRun.Status.ERROR, result=None))
         social_posts.settle(self.user)
         self.assertEqual(self.row().next_on, timezone.localdate() + timedelta(days=1))
-        self.assertEqual(social_posts.suggest(self.user).article_url, NEW)
+        # It left no proposal, so the article is still unused.
+        self.assertNotIn(post.article_url, social_posts._used(self.user))
+        self.assertEqual(social_posts.suggest(self.user).on_behalf_of, self.user)
 
     def test_an_unreadable_list_moves_the_day_instead_of_asking_every_hour(self, _async):
         self.fake.answers["fetch_page"] = ToolResult(is_error=True, texts=["http_500"])

@@ -27,6 +27,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from django.conf import settings
 from django.db import transaction
 
 from jeeves.agents.definition import AgentInvalid
@@ -178,6 +179,8 @@ def retry_plan(proposal: Proposal) -> Retry | None:
         return None
     run = skill_run(proposal)
     if run is not None:
+        if run.skill == settings.JEEVES_SOCIAL_SKILL:
+            return None  # its texts belong to a SocialPost; "Social Media" suggests it anew
         try:
             schema = load_skill(run.skill).input_schema
         except SkillInvalid:
