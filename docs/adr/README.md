@@ -149,3 +149,4 @@ Decisions taken on 2026-12-12 while structuring the Jeeves core. German backgrou
 | [0142](0142-social-posts-from-the-website-through-buffer.md) | Social posts from the own website, published through Buffer after approval | Proposed |
 | [0143](0143-website-visits-from-umami-in-the-weekly-review.md) | Visits of the own website come from Umami into the weekly review, read only | Proposed |
 | [0144](0144-a-skill-the-person-picks-is-carried-out.md) | A skill the person picks for a file is carried out, not questioned | Proposed |
+| [0145](0145-one-archive-for-every-document.md) | One archive for every document, and it never refuses | Proposed |

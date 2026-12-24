@@ -1,8 +1,8 @@
 category: A
-model: {provider: anthropic, model: claude-haiku-5-5, effort: low}
-max_tokens: 1024
+model: {provider: anthropic, model: claude-sonnet-5-5, effort: low}
+max_tokens: 2048
 cost_limit_eur: 0.02
-label: Privat archivieren
+label: Archivieren
 suggest_for: [upload]
 input_schema:
   type: object
@@ -16,9 +16,10 @@ result_schema:
   type: object
   properties:
     kind: {type: string, enum: [rechnung, beleg, gutschrift, mahnung, vertrag, bescheid, sonstiges]}
-    issuer: {type: string, minLength: 1, maxLength: 120}
+    issuer: {type: string, maxLength: 120}
     document_date: {type: string, pattern: "^([0-9]{4}-[0-9]{2}-[0-9]{2})?$"}
     amount: {type: string, maxLength: 40}
     reference: {type: string, maxLength: 60}
-  required: [kind, issuer, document_date, amount, reference]
+    private: {type: boolean}
+  required: [kind, issuer, document_date, amount, reference, private]
   additionalProperties: false

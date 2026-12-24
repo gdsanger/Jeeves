@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 
+from django.conf import settings
 from django.db.models import Sum
 from django.utils import timezone
 from jsonschema import Draft202012Validator
@@ -411,6 +412,11 @@ def run_skill(
         "rule_ids": decision.rule_ids,
     }
     title = envelope["title"] or f"{skill.name}"
+
+    if status != "ok" and skill.name == settings.JEEVES_ARCHIVE_SKILL:
+        # Archiving needs no judgement: code archives the file with what was read, so there is
+        # nothing to decide and no proposal (ADR 0145).
+        return _finish(run, **fields)
 
     if status != "ok":
         proposal = approvals.create(

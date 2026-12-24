@@ -17,7 +17,7 @@ skills:
     incoming-invoice-to-kigis,
     outgoing-invoice-to-kigis,
     receipt-to-moneyplan-expense,
-    archive-private,
+    archive,
     todo-mail,
     todo-to-agira-issue,
     web-research-round,

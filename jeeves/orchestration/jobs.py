@@ -128,7 +128,7 @@ def _run_skill_task(task: Task) -> None:
         support.apply_analysis(task, run)
     if task.followup == Task.Followup.ARCHIVE_UPLOAD:
         archived = archive.apply_archive(task, run)
-        archive_failed = run.status == SkillRun.Status.OK and not archived
+        archive_failed = run.status != SkillRun.Status.ERROR and not archived
     if task.followup == Task.Followup.AUTHOR_SKILL:
         skill_authoring.apply_round(task, run)
     if task.followup == Task.Followup.MATTER_MAIL:
