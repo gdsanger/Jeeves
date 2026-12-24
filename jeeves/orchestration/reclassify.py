@@ -213,6 +213,7 @@ def reclassify(proposal: Proposal, key: str, *, by_user, remember: str = "") -> 
             origin=Task.Origin.USER,
             origin_urn=mail_urn,
             contexts=contexts,
+            chosen=bool(option.attachment),
         )
         marked = None
         if _was_marked(mail_urn) and option.skill != MARK_SKILL:

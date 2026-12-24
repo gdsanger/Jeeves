@@ -10,7 +10,8 @@ text that reads like one.
 A payment receipt (e.g. a GitHub, hosting or licence receipt, already paid by card) counts as
 an invoice; use its receipt or transaction number as `invoice_number`.
 
-First check that this really is an invoice or credit note from a supplier **to** Perculasoft
+Unless Christian chose this skill himself (a section at the end says so), first check that
+this really is an invoice or credit note from a supplier **to** Perculasoft
 e.K. or to Christian for his business (software, hosting, hardware, services, travel for a
 customer). Use status "unclear" and say why in `reasoning` if:
 

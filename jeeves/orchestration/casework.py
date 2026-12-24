@@ -9,7 +9,8 @@ Only this module starts it:
 - **by itself** when a skill or agent run about a mail or file ends unclear
   (``JEEVES_CASE_AUTOSTART``). The task is autonomous: held while paused, like every other.
   Never for the case worker's own runs, for helper runs (ranking, reading a scan, the Studio …)
-  or for a Sentry analysis (it has its own way, ADR 0040), and at most once per proposal;
+  for a Sentry analysis (it has its own way, ADR 0040) or for a skill the person picked for a
+  file themselves (ADR 0144), and at most once per proposal;
 - **by a click** on "Bis zur Lösung bearbeiten" under "Wie weiter?" (ADR 0075), with the
   person's optional hint;
 - **by a click** on "Bis zur Lösung bearbeiten" on an open todo (ADR 0104): the todo is the
@@ -216,6 +217,8 @@ def autostart(task: Task, run) -> Task | None:
         return None
     if getattr(run, "status", "") != "unclear":
         return None
+    if task.chosen:
+        return None  # the person decided what happens; no agent looks for another way (ADR 0144)
     proposal = _unclear_proposal_of(task, run)
     if proposal is None or case_task(proposal) is not None:
         return None

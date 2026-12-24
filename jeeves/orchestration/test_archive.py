@@ -7,6 +7,7 @@ import tempfile
 
 from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from jsonschema import Draft202012Validator
@@ -17,11 +18,12 @@ from jeeves.approvals.models import Proposal
 from jeeves.audit.models import AuditEntry
 from jeeves.context import service as context
 from jeeves.context.models import Source
-from jeeves.orchestration import archive, service, uploads
+from jeeves.orchestration import archive, service, unclear, uploads
 from jeeves.orchestration.models import Suggestion, Task
 from jeeves.orchestration.tests import Jobs
 from jeeves.skills.definition import load as load_skill
 from jeeves.skills.models import SkillRun
+from jeeves.skills.runner import CHOSEN_INSTRUCTIONS
 from jeeves.storage import service as storage
 from jeeves.storage.models import Upload
 
@@ -103,7 +105,7 @@ class ArchiveTitleTests(TestCase):
         self.assertIsNone(archive.fields_of("kaputt"))
 
 
-class ArchiveFlowTests(TestCase):
+class ArchiveFixture(TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -147,6 +149,8 @@ class ArchiveFlowTests(TestCase):
         task.refresh_from_db()
         return task
 
+
+class ArchiveFlowTests(ArchiveFixture):
     def test_click_archives_the_upload_with_labels_and_fields(self):
         task = self.accept_and_run(envelope(RESULT))
         self.assertEqual(task.followup, Task.Followup.ARCHIVE_UPLOAD)
@@ -315,3 +319,95 @@ class ArchiveFlowTests(TestCase):
         self.assertEqual(handed.followup, Task.Followup.ARCHIVE_UPLOAD)
         source = Source.objects.get(urn=str(self.upload.urn))
         self.assertIn("aufbewahren", source.contexts)
+
+
+class ChosenSkillTests(ArchiveFixture):
+    """A skill the person picks for a file is carried out, not questioned (ADR 0144)."""
+
+    def pick(self, answer, *, skill=SKILL, index_first=True):
+        """The upload form with a skill, as the dock sends it."""
+        self.client.force_login(self.user)
+        provider = SequenceProvider([answer])
+        with Jobs(self) as q, override_provider("anthropic", provider):
+            with self.captureOnCommitCallbacks(execute=True):
+                self.client.post(
+                    reverse("web:upload"),
+                    {
+                        "file": SimpleUploadedFile(
+                            "beleg.txt", b"Einlieferungsbeleg", "text/plain"
+                        ),
+                        "skill": skill,
+                        "instruction": "Bitte als Retoure ablegen",
+                    },
+                )
+            if not index_first:
+                q.queue.reverse()
+            q.drain()
+        return Task.objects.get(name=skill), provider
+
+    def test_skill_picked_at_the_upload_archives_the_file(self):
+        task, _provider = self.pick(envelope(RESULT))
+        self.assertTrue(task.chosen)
+        self.assertEqual(task.followup, Task.Followup.ARCHIVE_UPLOAD)
+        self.assertEqual(task.status, Task.Status.DONE)
+        source = Source.objects.get(urn=task.origin_urn)
+        self.assertEqual(source.title, "Private Rechnung · Labor Becker · 03.12.2026")
+        self.assertEqual(source.contexts, ["privat", "aufbewahren"])
+
+    def test_archive_survives_an_index_job_that_comes_later(self):
+        task, _provider = self.pick(envelope(RESULT), index_first=False)
+        self.assertEqual(task.status, Task.Status.DONE)
+        source = Source.objects.get(urn=task.origin_urn)
+        self.assertEqual(source.title, "Private Rechnung · Labor Becker · 03.12.2026")
+        self.assertEqual(source.contexts, ["privat", "aufbewahren"])
+
+    def test_text_read_meanwhile_does_not_undo_the_archive(self):
+        self.accept_and_run(envelope(RESULT))
+        # A reading that started before the archive writes what it knew then.
+        context.index_text(
+            str(self.upload.urn), kind="upload", title="scan_0042.txt", text="Neu", embed=False
+        )
+        source = Source.objects.get(urn=str(self.upload.urn))
+        self.assertEqual(source.title, "Private Rechnung · Labor Becker · 03.12.2026")
+        self.assertEqual(source.contexts, ["privat", "aufbewahren"])
+        self.assertEqual(source.metadata["archive"]["issuer"], "Labor Becker")
+
+    def test_model_is_told_that_the_choice_is_made(self):
+        _task, provider = self.pick(envelope(RESULT))
+        self.assertIn(CHOSEN_INSTRUCTIONS, provider.requests[-1].system)
+        self.assertIn("Bitte als Retoure ablegen", provider.requests[-1].messages[0].content)
+
+    def test_clicked_suggestion_and_stattdessen_are_choices_too(self):
+        task = self.accept_and_run(envelope(None, "unclear"))
+        self.assertTrue(task.chosen)
+        with Jobs(self):
+            other = uploads.hand_on(Proposal.objects.get(), BUSINESS_SKILL, by_user=self.user)
+        self.assertTrue(other.chosen)
+        self.assertEqual(other.followup, Task.Followup.ARCHIVE_UPLOAD)
+
+    @override_settings(JEEVES_CASE_AUTOSTART=True)
+    def test_unclear_choice_goes_to_the_person_not_to_the_case_worker(self):
+        task, _provider = self.pick(envelope(None, "unclear"), skill="incoming-invoice-to-kigis")
+        self.assertEqual(task.result_status, "unclear")
+        self.assertEqual(Proposal.objects.get().status, Proposal.Status.UNCLEAR)
+        self.assertFalse(Task.objects.filter(kind=Task.Kind.AGENT).exists())
+
+    def test_retry_keeps_the_choice(self):
+        self.pick(envelope(None, "unclear"))
+        with Jobs(self):
+            again = unclear.retry(Proposal.objects.get(), hint="Retoure", by_user=self.user)
+        self.assertTrue(again.chosen)
+
+    def test_task_nobody_picked_is_still_judged(self):
+        provider = SequenceProvider([envelope(None, "unclear")])
+        with Jobs(self) as q, override_provider("anthropic", provider):
+            task = q.submit(
+                Task.Kind.SKILL,
+                SKILL,
+                service.upload_inputs(self.upload),
+                on_behalf_of=self.user,
+                origin=Task.Origin.EVENT,
+            )
+            q.drain()
+        self.assertFalse(task.chosen)
+        self.assertNotIn(CHOSEN_INSTRUCTIONS, provider.requests[-1].system)

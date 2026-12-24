@@ -54,7 +54,7 @@ def is_business(name: str) -> bool:
 
 
 def followup_for(name: str) -> str:
-    """The follow-up a skill task needs when a person starts it from a suggestion."""
+    """The follow-up a skill task needs; ``service.submit`` sets it for every way to start."""
     skills = {settings.JEEVES_ARCHIVE_SKILL, settings.JEEVES_ARCHIVE_BUSINESS_SKILL} - {""}
     return Task.Followup.ARCHIVE_UPLOAD if name in skills else ""
 
@@ -98,6 +98,7 @@ def apply_archive(task: Task, run) -> bool:
     fields = fields_of(run.result)
     if not isinstance(urn, str) or fields is None:
         return False
+    context.ensure_indexed(urn)  # a skill picked at the upload may be faster than the index job
     business = is_business(run.skill)
     source = context.archive_source(
         urn,

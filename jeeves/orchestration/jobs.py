@@ -99,6 +99,7 @@ def _run_skill_task(task: Task) -> None:
             contexts=task.contexts,
             source_urn=task.origin_urn,
             auto_approve=_auto_approve(task),
+            chosen=task.chosen,
         )
     except TimeoutException:
         # Escapes ``except Exception`` (SystemExit subclass). Leave a terminal state.

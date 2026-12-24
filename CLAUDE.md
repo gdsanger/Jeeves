@@ -510,6 +510,11 @@ Contract tests that guard these rules are named after the rule
   vision reading); until then the dock says it is looking instead of showing them unranked.
   A file uploaded through the dock is compared with the open matters like a new mail and only
   suggested to them (ADR 0094).
+- A skill the person picks for a file (upload form, clicked suggestion, "Stattdessen", an
+  attachment in "Falsch eingeordnet?") is carried out, not questioned: code sets `Task.chosen`,
+  the run is told not to judge whether the file fits, and the case worker never starts by itself
+  on its unclear end. `chosen` never comes from a model, agent, event or MCP, and changes no
+  category, target or approval (ADR 0144).
 - Emergency stop: while paused, autonomous tasks are held and category A is not approved by
   rule. Only the app switches it.
 - Rules: most restrictive matching category wins; a run that is not `ok` is

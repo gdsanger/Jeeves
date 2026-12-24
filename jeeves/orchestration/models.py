@@ -88,6 +88,8 @@ class Task(models.Model):
     run_urn = models.CharField(_("Lauf"), max_length=200, blank=True)
     attempts = models.PositiveSmallIntegerField(default=0)
     followup = models.CharField(max_length=20, choices=Followup.choices, blank=True, default="")
+    # The person picked this skill for this file: it is carried out, not questioned (ADR 0144).
+    chosen = models.BooleanField(_("Von Christian vorgegeben"), default=False)
     on_behalf_of = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
     )
