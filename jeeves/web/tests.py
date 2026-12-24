@@ -1,5 +1,7 @@
 import re
 import tempfile
+from datetime import timedelta
+from decimal import Decimal
 from pathlib import Path
 from unittest import mock
 
@@ -9,6 +11,8 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
+from jeeves.ai import budget
+from jeeves.ai.models import AiCall
 from jeeves.approvals import service
 from jeeves.approvals.models import Proposal
 from jeeves.connections.catalogue import ToolSpec, classify_tool, sync_tools
@@ -352,6 +356,29 @@ class WebTests(TestCase):
         for other in (columns[0], columns[2]):
             for card in ("core", "autonomy", "quick"):
                 self.assertNotIn(f'id="{card}"', other)
+
+    @override_settings(JEEVES_AI_MONTHLY_BUDGET_EUR="50", JEEVES_HEALTH_BUDGET_WARN_PERCENT=90)
+    def test_dashboard_shows_ai_costs_against_the_monthly_budget(self):
+        month, day = budget.periods()
+        call = {"skill": "s", "provider": "fake", "model": "m", "period_month": month}
+        AiCall.objects.create(**call, period_day=day, cost_eur=Decimal("12.50"))
+        # Another month never counts.
+        old = (month - timedelta(days=1)).replace(day=1)
+        AiCall.objects.create(
+            **{**call, "period_month": old}, period_day=old, cost_eur=Decimal("99")
+        )
+        home = self.client.get(reverse("web:home"))
+        self.assertContains(home, 'id="costs"', count=1)
+        for response in (home, self.client.get(reverse("web:live_costs"))):
+            self.assertContains(response, "12,50 €")
+            self.assertContains(response, "Budget 50 €")
+            self.assertContains(response, "25 % verbraucht, noch 37,50 € frei")
+            self.assertNotContains(response, "bar over")
+        AiCall.objects.create(**call, period_day=day, cost_eur=Decimal("40"))
+        response = self.client.get(reverse("web:live_costs"))
+        self.assertContains(response, "bar over")
+        self.assertContains(response, "width:100%")
+        self.assertContains(response, "105 % verbraucht, noch 0,00 € frei")
 
     def test_upload_without_instruction_offers_suggestions(self):
         self.offering_skill("beleg", "Als Eingangsbeleg nach KiGis", suggest_for=["upload"])

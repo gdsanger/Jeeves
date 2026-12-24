@@ -11,7 +11,7 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from jeeves.agents.models import AgentRun
-from jeeves.ai import gateway
+from jeeves.ai import budget, gateway
 from jeeves.approvals.models import Proposal
 from jeeves.connections.health import overview
 
@@ -79,6 +79,26 @@ def systems() -> dict:
         "budget": settings.JEEVES_AI_MONTHLY_BUDGET_EUR,
         "backup": backup.status(),
         "health": health.overview(),
+    }
+
+
+def ai_costs() -> dict:
+    """The home page's cost card: booked costs of today and this month against the monthly
+    budget, read from the ledger only. ``left`` also takes off what is reserved, like the
+    control room; ``percent`` may exceed 100, ``bar`` is the same capped for the bar."""
+    limit, month = budget.monthly_budget(), budget.booked_month()
+    held = budget.reserved_total(month=budget.periods()[0])
+    used = month + held
+    percent = int(used * 100 / limit) if limit > 0 else 100
+    return {
+        "today": budget.booked_day(),
+        "month": month,
+        "held": held,
+        "budget": limit,
+        "left": max(limit - used, Decimal("0")),
+        "percent": percent,
+        "bar": min(percent, 100),
+        "warn": percent >= settings.JEEVES_HEALTH_BUDGET_WARN_PERCENT,
     }
 
 

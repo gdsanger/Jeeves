@@ -29,7 +29,9 @@ the person was typing or had a button focused in them.
   autonomy and quick actions back in the middle column, as in the original dashboard.)
 - **Diagnostics live in the control room** (new section "Systeme": AI, connections, backup,
   costs). The home page keeps one compact line with the worst state, at most three problems and
-  only the sources that are not fresh (ADR 0113).
+  only the sources that are not fresh (ADR 0113). (Amended 2026-12-24: Christian wants
+  this month's AI costs against the budget back at a glance, so the right column has its own
+  card "KI-Kosten"; the breakdown stays in the control room.)
 - **Done today:** closed todos and decided proposals of today, plus the count of tasks Jeeves
   finished. A decided proposal leaves "Braucht dich" on the next refresh and shows up here.
 - **Foldable cards:** every card with `data-fold` can be collapsed; the choice is the person's,

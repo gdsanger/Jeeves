@@ -390,7 +390,8 @@ Contract tests that guard these rules are named after the rule
   - The home page is a daily workspace (ADR 0122): what to decide first is ranked only by
     `jeeves.orchestration.workspace` (approvals ending today, then failures of Jeeves itself and
     Sentry, then the rest, oldest first), the first item is one click; diagnostics live in the
-    control room, the home page keeps a compact warning and the sources that are not fresh. A
+    control room, the home page keeps a compact warning, the sources that are not fresh and the
+    card "KI-Kosten" (month against budget, booked figures only from the ledger). A
     polled refresh never replaces a card that holds the focus or changed input; folding cards is
     a per-browser choice, never stored on the server.
   - Meetings live only in `jeeves.orchestration.meetings`: an appointment becomes a `Meeting`
