@@ -165,6 +165,7 @@ def home(request):
             "status": workspace.status(
                 systems, agenda["freshness"] + kigis["freshness"] + agira["freshness"]
             ),
+            "costs": dashboard.ai_costs(),
             "quick_actions": orchestration.quick_actions(),
             "assist": _assist(request.user, suggestions),
             "upload_form": UploadForm(),
@@ -222,6 +223,11 @@ def live_promises(request):
 @login_required
 def live_done(request):
     return render(request, "web/_done.html", {"done": workspace.completed(request.user)})
+
+
+@login_required
+def live_costs(request):
+    return render(request, "web/_costs.html", {"costs": dashboard.ai_costs()})
 
 
 @login_required

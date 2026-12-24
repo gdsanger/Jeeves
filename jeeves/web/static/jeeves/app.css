@@ -146,6 +146,7 @@ main.dashboard > .msg{grid-column:1/-1}
 .bar{height:5px;border-radius:3px;background:var(--line);margin-top:7px;overflow:hidden}
 .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--teal),#9fd8cf);border-radius:3px;animation:glow 3s ease-in-out infinite alternate}
 .bar.wait i{background:var(--line)}
+.bar.over i{background:var(--red)}
 @keyframes glow{from{filter:brightness(.85)}to{filter:brightness(1.2)}}
 .agenda .a{display:grid;grid-template-columns:70px 1fr;gap:10px;padding:7px 0;border-top:1px solid var(--line)}.agenda .a:first-of-type{border-top:0}
 .agenda .time{color:var(--brass2);font-variant-numeric:tabular-nums}
@@ -155,6 +156,7 @@ main.dashboard > .msg{grid-column:1/-1}
 .health-sum{margin-top:10px;display:grid;gap:4px}.health-sum a{display:flex;align-items:center;gap:8px;font-size:13px;color:inherit;text-decoration:none}.health-sum div{display:flex;align-items:center;gap:8px;color:var(--muted)}
 a.chip{text-decoration:none}
 .costs{display:flex;gap:14px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.costs.first{margin-top:0;padding-top:0;border-top:0}
 .costs div{flex:1}.costs b{font-size:18px;font-weight:600;display:block}.costs span{color:var(--muted);font-size:11.5px}
 .quick{display:flex;flex-wrap:wrap;gap:8px}
 .quick label.btn{margin:0;display:inline-block;color:var(--text);font-size:13px}

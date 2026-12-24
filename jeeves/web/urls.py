@@ -34,6 +34,7 @@ urlpatterns = [
     path("teile/braucht-dich/", views.live_needs, name="live_needs"),
     path("teile/zusagen/", views.live_promises, name="live_promises"),
     path("teile/erledigt/", views.live_done, name="live_done"),
+    path("teile/kosten/", views.live_costs, name="live_costs"),
     path("teile/kigis/", views.live_kigis, name="live_kigis"),
     path("teile/agira/", views.live_agira, name="live_agira"),
     path("teile/agenda/", views.live_agenda, name="live_agenda"),

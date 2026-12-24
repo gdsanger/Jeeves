@@ -1,0 +1,10 @@
+{% load i18n %}<div id="costs" class="card" data-fold="costs" hx-get="{% url 'web:live_costs' %}" hx-trigger="every 60s" hx-swap="outerHTML">
+  <h2>{% translate "KI-Kosten" %}</h2>
+  <div class="costs first">
+    <div><b>{{ costs.month|floatformat:2 }} €</b><span>{% blocktranslate with budget=costs.budget|floatformat:-2 %}diesen Monat · Budget {{ budget }} €{% endblocktranslate %}</span></div>
+    <div><b>{{ costs.today|floatformat:2 }} €</b><span>{% translate "heute" %}</span></div>
+  </div>
+  <div class="bar{% if costs.warn %} over{% endif %}"><i style="width:{{ costs.bar }}%"></i></div>
+  <p class="small {% if costs.warn %}status-error{% else %}muted{% endif %}">{% blocktranslate with percent=costs.percent left=costs.left|floatformat:2 %}{{ percent }} % verbraucht, noch {{ left }} € frei{% endblocktranslate %}{% if costs.held %} {% blocktranslate with held=costs.held|floatformat:2 %}· {{ held }} € reserviert{% endblocktranslate %}{% endif %}</p>
+  <p class="small"><a href="{% url 'web:control_room' %}#ki-budget">{% translate "Details im Leitstand" %}</a></p>
+</div>
