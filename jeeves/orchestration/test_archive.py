@@ -12,6 +12,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from jsonschema import Draft202012Validator
 
+from jeeves.agents.test_casework import decision, done
 from jeeves.agents.tests import SequenceProvider
 from jeeves.ai.providers import override_provider
 from jeeves.approvals.models import Proposal
@@ -411,3 +412,55 @@ class ChosenSkillTests(ArchiveFixture):
             q.drain()
         self.assertFalse(task.chosen)
         self.assertNotIn(CHOSEN_INSTRUCTIONS, provider.requests[-1].system)
+
+
+class CaseWorkerArchiveTests(ArchiveFixture):
+    """An archive step of the case worker archives the file, applied by code."""
+
+    def work(self, upload_urn=None):
+        inputs = {**service.upload_inputs(self.upload)}
+        if upload_urn:
+            inputs["upload_urn"] = upload_urn
+        archive_step = decision("run_skill", skill=SKILL, inputs_json=json.dumps(inputs))
+        provider = SequenceProvider([archive_step, envelope(RESULT), done()])
+        with Jobs(self) as q, override_provider("anthropic", provider):
+            task = q.submit(
+                Task.Kind.AGENT,
+                "case-worker",
+                {
+                    "subject_urn": str(self.upload.urn),
+                    "proposal_urn": "jeeves:proposal:999999",
+                    **service.upload_inputs(self.upload),
+                    "trigger": {"name": "x", "title": "x", "summary": "", "reasoning": ""},
+                },
+                on_behalf_of=self.user,
+                origin=Task.Origin.USER,
+            )
+            q.drain()
+        task.refresh_from_db()
+        return task, service.agent_run_of(task)
+
+    def test_step_archives_the_file_of_the_case(self):
+        task, run = self.work()
+        self.assertEqual((run.steps[0]["status"], run.steps[0]["archived"]), ("ok", True))
+        source = Source.objects.get(urn=str(self.upload.urn))
+        self.assertEqual(source.title, "Private Rechnung · Labor Becker · 03.12.2026")
+        self.assertEqual(source.contexts, ["privat", "aufbewahren"])
+        # Once per step, whatever job comes next.
+        self.assertEqual(archive.apply_steps(task, run), 0)
+        self.assertEqual(AuditEntry.objects.filter(action="context.upload_archived").count(), 1)
+
+    def test_file_the_case_does_not_name_is_refused(self):
+        other, _ = storage.store(ContentFile(b"Fremd", name="fremd.txt"), uploaded_by=self.user)
+        context.index_text(
+            str(other.urn), kind="upload", title="fremd.txt", text="Fremd", embed=False
+        )
+        _task, run = self.work(upload_urn=str(other.urn))
+        self.assertEqual(run.steps[0]["error_type"], "archive_failed")
+        self.assertEqual(run.steps[0]["status"], "error")
+        self.assertNotIn("archive", Source.objects.get(urn=str(other.urn)).metadata)
+
+    def test_removed_file_makes_the_step_an_error(self):
+        context.remove_from_index(str(self.upload.urn))
+        _task, run = self.work()
+        self.assertEqual(run.steps[0]["error_type"], "archive_failed")

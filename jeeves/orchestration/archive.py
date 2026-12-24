@@ -19,8 +19,10 @@ from datetime import date
 
 from django.conf import settings
 
+from jeeves.agents.models import AgentRun
 from jeeves.audit import service as audit
 from jeeves.context import service as context
+from jeeves.core.urn import URN
 from jeeves.skills.models import SkillRun
 
 from .models import Task
@@ -94,7 +96,51 @@ def apply_archive(task: Task, run) -> bool:
     """Archive the task's upload with the fields the skill returned (code writes)."""
     if run is None or run.status != SkillRun.Status.OK:
         return False
-    urn = (task.inputs or {}).get("upload_urn") or task.origin_urn
+    return _archive((task.inputs or {}).get("upload_urn") or task.origin_urn, task, run)
+
+
+def apply_steps(task: Task, agent_run: AgentRun) -> int:
+    """Archive what the case worker's archive steps read (ADR 0101); each step once.
+
+    The step's inputs come from the agent's model, so only a file the task itself names is
+    archived (ADR 0025). A step whose archiving failed becomes an error step: the case worker
+    must not count it as solved. Steps carry their own mark, so one finished before a crash is
+    picked up by the next job. Returns the number of files archived."""
+    steps, archived, changed = list(agent_run.steps or []), 0, False
+    for i, step in enumerate(steps):
+        if (
+            (step.get("kind") or "skill") != "skill"
+            or not followup_for(step.get("skill", ""))
+            or (step.get("state"), step.get("status")) != ("done", SkillRun.Status.OK)
+            or "archived" in step
+            or not step.get("run_urn")
+        ):
+            continue
+        run = SkillRun.objects.filter(pk=int(URN.parse(step["run_urn"]).id)).first()
+        urn = (step.get("inputs") or {}).get("upload_urn")
+        done = run is not None and urn in _files(agent_run.inputs) and _archive(urn, task, run)
+        steps[i] = {**step, "archived": done}
+        if not done:
+            steps[i].update(status=SkillRun.Status.ERROR.value, error_type="archive_failed")
+        archived += done
+        changed = True
+    if changed:
+        agent_run.steps = steps
+        agent_run.save(update_fields=["steps", "updated_at"])
+    return archived
+
+
+def _files(inputs) -> set[str]:
+    """Every upload URN the task's own inputs name (the file, a mail's attachments)."""
+    if isinstance(inputs, str):
+        return {inputs} if inputs.startswith("jeeves:upload:") else set()
+    values = inputs.values() if isinstance(inputs, dict) else inputs
+    if not isinstance(inputs, dict | list):
+        return set()
+    return {urn for value in values for urn in _files(value)}
+
+
+def _archive(urn, task: Task, run: SkillRun) -> bool:
     fields = fields_of(run.result)
     if not isinstance(urn, str) or fields is None:
         return False

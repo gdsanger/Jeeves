@@ -581,6 +581,7 @@ STEP_KINDS = {
 TEXT_SKILL = "draft-text"
 TEXT_MAX = 10_000
 STEP_ERRORS = {
+    "archive_failed": _("Die Datei ließ sich nicht archivieren."),
     "missing_rule_target": _(
         "Keine Regel legt das Ziel fest (z. B. das Agira-Projekt für dieses Produkt). "
         "Eine Regel für den Skill anlegen, dann klappt es."

@@ -133,7 +133,8 @@ Contract tests that guard these rules are named after the rule
     same way by `archive-business` (A, no actions): only the label `aufbewahren`, a neutral
     title by code (kind, issuer, date; never a reference or tax number), same
     `context.archive_source`, same audit event. A done run that archives nothing (source gone or
-    removed) fails its task; `archive-business` is never offered in a mail's reclassification.
+    removed) fails its task; the same code applies a case worker's archive step, only to a file
+    the case names; `archive-business` is never offered in a mail's reclassification.
   - An open proposal of an upload skill offers the other upload skills ("Stattdessen", only
     `jeeves.orchestration.uploads`): candidates from declarations, inputs rebuilt from the stored
     upload, nothing runs before the click; the click closes the old proposal (ADR 0052).

@@ -216,6 +216,8 @@ def agent_step(agent_run_id: int) -> None:
                 run = agents.decide(run)
             else:
                 run = agents.run_step(run, auto_approve=_auto_approve(task))
+            # An archive step only read the fields; code archives the file.
+            archive.apply_steps(task, run)
     except TimeoutException:
         # Terminal, never restarted: the step may have written.
         run = agents.fail(run, "timeout")
