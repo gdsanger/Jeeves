@@ -1,6 +1,6 @@
 # ADR 0061: Private uploads are archived in Jeeves
 
-- Status: Accepted
+- Status: Accepted; the split into two skills is superseded by ADR 0145
 - Date: 2026-12-13
 - Refines: ADR 0024, ADR 0027, ADR 0047, ADR 0052, ADR 0056
 

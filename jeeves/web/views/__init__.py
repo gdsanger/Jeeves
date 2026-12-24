@@ -407,6 +407,7 @@ def upload(request):
             on_behalf_of=request.user,
             origin=Task.Origin.USER,
             origin_urn=str(stored.urn),
+            chosen=True,
         )
         messages.success(request, _("Datei abgelegt, %(skill)s läuft.") % {"skill": skill})
     else:

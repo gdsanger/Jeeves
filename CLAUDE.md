@@ -126,14 +126,15 @@ Contract tests that guard these rules are named after the rule
     `beleg_importieren`) and `incoming-invoice-to-kigis` (upload, then `eingangsbeleg_erfassen`),
     category C. KiGis checks, files "zu prüfen" and books; Jeeves never finalises. KiGis tools
     take no tenant; another tenant would be another connection (ADR 0052).
-  - Private uploads are archived inside Jeeves (`archive-private`, A, no actions): code adds the
-    labels `privat` + `aufbewahren`, the read fields and a neutral title built by code (kind,
-    issuer, date; never the model's title) through `jeeves.context`; the file stays where storage
-    put it, no second copy (ADR 0061). A company document (e.g. a tax assessment) is archived the
-    same way by `archive-business` (A, no actions): only the label `aufbewahren`, a neutral
-    title by code (kind, issuer, date; never a reference or tax number), same
-    `context.archive_source`, same audit event. A done run that archives nothing (source gone or
-    removed) fails its task; `archive-business` is never offered in a mail's reclassification.
+  - Uploads are archived inside Jeeves by one skill for every document, private or business
+    (`archive`, A, no actions): it only reads kind, issuer, date, amount, reference; code
+    archives in any case, also when the run ends unclear (then with the file name), and never
+    creates a proposal or asks. Code sets the label `aufbewahren` (`privat` too if clearly so, a
+    mere search label) and a neutral title (kind, issuer, date; never the model's title, a
+    reference or tax number) through `jeeves.context`; the file stays where storage put it, no
+    second copy (ADR 0061, ADR 0145). Only a technical failure or a source gone or removed
+    archives nothing, and fails the task. The same code applies a case worker's archive step,
+    only to a file the case names.
   - An open proposal of an upload skill offers the other upload skills ("Stattdessen", only
     `jeeves.orchestration.uploads`): candidates from declarations, inputs rebuilt from the stored
     upload, nothing runs before the click; the click closes the old proposal (ADR 0052).
@@ -510,6 +511,11 @@ Contract tests that guard these rules are named after the rule
   vision reading); until then the dock says it is looking instead of showing them unranked.
   A file uploaded through the dock is compared with the open matters like a new mail and only
   suggested to them (ADR 0094).
+- A skill the person picks for a file (upload form, clicked suggestion, "Stattdessen", an
+  attachment in "Falsch eingeordnet?") is carried out, not questioned: code sets `Task.chosen`,
+  the run is told not to judge whether the file fits, and the case worker never starts by itself
+  on its unclear end. `chosen` never comes from a model, agent, event or MCP, and changes no
+  category, target or approval (ADR 0144).
 - Emergency stop: while paused, autonomous tasks are held and category A is not approved by
   rule. Only the app switches it.
 - Rules: most restrictive matching category wins; a run that is not `ok` is

@@ -316,11 +316,8 @@ JEEVES_SUGGESTION_SKILL = env("JEEVES_SUGGESTION_SKILL", default="suggest-skills
 # How long the dock waits for Jeeves to read and rank an upload before it shows the offers
 # unranked (ADR 0094): a held or stuck reading must not hide them for good.
 JEEVES_SUGGESTION_WAIT_SECONDS = env.int("JEEVES_SUGGESTION_WAIT_SECONDS", default=180)
-# Skill that archives a private upload (ADR 0061): code labels the source and stores the fields.
-JEEVES_ARCHIVE_SKILL = env("JEEVES_ARCHIVE_SKILL", default="archive-private")
-# Skill that archives a business document (ADR 0061, extension): same code path, label
-# ``aufbewahren`` only, neutral business title.
-JEEVES_ARCHIVE_BUSINESS_SKILL = env("JEEVES_ARCHIVE_BUSINESS_SKILL", default="archive-business")
+# Skill that reads the fields of an upload to archive (ADR 0145): code archives it in any case.
+JEEVES_ARCHIVE_SKILL = env("JEEVES_ARCHIVE_SKILL", default="archive")
 # Skill that qualifies a newly captured todo (ADR 0042); empty disables qualification.
 JEEVES_TODO_QUALIFY_SKILL = env("JEEVES_TODO_QUALIFY_SKILL", default="qualify-todo")
 # The "Info" list (ADR 0062): mails the triage sorted as information, from the last days.

@@ -60,8 +60,16 @@ def submit(
     origin_urn: str = "",
     contexts=(),
     followup: str = "",
+    chosen: bool = False,
 ) -> Task:
-    """Create a task and queue it. While paused, autonomous tasks are held."""
+    """Create a task and queue it. While paused, autonomous tasks are held.
+
+    ``chosen`` says that the person picked this skill for this file themselves: the run then
+    carries it out instead of judging whether it fits (ADR 0144). A skill whose result code
+    applies (the archive skills) gets its follow-up here, whichever way it was started.
+    """
+    if kind == Task.Kind.SKILL:
+        followup = followup or followup_for(name)
     if origin_urn:
         URN.parse(str(origin_urn))
     task = Task(
@@ -74,6 +82,7 @@ def submit(
         on_behalf_of=on_behalf_of,
         status=Task.Status.QUEUED,
         followup=followup,
+        chosen=chosen,
     )
     if task.autonomous and is_paused():
         task.status = Task.Status.HELD
@@ -692,7 +701,7 @@ def accept_suggestion(suggestion: Suggestion, *, by_user) -> Task:
             on_behalf_of=by_user,
             origin=Task.Origin.USER,
             origin_urn=suggestion.source_urn,
-            followup=_suggestion_followup(suggestion),
+            chosen=suggestion.source_urn.startswith(UPLOAD_URN_PREFIX),
         )
         now = timezone.now()
         suggestion.status = Suggestion.Status.ACCEPTED
@@ -713,13 +722,6 @@ def accept_suggestion(suggestion: Suggestion, *, by_user) -> Task:
             details={"task": str(task.urn), "source": suggestion.source_urn},
         )
     return task
-
-
-def _suggestion_followup(suggestion: Suggestion) -> str:
-    """The code that applies the result of a skill started from a suggestion, if any."""
-    if suggestion.kind != Task.Kind.SKILL:
-        return ""
-    return followup_for(suggestion.name)
 
 
 def _hand_over_todo(todo_urn: str, task: Task, now) -> None:

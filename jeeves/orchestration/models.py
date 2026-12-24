@@ -66,7 +66,7 @@ class Task(models.Model):
         QUALIFY_TODO = "qualify_todo", _("Aufgabe qualifizieren")
         READ_UPLOAD = "read_upload", _("Bild erkennen")
         SUPPORT_CASE = "support_case", _("Support-Fall ausarbeiten")
-        ARCHIVE_UPLOAD = "archive_upload", _("Privat archivieren")
+        ARCHIVE_UPLOAD = "archive_upload", _("Archivieren")
         AUTHOR_SKILL = "author_skill", _("Skill entwerfen")
         WEB_RESEARCH = "web_research", _("Web-Recherche")
         MATTER_MAIL = "matter_mail", _("Mail am Vorgang vorschlagen")
@@ -88,6 +88,8 @@ class Task(models.Model):
     run_urn = models.CharField(_("Lauf"), max_length=200, blank=True)
     attempts = models.PositiveSmallIntegerField(default=0)
     followup = models.CharField(max_length=20, choices=Followup.choices, blank=True, default="")
+    # The person picked this skill for this file: it is carried out, not questioned (ADR 0144).
+    chosen = models.BooleanField(_("Von Christian vorgegeben"), default=False)
     on_behalf_of = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
     )

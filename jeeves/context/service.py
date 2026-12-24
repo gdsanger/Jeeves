@@ -150,6 +150,12 @@ def index_text(
     embed = embed and not excluded
     vectors = (_embed(pieces) if embed else None) if pieces else []
     with transaction.atomic():
+        current = Source.objects.select_for_update().filter(urn=str(urn)).first()
+        archived = (current.metadata or {}).get("archive") if current is not None else None
+        if archived and "archive" not in (metadata or {}):
+            # Archived while this text was read or embedded: title and labels stay (ADR 0144).
+            title, contexts = current.title, current.contexts
+            metadata = {**(metadata or {}), "archive": archived}
         source, _ = Source.objects.update_or_create(
             urn=str(urn),
             defaults={
@@ -240,6 +246,16 @@ def index_upload(upload: Upload, *, embed: bool = True) -> Source:
         source.status, source.error_type = Source.Status.FAILED, error
         source.save(update_fields=["status", "error_type", "updated_at"])
     return source
+
+
+def ensure_indexed(urn: str) -> None:
+    """Index an upload now if the index job has not come to it yet; its embeddings are left to
+    that job. Nothing for a known source or an unknown upload."""
+    if Source.objects.filter(urn=str(urn)).exists():
+        return
+    upload = _upload_from_urn(urn)
+    if upload is not None:
+        index_upload(upload, embed=False)
 
 
 def reextract_candidates():
@@ -366,7 +382,7 @@ def person_contexts(urn: str) -> list[str] | None:
     return list(source.contexts or []) if source is not None else None
 
 
-ARCHIVE_CONTEXTS = ("privat", "aufbewahren")
+ARCHIVE_CONTEXTS = ("aufbewahren",)
 
 
 def archive_source(
@@ -375,8 +391,8 @@ def archive_source(
     """Archive an indexed upload (ADR 0061).
 
     Code writes this; the archive skill only returned the fields. The source gets a neutral
-    title, the labels (default ``privat`` and ``aufbewahren``, a business document only
-    ``aufbewahren``; added to the ones it has) and the fields under ``metadata["archive"]``.
+    title, the labels (default ``aufbewahren``; added to the ones it has) and the fields
+    under ``metadata["archive"]``.
     Its text and chunks are not touched, so the search finds it as before. Returns ``None``
     for an unknown or removed source."""
     with transaction.atomic():

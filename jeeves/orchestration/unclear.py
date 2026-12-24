@@ -43,7 +43,6 @@ from jeeves.skills.definition import load as load_skill
 from jeeves.skills.models import SkillRun
 
 from . import reclassify, sentry, todos
-from .archive import followup_for
 from .models import Task, Todo
 from .service import OfferError, submit
 
@@ -155,6 +154,7 @@ class Retry:
     hint_key: str
     origin_urn: str
     contexts: list
+    chosen: bool = False
 
 
 def _task_of(urn: str) -> Task | None:
@@ -205,6 +205,7 @@ def retry_plan(proposal: Proposal) -> Retry | None:
         hint_key=key,
         origin_urn=task.origin_urn if task is not None else "",
         contexts=list((task.contexts if task else None) or proposal.contexts or []),
+        chosen=task.chosen if task is not None else False,
     )
 
 
@@ -234,7 +235,7 @@ def retry(proposal: Proposal, *, hint: str = "", by_user) -> Task:
             origin=Task.Origin.USER,
             origin_urn=plan.origin_urn,
             contexts=plan.contexts,
-            followup=followup_for(plan.name) if plan.kind == Task.Kind.SKILL else "",
+            chosen=plan.chosen,
         )
         note = "Erneut versucht" + (f" mit Hinweis: {hint}" if hint and plan.hint_key else "")
         approvals.reject(proposal, by_user=by_user, note=f"{note} ({task.urn})"[:2000])
