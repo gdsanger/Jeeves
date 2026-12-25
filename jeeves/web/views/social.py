@@ -228,5 +228,7 @@ def proposal_social(request, pk: int):
         elif draft:
             messages.success(request, _("Als Entwurf in Buffer abgelegt, nichts veröffentlicht."))
         else:
-            messages.success(request, _("Freigegeben: Buffer veröffentlicht jetzt."))
+            messages.success(
+                request, _("Freigegeben: Die Posts stehen in der Buffer-Warteschlange.")
+            )
     return redirect("web:proposal", pk=pk)

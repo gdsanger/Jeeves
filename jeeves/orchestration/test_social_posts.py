@@ -228,17 +228,36 @@ class SocialTests(TestCase):
         proposal = self.written(social_posts.suggest(self.user))
         url = reverse("web:proposal_social", args=[proposal.pk])
         page = self.client.get(reverse("web:proposal", args=[proposal.pk]))
-        self.assertContains(page, "Freigeben und posten")
+        self.assertContains(page, "Freigeben und einreihen")
         self.assertNotContains(page, reverse("web:proposal_approve", args=[proposal.pk]))
         data = {**self.form(proposal, linkedin="Mein Text"), "post": "1"}
         self.client.post(url, data)
         self.client.post(url, data)
         sent = self.posts_sent()
         self.assertEqual([p["channelId"] for p in sent], ["c1", "c2", "c3"])
-        self.assertEqual((sent[0]["text"], sent[0]["mode"]), ("Mein Text", "shareNow"))
+        self.assertEqual((sent[0]["text"], sent[0]["mode"]), ("Mein Text", "addToQueue"))
         self.assertNotIn("saveToDraft", sent[0])
         days = (self.row().next_on - timezone.localdate()).days
         self.assertTrue(5 <= days <= 9, days)
+
+    def test_everything_goes_into_the_queue_also_a_proposal_from_before(self, _async):
+        proposal = self.written(social_posts.suggest(self.user))
+        for index in range(3):
+            proposal = approvals.correct(
+                proposal, by_user=self.user, action_index=index, arguments={"mode": "shareNow"}
+            )
+        url = reverse("web:proposal_social", args=[proposal.pk])
+        page = self.client.post(url, {**self.form(proposal), "post": "1"}, follow=True)
+        self.assertContains(page, "Buffer-Warteschlange")
+        self.assertEqual([p["mode"] for p in self.posts_sent()], ["addToQueue"] * 3)
+
+    def test_approving_unchanged_is_no_correction(self, _async):
+        proposal = self.written(social_posts.suggest(self.user))
+        before = proposal.fingerprint
+        url = reverse("web:proposal_social", args=[proposal.pk])
+        self.client.post(url, {**self.form(proposal), "post": "1"})
+        proposal.refresh_from_db()
+        self.assertEqual((proposal.status, proposal.fingerprint), ("executed", before))
 
     def test_draft_only_publishes_nothing(self, _async):
         proposal = self.written(social_posts.suggest(self.user))

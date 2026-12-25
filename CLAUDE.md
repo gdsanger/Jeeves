@@ -452,7 +452,8 @@ Contract tests that guard these rules are named after the rule
     through `web_article` (address from the task's own inputs, the one page read outside the
     research ledger). Code removes addresses from the model's text, adds link and hashtags, takes
     the image from the article page's own `og:image` entries and proposes one Buffer
-    `create_post` per network (connection `buffer`), fixed category C; channel, link and image
+    `create_post` per network (connection `buffer`), fixed category C, always into Buffer's queue
+    (Buffer picks the slot, never "share now"); channel, link and image
     are targets. Nothing is posted without approval of exactly these texts and networks; no own
     client of a network. Only these actions are `independent`: set by code, one refused post does
     not stop the others and is never retried (ADR 0142).

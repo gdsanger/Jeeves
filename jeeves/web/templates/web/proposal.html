@@ -68,10 +68,10 @@
       <textarea id="social-{{ p.network }}" name="text-{{ p.network }}" rows="{% if p.network == 'linkedin' %}20{% else %}10{% endif %}" maxlength="{{ p.max }}" required style="width:100%">{{ p.text }}</textarea>
     </div>
     {% endfor %}
-    <p class="muted small">{% translate "Genau diese Texte werden veröffentlicht, nur auf den angehakten Kanälen. „Nur als Entwurf“ legt sie in Buffer ab, ohne etwas zu veröffentlichen." %}</p>
+    <p class="muted small">{% translate "Genau diese Texte kommen in die Buffer-Warteschlange, nur für die angehakten Kanäle. Buffer veröffentlicht sie zum nächsten freien Termin deines Zeitplans. „Nur als Entwurf“ legt sie in Buffer ab, ohne etwas zu veröffentlichen." %}</p>
     <p class="btns">
       <input type="text" name="note" placeholder="{% translate 'Notiz (optional)' %}" style="max-width:280px">
-      <button class="btn ok" name="post" value="1">{% translate "Freigeben und posten" %}</button>
+      <button class="btn ok" name="post" value="1">{% translate "Freigeben und einreihen" %}</button>
       <button class="btn" name="draft" value="1">{% translate "Nur als Entwurf zu Buffer" %}</button>
       <button class="btn" name="save" value="1">{% translate "Nur Texte speichern" %}</button>
     </p>

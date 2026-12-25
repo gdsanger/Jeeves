@@ -30,6 +30,9 @@ Every few days Jeeves suggests one post about one article, for each network the 
 The networks are independent: if Buffer refuses one post, the others still go out; the refused
 one is never retried. Buffer publishes asynchronously: an executed proposal means that Buffer
 took the posts.
+
+**When a post appears is Buffer's decision**: every post goes into the channel's queue
+(``addToQueue``) and takes the next free slot of the schedule the person keeps in Buffer.
 """
 
 from __future__ import annotations
@@ -71,6 +74,7 @@ JSON_START_RE = re.compile(r"[\[{]")
 SHAPE_DEPTH = 4
 SHAPE_MAX = 900
 HINT_MAX = 500
+QUEUE_MODE = "addToQueue"  # Buffer picks the slot, nothing is posted at once
 HASHTAGS_MAX = 5  # Instagram takes no more, as Buffer documents it
 FIRST_HOUR = 8  # no suggestion in the middle of the night
 SKIPPED_PAGES = ("impressum", "datenschutz")
@@ -508,7 +512,7 @@ def _actions(post: SocialPost, channels: dict, result: dict) -> list[dict]:
         arguments = {
             "channelId": channel["id"],
             "schedulingType": "automatic",
-            "mode": "shareNow",
+            "mode": QUEUE_MODE,
             "text": compose(
                 network, str(result.get(network) or ""), result.get("hashtags"), post.article_url
             ),
@@ -697,7 +701,8 @@ def _change(
         raise SocialError("Not a social post.", reason="not_post")
     changes = {}
     for index, action in enumerate(proposal.actions):
-        network, arguments = _network(action), dict(extra)
+        network = _network(action)
+        arguments = {k: v for k, v in extra.items() if action["arguments"].get(k) != v}
         if network in texts:
             text = _checked(network, texts[network])
             if text != action["arguments"].get("text"):
@@ -756,7 +761,8 @@ def approve(
             by_user=by_user,
             texts=texts,
             expected_fingerprint=expected_fingerprint,
-            extra={"saveToDraft": True, "mode": "addToQueue"} if draft_only else {},
+            # The mode is set again: a proposal from before the queue still says "shareNow".
+            extra={"mode": QUEUE_MODE} | ({"saveToDraft": True} if draft_only else {}),
         )
         if changed.fingerprint != proposal.fingerprint:
             expected_fingerprint = changed.fingerprint
