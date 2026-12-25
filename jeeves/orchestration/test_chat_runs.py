@@ -250,6 +250,11 @@ class SkillTests(ChatRunBase):
         old.refresh_from_db()
         self.assertEqual(old.status, Proposal.Status.PENDING)
         self.say("Förmlicher", "revise_proposal", conversation, [draft("Sehr gern.")], **revise)
+        # While such a run is open the conversation is kept: its end replaces the old version.
+        run = Task.objects.filter(kind=Task.Kind.SKILL).latest("pk")
+        Task.objects.filter(pk=run.pk).update(status=Task.Status.RUNNING)
+        self.assertEqual(chat.delete([conversation.pk], by_user=self.user), ([], 1))
+        Task.objects.filter(pk=run.pk).update(status=run.status)
         old.refresh_from_db()
         self.assertEqual(old.status, Proposal.Status.FOLDED)
         fresh = Proposal.objects.get(status=Proposal.Status.PENDING)

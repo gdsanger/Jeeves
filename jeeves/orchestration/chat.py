@@ -1,10 +1,11 @@
 """The chat in the app, independent of any surface (ADR 0146).
 
 A conversation is working memory: never indexed, no source of facts, deleted some days after its
-last message. A message of the person becomes one task; each of its jobs does one thing, so
-every job holds at most one model call: **decide** (``jeeves.agents.chat``) or run the read tool
-that was decided (``jeeves.orchestration.chat_tools``). Steps and cost per message are capped by
-code. The reply links only to things code returned while answering.
+last message or earlier by the person (``delete``). A message of the person becomes one task; each
+of its jobs does one thing, so every job holds at most one model call: **decide**
+(``jeeves.agents.chat``) or run the read tool that was decided
+(``jeeves.orchestration.chat_tools``). Steps and cost per message are capped by code. The reply
+links only to things code returned while answering.
 
 Changes to todos and matters (``jeeves.orchestration.chat_changes``) are stored as
 ``ChatChange`` and written in the same transaction as the step, so none happens twice. Once the
@@ -468,6 +469,36 @@ def conversation_of(urn: str) -> ChatConversation | None:
     if parsed.type != "conversation" or not parsed.id.isdigit():
         return None
     return ChatConversation.objects.filter(pk=int(parsed.id)).first()
+
+
+def delete(pks, *, by_user) -> tuple[list[int], int]:
+    """The person deletes conversations, waiting changes included. Tasks, proposals, files and
+    audit entries stay. One that Jeeves still works in is kept: a reply being written, or a new
+    version of a proposal whose run still has to replace the old one. Returns the deleted ids
+    and how many were kept."""
+    deleted, kept = [], 0
+    with transaction.atomic():
+        rows = ChatConversation.objects.select_for_update().filter(pk__in=pks, on_behalf_of=by_user)
+        for conversation in rows.order_by("pk"):
+            if conversation.busy or _revising(conversation):
+                kept += 1
+                continue
+            audit.record(
+                action="orchestration.chat_deleted",
+                on_behalf_of=by_user,
+                actor_user=by_user,
+                object_urn=conversation.urn,
+                details={"messages": conversation.messages.count()},
+            )
+            deleted.append(conversation.pk)
+            conversation.delete()
+    return deleted, kept
+
+
+def _revising(conversation: ChatConversation) -> bool:
+    changes = ChatChange.objects.filter(message__conversation=conversation, tool="revise_proposal")
+    tasks = (chat_runs.outcome_of(change)[0] for change in changes)
+    return any(task is not None and task.status in Task.OPEN for task in tasks)
 
 
 def purge(now=None) -> int:
