@@ -298,7 +298,8 @@ def recover(now=None) -> int:
                 # Never restarted: the person can simply ask again (ADR 0146).
                 from . import chat
 
-                chat.fail(task, "interrupted")
+                if not chat.stop_waiting(task):
+                    chat.fail(task, "interrupted")
             else:
                 _recover_skill_task(task)
     return touched

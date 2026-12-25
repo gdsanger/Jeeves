@@ -154,7 +154,7 @@ class ReadImageSkillTests(SimpleTestCase):
     JEEVES_VISION_SKILL="reader",
     JEEVES_SUGGESTION_SKILL="",
 )
-class VisionFlowTests(TempDefinitions):
+class VisionBase(TempDefinitions):
     def setUp(self):
         super().setUp()
         tmp = tempfile.TemporaryDirectory()
@@ -208,6 +208,8 @@ class VisionFlowTests(TempDefinitions):
             jobs.index_upload(upload.pk)
         return Source.objects.get(urn=str(upload.urn))
 
+
+class VisionFlowTests(VisionBase):
     def test_photo_is_read_and_indexed_as_text(self):
         upload = self.upload(png(mode="RGB"))
         provider = SequenceProvider([envelope(RECEIPT)])

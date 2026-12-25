@@ -475,13 +475,16 @@ Contract tests that guard these rules are named after the rule
     (`jeeves.orchestration.chat`) on Jeeves' own step loop, one model call per job; its tools are
     fixed in code, it has no web and no approval tool. Its history is working memory: never
     indexed, no fact without confirmation, deleted after 90 days. Todos and matters are written
-    directly, only through `jeeves.orchestration.chat_changes`; once the chat read text the person
+    directly, only through `jeeves.orchestration.chat_changes`; once the chat holds text the person
     did not write, the conversation stays marked and changing or completing a todo needs a click
     (`Todo.own_words` is set only where the person typed the text). Skills, new versions of a
     proposal and mails come only from `jeeves.orchestration.chat_runs` and end as proposals: only
     skills declared for the item, inputs built by code, the hint is what the person typed, never
     the model's wording. A target counts only if the person typed it, or code returned it in
     this conversation or a rule set it; an address the chat only read is offered as a button.
+    Files of a message go the usual upload way (`jeeves.orchestration.chat_files`), all or none, no
+    dock offers; they are targets of that conversation and mark it as foreign text; the reply waits
+    for their reading without holding a worker and is woken once by code.
     Approval is only the click on a tile in the app; another surface (Telegram) only links there.
 - `api`, `mcp_server` and `web` contain no business logic; they call services.
 - The Jeeves MCP server (`/mcp`) needs an OAuth token of Jeeves' own authorization server; the

@@ -49,7 +49,7 @@ def addresses_in(text: str) -> set[str]:
 class Ledger:
     """What this conversation knows, collected by code; the only source of targets."""
 
-    urns: set[str] = field(default_factory=set)  # returned by a tool
+    urns: set[str] = field(default_factory=set)  # returned by a tool, or his files
     proposals: set[str] = field(default_factory=set)  # made in this conversation
     typed: list[str] = field(default_factory=list)  # Christian's messages, oldest first
     read_addresses: set[str] = field(default_factory=set)  # mail addresses in tool results

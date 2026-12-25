@@ -115,6 +115,7 @@ def _run_skill_task(task: Task) -> None:
             todos.apply_qualification(task, None)
         if task.followup == Task.Followup.READ_UPLOAD:
             vision.apply_reading(task, None)
+            chat.file_read(task.origin_urn)
         if task.followup == Task.Followup.SUPPORT_CASE:
             support.apply_analysis(task, None)
         if task.followup == Task.Followup.AUTHOR_SKILL:
@@ -128,6 +129,7 @@ def _run_skill_task(task: Task) -> None:
         todos.apply_qualification(task, run)
     if task.followup == Task.Followup.READ_UPLOAD:
         vision.apply_reading(task, run)
+        chat.file_read(task.origin_urn)
     if task.followup == Task.Followup.SUPPORT_CASE:
         support.apply_analysis(task, run)
     if task.followup == Task.Followup.ARCHIVE_UPLOAD:
@@ -303,6 +305,7 @@ def index_upload(upload_id: int) -> None:
             # Read (or nothing to read): the offers are ranked on the content now and the file
             # is compared with the open matters (ADR 0094). A scan waits for vision first.
             looked_at(upload)
+        chat.file_read(str(upload.urn))
 
 
 def looked_at(upload) -> None:

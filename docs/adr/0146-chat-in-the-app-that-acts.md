@@ -102,6 +102,23 @@ named (address or context label) or the one of a matter's labels; else the mailb
   proposal, which closes only once the new one exists (`approvals.supersede`, status folded) and is not
   counted as a rejection. An unclear new version replaces nothing.
 
+### Files
+
+- A message can carry up to ten files, also without text. They go the usual upload way
+  (`jeeves.orchestration.chat_files`): stored content-addressed, indexed, one `upload.received`
+  event for a new file. No skill is offered in the dock, because the message says what to do.
+- One refused file (too large, empty, removed from the context by the person) refuses the whole
+  message; otherwise the reply would work on half of what was meant.
+- The file is a known item of the conversation: the chat can read it, start a skill declared for
+  uploads on it or add it to a matter. Name and text are data, so the conversation is marked as
+  foreign as soon as a file is sent.
+- The reply waits until the file is read, for a photo or scan until vision is done. Waiting holds
+  no worker: the end of the reading job wakes the reply, once. While the emergency stop holds the
+  reading, the reply goes on and says that the text is missing; a lost job is given up by
+  recovery in the same way.
+- A file is never attached to a mail by the chat; the person does that on the tile (ADR 0098).
+- Deleting a conversation leaves its files in Jeeves, like every upload.
+
 ### Telegram later
 
 Telegram may use the same service. It never approves: a tile there is a link into the app. The

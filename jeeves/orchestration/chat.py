@@ -12,6 +12,10 @@ conversation holds text the person did not write (``foreign``, never cleared), a
 existing todo only waits; ``decide_change`` runs it on the person's click in the app. Skills,
 new versions and mails come from ``jeeves.orchestration.chat_runs``; they end as proposals,
 which only the person approves, in the web views and never here.
+
+Files of a message go the usual upload way (``jeeves.orchestration.chat_files``). The reply waits,
+without holding a worker, until they are read: ``pending`` is then ``{"reading": [urns]}``, and
+the end of the index or vision job wakes it exactly once (``file_read``).
 """
 
 from __future__ import annotations
@@ -32,7 +36,7 @@ from jeeves.audit import service as audit
 from jeeves.audit.models import AuditEntry
 from jeeves.core.urn import URN, InvalidURN
 
-from . import chat_changes, chat_runs, chat_tools, service
+from . import chat_changes, chat_files, chat_runs, chat_tools, service
 from .models import ChatChange, ChatConversation, ChatMessage, Task
 
 NAME = "chat"
@@ -58,19 +62,23 @@ def conversations(user, limit: int = 20):
     return ChatConversation.objects.filter(on_behalf_of=user)[:limit]
 
 
-def send(text: str, *, by_user, conversation: ChatConversation | None = None) -> ChatConversation:
-    """Store the person's message and queue the reply. Without ``conversation`` a new one
-    starts. One message is worked on at a time."""
+def send(
+    text: str, *, by_user, conversation: ChatConversation | None = None, files=()
+) -> ChatConversation:
+    """Store the person's message with its files and queue the reply. Without ``conversation`` a
+    new one starts. One message is worked on at a time."""
     if not enabled():
         raise ChatError("Der Chat ist ausgeschaltet.", reason="disabled")
-    text = (text or "").strip()
-    if not text:
+    text, files = (text or "").strip(), list(files)
+    if not text and not files:
         raise ChatError("Bitte schreib eine Nachricht.", reason="empty")
     if len(text) > TEXT_MAX:
         raise ChatError("Die Nachricht ist zu lang.", reason="too_long")
+    if len(files) > chat_files.FILES_MAX:
+        raise ChatError("Höchstens zehn Dateien auf einmal.", reason="too_many_files")
     with transaction.atomic():
         if conversation is None:
-            title = " ".join(text.split())[:TITLE_MAX]
+            title = " ".join((text or files[0].name or "Datei").split())[:TITLE_MAX]
             conversation = ChatConversation.objects.create(title=title, on_behalf_of=by_user)
         else:
             conversation = ChatConversation.objects.select_for_update().get(
@@ -78,8 +86,12 @@ def send(text: str, *, by_user, conversation: ChatConversation | None = None) ->
             )
             if conversation.busy:
                 raise ChatError("Jeeves arbeitet noch an der letzten Antwort.", reason="busy")
+        try:
+            refs = chat_files.store(files, by_user=by_user, conversation=conversation)
+        except chat_files.FileRefused as exc:
+            raise ChatError("Eine Datei wurde nicht angenommen.", reason=exc.reason) from exc
         ChatMessage.objects.create(
-            conversation=conversation, role=ChatMessage.Role.PERSON, text=text
+            conversation=conversation, role=ChatMessage.Role.PERSON, text=text, refs=refs
         )
         reply = ChatMessage.objects.create(
             conversation=conversation,
@@ -96,7 +108,8 @@ def send(text: str, *, by_user, conversation: ChatConversation | None = None) ->
         )
         reply.task_urn = str(task.urn)
         reply.save(update_fields=["task_urn", "updated_at"])
-        conversation.save(update_fields=["updated_at"])
+        conversation.foreign = conversation.foreign or bool(refs)
+        conversation.save(update_fields=["foreign", "updated_at"])
     return conversation
 
 
@@ -126,7 +139,9 @@ def _history(reply: ChatMessage) -> list[dict]:
             break
         role = "christian" if row.role == ChatMessage.Role.PERSON else "jeeves"
         entry: dict = {"role": role, "text": row.text[:HISTORY_CHARS]}
-        if row.refs:
+        if row.refs and row.role == ChatMessage.Role.PERSON:
+            entry["files"] = chat_files.told(row.refs)
+        elif row.refs:
             entry["refs"] = [{"urn": r["urn"], "label": r["label"]} for r in row.refs]
         changes = [_told(c) for c in row.changes.all()]
         if changes:
@@ -192,12 +207,62 @@ def run_step(task: Task) -> None:
         if task.status == Task.Status.RUNNING:
             service.finish_task(task, status=Task.Status.FAILED, error_type="message_gone")
         return
-    if reply.pending:
+    if "reading" in reply.pending or (
+        not reply.pending and not reply.steps and _wait_for_files(reply)
+    ):
+        _wake(reply)
+        return
+    if "tool" in reply.pending:
         _run_tool(reply)
     elif not _decide(task, reply):
         return
     task.save(update_fields=["updated_at"])  # the sign of life recovery looks for
     service._enqueue(service.JOB_CHAT_STEP, task.pk)
+
+
+def _wait_for_files(reply: ChatMessage) -> bool:
+    """Let the reply wait if a file of its message is not read yet. The wait is stored before
+    ``_wake`` looks again, so a file read in between is not missed."""
+    urns = [urn for urn in chat_files.of_reply(reply) if not chat_files.ready(urn)]
+    if not urns:
+        return False
+    return bool(
+        ChatMessage.objects.filter(pk=reply.pk, status=ChatMessage.Status.WORKING).update(
+            pending={"reading": urns}, updated_at=timezone.now()
+        )
+    )
+
+
+def _wake(reply: ChatMessage, *, anyway: bool = False) -> bool:
+    """Go on with a waiting reply once all its files are read; under the lock only one caller
+    does. ``pending`` keeps a mark, so the reply never waits a second time."""
+    with transaction.atomic():
+        reply = ChatMessage.objects.select_for_update().get(pk=reply.pk)
+        urns = reply.pending.get("reading")
+        if reply.status != ChatMessage.Status.WORKING or urns is None:
+            return False
+        if not anyway and not all(chat_files.ready(urn) for urn in urns):
+            return False
+        reply.pending = {"files": "done"}
+        reply.save(update_fields=["pending", "updated_at"])
+        task = Task.objects.get(pk=URN.parse(reply.task_urn).id)
+        task.save(update_fields=["updated_at"])
+        service._enqueue(service.JOB_CHAT_STEP, task.pk)
+    return True
+
+
+def file_read(urn: str) -> None:
+    """An index or vision job is done with this upload: wake the replies that wait for it."""
+    for reply in ChatMessage.objects.filter(
+        status=ChatMessage.Status.WORKING, pending__contains={"reading": [str(urn)]}
+    ):
+        _wake(reply)
+
+
+def stop_waiting(task: Task) -> bool:
+    """Recovery: a file was never read (lost job). Answer without its text instead of failing."""
+    reply = _reply_of(task)
+    return reply is not None and _wake(reply, anyway=True)
 
 
 def _told(change: ChatChange) -> dict:
@@ -216,7 +281,9 @@ def _known(conversation: ChatConversation) -> chat_changes.Ledger:
     known = chat_changes.Ledger()
     for message in conversation.messages.all():
         if message.role == ChatMessage.Role.PERSON:
-            known.typed.append(message.text)
+            if message.text:
+                known.typed.append(message.text)
+            known.urns.update(ref["urn"] for ref in message.refs)
         for step in message.steps:
             known.urns.update(step.get("refs") or {})
             known.read_addresses |= chat_changes.addresses_in(step.get("result", ""))
@@ -338,7 +405,7 @@ def _save_step(reply: ChatMessage, name: str, argument: str, outcome) -> None:
     cancelled or repeated job from writing."""
     conversation = ChatConversation.objects.select_for_update().get(pk=reply.conversation_id)
     reply = ChatMessage.objects.select_for_update().get(pk=reply.pk)
-    if reply.status != ChatMessage.Status.WORKING or not reply.pending:
+    if reply.status != ChatMessage.Status.WORKING or "tool" not in reply.pending:
         return
     reply.conversation = conversation
     if outcome is None:

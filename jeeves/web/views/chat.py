@@ -21,6 +21,13 @@ PROBLEMS = {
     "disabled": gettext_lazy("Der Chat ist ausgeschaltet."),
     "empty": gettext_lazy("Bitte schreib eine Nachricht."),
     "too_long": gettext_lazy("Die Nachricht ist zu lang."),
+    "too_many_files": gettext_lazy("Höchstens zehn Dateien auf einmal."),
+    "too_large": gettext_lazy("Eine Datei ist zu groß."),
+    "empty_file": gettext_lazy("Eine Datei ist leer."),
+    "removed": gettext_lazy(
+        "Eine Datei hast du aus dem Kontext entfernt. Auf der Seite der Quelle kannst du sie "
+        "wiederherstellen."
+    ),
     "busy": gettext_lazy("Jeeves arbeitet noch an der letzten Antwort."),
     "not_waiting": gettext_lazy("Die Änderung ist nicht mehr offen."),
 }
@@ -105,7 +112,12 @@ def chat_page(request, pk: int | None = None):
     if request.method == "POST":
         draft = request.POST.get("text", "")
         try:
-            conversation = chat.send(draft, by_user=request.user, conversation=conversation)
+            conversation = chat.send(
+                draft,
+                by_user=request.user,
+                conversation=conversation,
+                files=request.FILES.getlist("files"),
+            )
         except chat.ChatError as exc:
             messages.error(request, PROBLEMS.get(exc.reason, str(exc)))
         else:
