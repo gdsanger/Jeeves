@@ -2,8 +2,9 @@
   {% for row in rows %}{% with m=row.message %}
   <div class="item">
     <div class="s muted small">{% if m.role == "person" %}{% translate "Du" %}{% else %}Jeeves{% endif %}</div>
-    {% if m.role == "person" %}<div class="prose">{{ m.text|linebreaksbr }}</div>
-    {% elif m.status == "working" %}<p class="why">{% translate "Jeeves arbeitet …" %}</p>
+    {% if m.role == "person" %}{% if m.text %}<div class="prose">{{ m.text|linebreaksbr }}</div>{% endif %}
+    {% if m.refs %}<div class="btns">{% for ref in m.refs %}<a class="chip" href="{{ ref.path }}" target="_blank" rel="noopener">📎 {{ ref.label }}</a>{% endfor %}</div>{% endif %}
+    {% elif m.status == "working" %}<p class="why">{% if m.pending.reading %}{% translate "Jeeves liest die Datei …" %}{% else %}{% translate "Jeeves arbeitet …" %}{% endif %}</p>
     {% elif m.status == "failed" %}<p class="why">{{ row.problem }}</p>
     {% else %}<div class="md">{{ m.text|markdown }}</div>
     {% if m.refs %}<div class="btns">{% for ref in m.refs %}<a class="chip" href="{{ ref.path }}">{{ ref.label }}</a>{% endfor %}</div>{% endif %}{% endif %}
@@ -18,5 +19,5 @@
     {% if m.choices and forloop.last and not working %}<div class="btns">{% for text in m.choices %}<form method="post" action="{% url 'web:conversation' conversation.pk %}" class="inline">{% csrf_token %}<input type="hidden" name="text" value="{{ text }}"><button class="btn">{{ text }}</button></form>{% endfor %}</div>{% endif %}
   </div>
   {% endwith %}{% endfor %}
-  {% if conversation.foreign %}<p class="muted small">{% translate "In diesem Gespräch steht Text, der nicht von dir ist (z. B. aus einer Mail). Änderungen an Aufgaben brauchen deshalb deinen Klick. In einem neuen Gespräch gehen sie wieder direkt." %}</p>{% endif %}
+  {% if conversation.foreign %}<p class="muted small">{% translate "In diesem Gespräch steht Text, der nicht von dir ist (z. B. aus einer Mail oder Datei). Änderungen an Aufgaben brauchen deshalb deinen Klick. In einem neuen Gespräch gehen sie wieder direkt." %}</p>{% endif %}
 </div>

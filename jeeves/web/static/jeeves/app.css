@@ -341,5 +341,5 @@ form.pin{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;margin:4p
 .capture [data-matter-only][hidden]{display:none}
 
 /* Chat (ADR 0146) */
-.chat-form{margin-top:12px}.chat-form textarea{min-height:84px;margin-bottom:8px;font:inherit}
+.chat-form{margin-top:12px}.chat-form textarea{min-height:84px;margin-bottom:8px;font:inherit}.chat-files{display:block;margin-bottom:10px}.chat-files input{max-width:100%}
 .chat-change{margin-top:8px;padding:9px 12px;border:1px solid var(--line);border-radius:10px}.chat-change.waiting{border-color:var(--brass)}.chat-change .btns{margin-top:8px}
