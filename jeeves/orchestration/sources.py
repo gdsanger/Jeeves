@@ -564,6 +564,22 @@ def offer_skills(source: Source, *, instruction: str = "", by_user) -> list:
     return service.offer_for_upload(upload_of(source), instruction=instruction, by_user=by_user)
 
 
+def start_skill(source: Source, name: str, *, hint: str = "", by_user) -> Task:
+    """Run one of the skills declared for a mail or an upload, inputs built here (ADR 0146). Not
+    ``chosen``: the person did not pick it for the file by a click (ADR 0144)."""
+    _require(source, "offers")
+    skill = next((s for s in service.candidates_for(source.kind) if s.name == name), None)
+    if skill is None:
+        raise SourceError("This skill is not offered here.", reason="not_offered")
+    upload = upload_of(source)
+    inputs = service.upload_inputs(upload) if upload else {"mail_urn": source.urn}
+    properties = (skill.input_schema or {}).get("properties") or {}
+    key = next((k for k in ("hint", "instruction") if k in properties), "")
+    if key and hint.strip():
+        inputs[key] = hint.strip()[:HINT_MAX]
+    return _submit(source, name, inputs, by_user=by_user, action="skill")
+
+
 def reanalyse(source: Source, *, by_user) -> Task:
     """Run the mail butler again for this mail's event, with today's context and memory. Its
     proposals go through approval like the first time."""

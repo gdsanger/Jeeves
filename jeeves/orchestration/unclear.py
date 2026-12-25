@@ -155,6 +155,7 @@ class Retry:
     origin_urn: str
     contexts: list
     chosen: bool = False
+    own_task: bool = False  # the run was the task itself, not a step of an agent
 
 
 def _task_of(urn: str) -> Task | None:
@@ -175,7 +176,12 @@ def _hint_key(schema: dict) -> str:
 def retry_plan(proposal: Proposal) -> Retry | None:
     """``None`` if this proposal cannot run again here: not unclear, not from a skill or agent
     run, a Sentry analysis (it has its own) or a skill or agent that no longer loads."""
-    if not is_open(proposal) or sentry.short_id_of(proposal):
+    return rerun_plan(proposal) if is_open(proposal) else None
+
+
+def rerun_plan(proposal: Proposal) -> Retry | None:
+    """How the proposal's run would run again, whatever the proposal's state."""
+    if sentry.short_id_of(proposal):
         return None
     run = skill_run(proposal)
     if run is not None:
@@ -206,6 +212,7 @@ def retry_plan(proposal: Proposal) -> Retry | None:
         origin_urn=task.origin_urn if task is not None else "",
         contexts=list((task.contexts if task else None) or proposal.contexts or []),
         chosen=task.chosen if task is not None else False,
+        own_task=task is not None and task.kind == kind,
     )
 
 
@@ -213,9 +220,24 @@ def retry(proposal: Proposal, *, hint: str = "", by_user) -> Task:
     """Run the proposal's skill or agent again with the same inputs and the person's hint;
     close the unclear proposal. The new proposal is approved as usual."""
     plan = retry_plan(proposal)
+    hint = (hint or "").strip()[:HINT_MAX]
+    with transaction.atomic():
+        task = _submit_plan(plan, hint=hint, by_user=by_user)
+        note = "Erneut versucht" + (f" mit Hinweis: {hint}" if hint and plan.hint_key else "")
+        approvals.reject(proposal, by_user=by_user, note=f"{note} ({task.urn})"[:2000])
+        _record(proposal, by_user, step="retry", follow_up=str(task.urn), hint=bool(hint))
+    return task
+
+
+def rerun(proposal: Proposal, *, hint: str, by_user) -> Task:
+    """Run the proposal's skill again with the person's words and leave the proposal open; the
+    chat replaces it when the new one exists (ADR 0146)."""
+    return _submit_plan(rerun_plan(proposal), hint=hint.strip()[:HINT_MAX], by_user=by_user)
+
+
+def _submit_plan(plan: Retry | None, *, hint: str, by_user) -> Task:
     if plan is None:
         raise OfferError("Das lässt sich hier nicht erneut versuchen.", reason="not_offered")
-    hint = (hint or "").strip()[:HINT_MAX]
     inputs = dict(plan.inputs)
     if hint and plan.hint_key:
         inputs[plan.hint_key] = hint
@@ -227,7 +249,7 @@ def retry(proposal: Proposal, *, hint: str = "", by_user) -> Task:
             running = running.filter(inputs=plan.inputs)
         if running.exists():
             raise OfferError("Das läuft schon.", reason="already_running")
-        task = submit(
+        return submit(
             plan.kind,
             plan.name,
             inputs,
@@ -237,10 +259,6 @@ def retry(proposal: Proposal, *, hint: str = "", by_user) -> Task:
             contexts=plan.contexts,
             chosen=plan.chosen,
         )
-        note = "Erneut versucht" + (f" mit Hinweis: {hint}" if hint and plan.hint_key else "")
-        approvals.reject(proposal, by_user=by_user, note=f"{note} ({task.urn})"[:2000])
-        _record(proposal, by_user, step="retry", follow_up=str(task.urn), hint=bool(hint))
-    return task
 
 
 def _record(proposal: Proposal, by_user, **details) -> None:

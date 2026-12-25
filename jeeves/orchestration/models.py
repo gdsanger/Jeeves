@@ -2128,6 +2128,8 @@ class ChatMessage(models.Model):
     # A reply's tool steps: ``{"tool", "argument", "result", "refs"}``, and the decided one.
     steps = models.JSONField(default=list, blank=True)
     pending = models.JSONField(default=dict, blank=True)
+    # Answers code offers as buttons, e.g. a mail address; a click sends one as a message.
+    choices = models.JSONField(default=list, blank=True)
     # Links under a reply, ``{"urn", "label", "path"}``; only things a tool returned.
     refs = models.JSONField(default=list, blank=True)
     error_type = models.CharField(max_length=100, blank=True)

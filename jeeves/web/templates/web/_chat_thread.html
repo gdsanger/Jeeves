@@ -1,4 +1,4 @@
-{% load i18n jeeves_text %}<div id="chat-thread" aria-live="polite"{% if working %} hx-get="{% url 'web:chat_thread' conversation.pk %}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+{% load i18n jeeves_text %}<div id="chat-thread" aria-live="polite"{% if working or running %} hx-get="{% url 'web:chat_thread' conversation.pk %}" hx-trigger="every {% if working %}2{% else %}5{% endif %}s" hx-swap="outerHTML"{% endif %}>
   {% for row in rows %}{% with m=row.message %}
   <div class="item">
     <div class="s muted small">{% if m.role == "person" %}{% translate "Du" %}{% else %}Jeeves{% endif %}</div>
@@ -8,13 +8,14 @@
     {% else %}<div class="md">{{ m.text|markdown }}</div>
     {% if m.refs %}<div class="btns">{% for ref in m.refs %}<a class="chip" href="{{ ref.path }}">{{ ref.label }}</a>{% endfor %}</div>{% endif %}{% endif %}
     {% for c in row.changes %}<div class="chat-change{% if c.change.status == "waiting" %} waiting{% endif %}">
-      <div class="t">{{ c.headline }}: <a href="{{ c.change.path }}">{{ c.change.label }}</a> <span class="tag">{{ c.change.get_status_display }}</span></div>
+      <div class="t">{{ c.headline }}: <a href="{{ c.change.path }}">{{ c.change.label }}</a> <span class="tag{% if c.task %} status-{{ c.task.status }}{% endif %}">{% if c.task %}{{ c.task.get_status_display }}{% elif c.proposals %}{% translate "Vorgeschlagen" %}{% else %}{{ c.change.get_status_display }}{% endif %}</span></div>
       {% for line in c.details %}<div class="s small">{{ line|linebreaksbr }}</div>{% endfor %}
       {% if c.change.status == "waiting" %}<div class="btns">
         <form method="post" action="{% url 'web:chat_change' c.change.pk 'bestaetigen' %}" class="inline">{% csrf_token %}<button class="btn ok">{% translate "Ausführen" %}</button></form>
         <form method="post" action="{% url 'web:chat_change' c.change.pk 'verwerfen' %}" class="inline">{% csrf_token %}<button class="btn no">{% translate "Verwerfen" %}</button></form>
       </div>{% endif %}
-    </div>{% endfor %}
+    </div>{% for p in c.proposals %}{% include "web/_chat_proposal.html" %}{% endfor %}{% endfor %}
+    {% if m.choices and forloop.last and not working %}<div class="btns">{% for text in m.choices %}<form method="post" action="{% url 'web:conversation' conversation.pk %}" class="inline">{% csrf_token %}<input type="hidden" name="text" value="{{ text }}"><button class="btn">{{ text }}</button></form>{% endfor %}</div>{% endif %}
   </div>
   {% endwith %}{% endfor %}
   {% if conversation.foreign %}<p class="muted small">{% translate "In diesem Gespräch steht Text, der nicht von dir ist (z. B. aus einer Mail). Änderungen an Aufgaben brauchen deshalb deinen Klick. In einem neuen Gespräch gehen sie wieder direkt." %}</p>{% endif %}

@@ -9,7 +9,9 @@ code. The reply links only to things code returned while answering.
 Changes to todos and matters (``jeeves.orchestration.chat_changes``) are stored as
 ``ChatChange`` and written in the same transaction as the step, so none happens twice. Once the
 conversation holds text the person did not write (``foreign``, never cleared), a change of an
-existing todo only waits; ``decide_change`` runs it on the person's click in the app.
+existing todo only waits; ``decide_change`` runs it on the person's click in the app. Skills,
+new versions and mails come from ``jeeves.orchestration.chat_runs``; they end as proposals,
+which only the person approves, in the web views and never here.
 """
 
 from __future__ import annotations
@@ -30,7 +32,7 @@ from jeeves.audit import service as audit
 from jeeves.audit.models import AuditEntry
 from jeeves.core.urn import URN, InvalidURN
 
-from . import chat_changes, chat_tools, service
+from . import chat_changes, chat_runs, chat_tools, service
 from .models import ChatChange, ChatConversation, ChatMessage, Task
 
 NAME = "chat"
@@ -39,6 +41,7 @@ TITLE_MAX = 120
 HISTORY_CHARS = 30_000
 RESULT_CHARS = 8_000
 REFS_SHOWN = 8
+CHOICES_MAX = 6
 
 
 class ChatError(Exception):
@@ -125,9 +128,7 @@ def _history(reply: ChatMessage) -> list[dict]:
         entry: dict = {"role": role, "text": row.text[:HISTORY_CHARS]}
         if row.refs:
             entry["refs"] = [{"urn": r["urn"], "label": r["label"]} for r in row.refs]
-        changes = [
-            {"tool": c.tool, "urn": c.target_urn, "status": c.status} for c in row.changes.all()
-        ]
+        changes = [_told(c) for c in row.changes.all()]
         if changes:
             entry["changes"] = changes
         window.append(entry)
@@ -199,12 +200,28 @@ def run_step(task: Task) -> None:
     service._enqueue(service.JOB_CHAT_STEP, task.pk)
 
 
-def _known(conversation: ChatConversation) -> set[str]:
-    """Every URN a tool returned in this conversation: the only targets a change may have."""
-    known: set[str] = set()
-    for steps in conversation.messages.values_list("steps", flat=True):
-        for step in steps:
-            known.update(step.get("refs") or {})
+def _told(change: ChatChange) -> dict:
+    """A change as the model sees it in the history: ids and states, no text."""
+    told = {"tool": change.tool, "urn": change.target_urn, "status": change.status}
+    task, proposals = chat_runs.outcome_of(change)
+    if task is not None:
+        told["task_status"] = task.status
+    if proposals:
+        told["proposals"] = [{"urn": str(p.urn), "status": p.status} for p in proposals]
+    return told
+
+
+def _known(conversation: ChatConversation) -> chat_changes.Ledger:
+    """Everything a target may come from: what tools returned and what the person typed here."""
+    known = chat_changes.Ledger()
+    for message in conversation.messages.all():
+        if message.role == ChatMessage.Role.PERSON:
+            known.typed.append(message.text)
+        for step in message.steps:
+            known.urns.update(step.get("refs") or {})
+            known.read_addresses |= chat_changes.addresses_in(step.get("result", ""))
+    for change in ChatChange.objects.filter(message__conversation=conversation):
+        known.proposals.update(str(p.urn) for p in chat_runs.outcome_of(change)[1])
     return known
 
 
@@ -214,13 +231,16 @@ def _change(reply: ChatMessage, name: str, argument: str) -> chat_tools.Outcome:
     user = conversation.on_behalf_of
     try:
         prepared = chat_changes.prepare(name, argument, user=user, known=_known(conversation))
+        waits = conversation.foreign and chat_changes.CHANGES[name].waits(prepared)
+        if not waits:
+            with transaction.atomic():
+                prepared = chat_changes.apply(
+                    name, prepared, user=user, own_words=not conversation.foreign
+                )
     except chat_changes.ChangeError as exc:
-        return chat_tools.Outcome({"error": str(exc)})
-    waits = conversation.foreign and chat_changes.CHANGES[name].needs_click
+        return chat_tools.Outcome({"error": str(exc)}, choices=exc.choices)
     if waits and _waiting(conversation).filter(target_urn=prepared.target_urn, tool=name).exists():
         return chat_tools.Outcome({"error": "Such a change of this todo already waits."})
-    if not waits:
-        prepared = chat_changes.apply(name, prepared, user=user, own_words=not conversation.foreign)
     change = ChatChange.objects.create(
         message=reply,
         tool=name,
@@ -233,9 +253,12 @@ def _change(reply: ChatMessage, name: str, argument: str) -> chat_tools.Outcome:
         decided_at=None if waits else timezone.now(),
     )
     _audit_change(change)
-    outcome = chat_tools.Outcome(
-        {"urn": prepared.target_urn, "status": "waiting_for_click" if waits else "done"}
-    )
+    status = "waiting_for_click" if waits else "done"
+    if name in chat_runs.RUNS and not waits:
+        # The answers offered on the way are settled by a proposal.
+        reply.choices = []
+        status = "waiting_for_approval" if name == "propose_mail" else "started"
+    outcome = chat_tools.Outcome({"urn": prepared.target_urn, "status": status})
     if name.startswith("create_"):
         outcome.ref(prepared.target_urn, prepared.label, prepared.path)
     return outcome
@@ -279,12 +302,22 @@ def decide_change(change: ChatChange, *, accept: bool, by_user) -> ChatChange:
             change.status = ChatChange.Status.STALE
         else:
             prepared = chat_changes.Prepared(
-                arguments=change.arguments, target_urn=change.target_urn, before=change.before
+                arguments=change.arguments,
+                target_urn=change.target_urn,
+                label=change.label,
+                path=change.path,
+                before=change.before,
             )
-            chat_changes.apply(change.tool, prepared, user=by_user, own_words=False)
-            change.status = ChatChange.Status.DONE
+            try:
+                with transaction.atomic():
+                    chat_changes.apply(change.tool, prepared, user=by_user, own_words=False)
+            except chat_changes.ChangeError:
+                change.status = ChatChange.Status.STALE
+            else:
+                change.target_urn = prepared.target_urn
+                change.status = ChatChange.Status.DONE
         change.decided_at = timezone.now()
-        change.save(update_fields=["status", "decided_at"])
+        change.save(update_fields=["status", "target_urn", "decided_at"])
         _audit_change(change, by_user=by_user)
     return change
 
@@ -321,7 +354,8 @@ def _save_step(reply: ChatMessage, name: str, argument: str, outcome) -> None:
         {"tool": name, "argument": argument, "result": result, "refs": outcome.refs},
     ]
     reply.pending = {}
-    reply.save(update_fields=["steps", "pending", "updated_at"])
+    reply.choices = list(dict.fromkeys([*reply.choices, *outcome.choices]))[:CHOICES_MAX]
+    reply.save(update_fields=["steps", "pending", "choices", "updated_at"])
 
 
 def _decide(task: Task, reply: ChatMessage) -> bool:

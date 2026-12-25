@@ -10,6 +10,7 @@ change waits as a tile for the person's click, bound to the state the todo had (
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
@@ -26,10 +27,46 @@ from . import matters, todos
 from .models import ChatChange, Todo
 
 NOTE_MAX = 2_000
+WORDS_MAX = 1_000
+WORDS_MESSAGES = 3
+ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 
 
 class ChangeError(Exception):
-    """The change is refused; the text goes back to the model."""
+    """The change is refused; the text goes back to the model. ``choices`` are messages code
+    offers the person as buttons."""
+
+    def __init__(self, message: str, *, choices: list[str] | None = None):
+        super().__init__(message)
+        self.choices = choices or []
+
+
+def addresses_in(text: str) -> set[str]:
+    return {a.lower() for a in ADDRESS.findall(text or "")}
+
+
+@dataclass
+class Ledger:
+    """What this conversation knows, collected by code; the only source of targets."""
+
+    urns: set[str] = field(default_factory=set)  # returned by a tool
+    proposals: set[str] = field(default_factory=set)  # made in this conversation
+    typed: list[str] = field(default_factory=list)  # Christian's messages, oldest first
+    read_addresses: set[str] = field(default_factory=set)  # mail addresses in tool results
+
+    @property
+    def addresses(self) -> set[str]:
+        return {a for text in self.typed for a in addresses_in(text)}
+
+    def said(self, word: str) -> bool:
+        return any(
+            re.search(rf"(?<!\w){re.escape(word)}(?!\w)", text, re.IGNORECASE)
+            for text in self.typed
+        )
+
+    def words(self) -> str:
+        """Christian's latest messages as the hint for a skill; the newest always fits."""
+        return "\n".join(self.typed[-WORDS_MESSAGES:])[-WORDS_MAX:].strip()
 
 
 @dataclass
@@ -47,7 +84,11 @@ class Change:
     schema: dict
     prepare: Callable  # (user, arguments, known) -> Prepared
     apply: Callable  # (user, Prepared, own_words) -> Prepared, with the target it wrote
-    needs_click: bool = False  # after foreign text
+    # After foreign text: always, or decided from the prepared change.
+    needs_click: bool | Callable = False
+
+    def waits(self, prepared: Prepared) -> bool:
+        return self.needs_click(prepared) if callable(self.needs_click) else self.needs_click
 
 
 def _schema(required: list[str], **properties) -> dict:
@@ -76,8 +117,8 @@ def _id(urn: str, kind: str) -> int:
     return int(parsed.id)
 
 
-def _known(urn: str, known: set[str]) -> None:
-    if urn not in known:
+def _known(urn: str, known: Ledger) -> None:
+    if urn not in known.urns:
         raise ChangeError("Unknown URN. Look the item up with a tool first, then use its URN.")
 
 
@@ -101,7 +142,7 @@ def snapshot(todo: Todo) -> dict:
     }
 
 
-def _open_todo(user, arguments: dict, known: set[str]) -> Todo:
+def _open_todo(user, arguments: dict, known: Ledger) -> Todo:
     urn = arguments["urn"]
     pk = _id(urn, "todo")
     _known(urn, known)
@@ -128,7 +169,7 @@ def _todo(prepared: Prepared) -> Todo:
 # Todos --------------------------------------------------------------------------------------
 
 
-def _prepare_create_todo(user, arguments: dict, known: set[str]) -> Prepared:
+def _prepare_create_todo(user, arguments: dict, known: Ledger) -> Prepared:
     text = arguments["text"].strip()
     if not text or len(text) > todos.TEXT_MAX:
         raise ChangeError(f"The text must have 1 to {todos.TEXT_MAX} characters.")
@@ -143,7 +184,7 @@ def _create_todo(user, prepared: Prepared, own_words: bool) -> Prepared:
     return prepared
 
 
-def _prepare_update_todo(user, arguments: dict, known: set[str]) -> Prepared:
+def _prepare_update_todo(user, arguments: dict, known: Ledger) -> Prepared:
     todo = _open_todo(user, arguments, known)
     data: dict = {}
     if "title" in arguments:
@@ -175,7 +216,7 @@ def _update_todo(user, prepared: Prepared, own_words: bool) -> Prepared:
     return prepared
 
 
-def _prepare_follow_up(user, arguments: dict, known: set[str]) -> Prepared:
+def _prepare_follow_up(user, arguments: dict, known: Ledger) -> Prepared:
     todo = _open_todo(user, arguments, known)
     day = _day(arguments["day"])
     if snapshot(todo)["follow_up_on"] == day:
@@ -189,7 +230,7 @@ def _follow_up(user, prepared: Prepared, own_words: bool) -> Prepared:
     return prepared
 
 
-def _prepare_complete(user, arguments: dict, known: set[str]) -> Prepared:
+def _prepare_complete(user, arguments: dict, known: Ledger) -> Prepared:
     return _on_todo(_open_todo(user, arguments, known), {})
 
 
@@ -201,7 +242,7 @@ def _complete(user, prepared: Prepared, own_words: bool) -> Prepared:
 # Matters ------------------------------------------------------------------------------------
 
 
-def _prepare_create_matter(user, arguments: dict, known: set[str]) -> Prepared:
+def _prepare_create_matter(user, arguments: dict, known: Ledger) -> Prepared:
     title = " ".join(arguments["title"].split())
     if not title or len(title) > matters.TITLE_MAX:
         raise ChangeError(f"The title must have 1 to {matters.TITLE_MAX} characters.")
@@ -216,7 +257,7 @@ def _create_matter(user, prepared: Prepared, own_words: bool) -> Prepared:
     return prepared
 
 
-def _prepare_attach(user, arguments: dict, known: set[str]) -> Prepared:
+def _prepare_attach(user, arguments: dict, known: Ledger) -> Prepared:
     matter_urn, item_urn = arguments["matter_urn"], arguments["item_urn"]
     pk = _id(matter_urn, "matter")
     _known(matter_urn, known)
@@ -306,7 +347,7 @@ def descriptions() -> dict[str, str]:
     }
 
 
-def prepare(name: str, argument: str, *, user, known: set[str]) -> Prepared:
+def prepare(name: str, argument: str, *, user, known: Ledger) -> Prepared:
     """Check the model's arguments and resolve the target. Raises ``ChangeError``."""
     change = CHANGES[name]
     try:
@@ -356,6 +397,9 @@ def headline(change: ChatChange) -> str:
         "complete_todo": _("Aufgabe erledigen"),
         "create_matter": _("Vorgang anlegen"),
         "add_to_matter": _("Zum Vorgang hinzufügen"),
+        "start_skill": change.arguments.get("skill_label", ""),
+        "revise_proposal": _("Neue Fassung"),
+        "propose_mail": _("Mail"),
     }.get(change.tool, change.tool)
 
 
@@ -386,4 +430,6 @@ def details(change: ChatChange) -> list[str]:
         )
     elif change.tool == "add_to_matter":
         lines.append(new["item"])
+    elif change.tool == "start_skill" and change.status == change.Status.WAITING:
+        lines.append(_("Die Aufgabe wird damit übergeben und verlässt die offene Liste."))
     return lines

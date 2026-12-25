@@ -477,9 +477,12 @@ Contract tests that guard these rules are named after the rule
     indexed, no fact without confirmation, deleted after 90 days. Todos and matters are written
     directly, only through `jeeves.orchestration.chat_changes`; once the chat read text the person
     did not write, the conversation stays marked and changing or completing a todo needs a click
-    (`Todo.own_words` is set only where the person typed the text). A target counts only if the person typed it, or code returned it in
-    this conversation or a rule set it. Approval is only the click on a tile in the app; another
-    surface (Telegram) only links there.
+    (`Todo.own_words` is set only where the person typed the text). Skills, new versions of a
+    proposal and mails come only from `jeeves.orchestration.chat_runs` and end as proposals: only
+    skills declared for the item, inputs built by code, the hint is what the person typed, never
+    the model's wording. A target counts only if the person typed it, or code returned it in
+    this conversation or a rule set it; an address the chat only read is offered as a button.
+    Approval is only the click on a tile in the app; another surface (Telegram) only links there.
 - `api`, `mcp_server` and `web` contain no business logic; they call services.
 - The Jeeves MCP server (`/mcp`) needs an OAuth token of Jeeves' own authorization server; the
   token's user is the principal. It offers no tool to approve, accept skill drafts, change

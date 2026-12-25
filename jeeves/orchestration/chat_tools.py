@@ -23,8 +23,9 @@ from jeeves.context import matters as context_matters
 from jeeves.context import service as context
 from jeeves.core.urn import URN, InvalidURN
 
-from . import matters, todos
+from . import chat_runs, matters, todos
 from . import search as global_search
+from .chat_changes import ChangeError
 from .models import Task, Todo
 
 SOURCE_CHARS = 8_000
@@ -38,6 +39,7 @@ class Outcome:
     result: object
     refs: dict[str, dict] = field(default_factory=dict)
     foreign: bool = False
+    choices: list[str] = field(default_factory=list)
 
     def ref(self, urn, label: str, path: str) -> str:
         self.refs[str(urn)] = {"label": str(label)[:120], "path": path}
@@ -215,6 +217,51 @@ def _list_proposals(user, argument: str) -> Outcome:
     return out
 
 
+def _read_proposal(user, argument: str) -> Outcome:
+    out = Outcome({})
+    pk = argument.removeprefix("jeeves:proposal:")
+    proposal = Proposal.objects.filter(pk=pk, on_behalf_of=user).first() if pk.isdigit() else None
+    if proposal is None:
+        out.result = {"error": "Unknown proposal."}
+        return out
+    out.ref(proposal.urn, proposal.title, reverse("web:proposal", args=[proposal.pk]))
+    out.result = {
+        "urn": str(proposal.urn),
+        "title": proposal.title,
+        "status": proposal.status,
+        "summary": proposal.summary,
+        "actions": [
+            {
+                "tool": a.get("tool"),
+                "arguments": {k: v for k, v in (a.get("arguments") or {}).items() if k != "html"},
+            }
+            for a in proposal.actions
+        ],
+    }
+    out.foreign = True
+    return out
+
+
+def _list_skills(user, argument: str) -> Outcome:
+    try:
+        return Outcome(chat_runs.skills_for(user, argument))
+    except ChangeError as exc:
+        return Outcome({"error": str(exc)})
+
+
+def _find_address(user, argument: str) -> Outcome:
+    out = Outcome({})
+    if not argument:
+        out.result = {"error": "Give a name in 'argument'."}
+        return out
+    contacts, out.choices = chat_runs.find_address(user, argument)
+    for c in contacts:
+        path = reverse("web:entity", args=[c.pop("entity")])
+        out.ref(f"mailto:{c['address']}", f"{c['name']} <{c['address']}>", path)
+    out.result = {"contacts": contacts, "offered_to_him_as_buttons": len(out.choices)}
+    return out
+
+
 def _list_tasks(user, argument: str) -> Outcome:
     """What Jeeves is doing or did last; the chat's own replies are left out."""
     tasks = Task.objects.filter(on_behalf_of=user).exclude(kind=Task.Kind.CHAT)
@@ -250,6 +297,14 @@ TOOLS: dict[str, Tool] = {
     "get_matter": Tool("One matter with its items. argument: its URN.", _get_matter),
     "list_proposals": Tool(
         "Proposals waiting for approval or a decision. argument: empty.", _list_proposals
+    ),
+    "read_proposal": Tool("One proposal with its text. argument: its URN.", _read_proposal),
+    "list_skills": Tool(
+        "The skills that can be started on a mail, file, matter or open todo. argument: its URN.",
+        _list_skills,
+    ),
+    "find_address": Tool(
+        "Mail addresses of a person or company by name. argument: the name.", _find_address
     ),
     "list_tasks": Tool("The latest tasks and their state. argument: empty.", _list_tasks),
 }

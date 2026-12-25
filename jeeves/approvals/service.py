@@ -224,6 +224,27 @@ def fold(proposals, *, into: Proposal) -> int:
     return folded
 
 
+def supersede(proposal: Proposal, *, into: Proposal) -> bool:
+    """Close an open proposal that a newer version replaces, at the person's request (ADR 0146).
+    Folded, not rejected: the person did not turn it down. ``False`` if it was already decided."""
+    with transaction.atomic():
+        proposal = Proposal.objects.select_for_update().get(pk=proposal.pk)
+        if proposal.status not in Proposal.OPEN or proposal.pk == into.pk:
+            return False
+        proposal.status = Proposal.Status.FOLDED
+        proposal.decided_at = timezone.now()
+        proposal.decision_note = f"Ersetzt durch {into.urn}"
+        proposal.save(update_fields=["status", "decided_at", "decision_note"])
+        audit.record(
+            action="approvals.superseded",
+            on_behalf_of=proposal.on_behalf_of,
+            object_urn=proposal.urn,
+            skill=proposal.skill,
+            details={"into": str(into.urn)},
+        )
+    return True
+
+
 def correct(
     proposal: Proposal,
     *,
