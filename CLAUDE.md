@@ -474,7 +474,8 @@ Contract tests that guard these rules are named after the rule
   - The chat in the app (ADR 0146) is a surface-independent service
     (`jeeves.orchestration.chat`) on Jeeves' own step loop, one model call per job; its tools are
     fixed in code, it has no web and no approval tool. Its history is working memory: never
-    indexed, no fact without confirmation, deleted after 90 days. Todos and matters are written
+    indexed, no fact without confirmation, deleted after 90 days or earlier by
+    the person's click (`chat.delete`; tasks, proposals and files stay). Todos and matters are written
     directly, only through `jeeves.orchestration.chat_changes`; once the chat holds text the person
     did not write, the conversation stays marked and changing or completing a todo needs a click
     (`Todo.own_words` is set only where the person typed the text). Skills, new versions of a

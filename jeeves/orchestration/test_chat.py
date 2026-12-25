@@ -153,6 +153,41 @@ class ChatTests(ChatHelpers, TestCase):
         self.assertEqual([c.title for c in ChatConversation.objects.all()], ["Neu"])
         self.assertEqual(Task.objects.count(), 2)
 
+    def test_the_person_deletes_ticked_conversations_and_the_rest_stays(self):
+        self.client.force_login(self.user)
+        todo = self.todo()
+        old, _, _ = self.ask("Alt", [decision(text="a")])
+        ChatChange.objects.create(
+            message=old.messages.last(),
+            tool="complete_todo",
+            target_urn=str(todo.urn),
+            label="x",
+            path="/",
+            status=ChatChange.Status.WAITING,
+        )
+        new, _, _ = self.ask("Neu", [decision(text="b")])
+        url = reverse("web:chat_delete")
+        page = self.client.get(reverse("web:conversation", args=[new.pk]))
+        self.assertContains(page, f'name="gespraech" value="{old.pk}"')
+        self.assertEqual(self.client.get(url).status_code, 405)
+        stay = self.client.post(url, {"gespraech": [old.pk, "x"], "offen": new.pk})
+        self.assertRedirects(stay, reverse("web:conversation", args=[new.pk]))
+        self.assertEqual(list(ChatConversation.objects.all()), [new])
+        self.assertEqual(Task.objects.count(), 2)
+        todo.refresh_from_db()
+        self.assertEqual(todo.status, Todo.Status.OPEN)
+        entry = AuditEntry.objects.get(action="orchestration.chat_deleted")
+        self.assertEqual((entry.object_urn, entry.details), (str(old.urn), {"messages": 2}))
+        gone = self.client.post(url, {"gespraech": new.pk, "offen": new.pk})
+        self.assertRedirects(gone, reverse("web:chat"))
+
+    def test_a_busy_or_foreign_conversation_is_not_deleted(self):
+        busy = chat.send("Hallo", by_user=self.user)
+        self.assertEqual(chat.delete([busy.pk], by_user=self.user), ([], 1))
+        other = get_user_model().objects.create_user("other", password="pw")
+        self.assertEqual(chat.delete([busy.pk], by_user=other), ([], 0))
+        self.assertTrue(ChatConversation.objects.filter(pk=busy.pk).exists())
+
     def test_every_read_tool_changes_nothing(self):
         todo = self.todo()
         matter = matters.create("Versicherung", by_user=self.user)

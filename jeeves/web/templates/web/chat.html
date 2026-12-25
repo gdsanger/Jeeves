@@ -15,6 +15,10 @@
 </section>
 {% if conversations %}<section class="card">
   <h2>{% translate "Letzte Gespräche" %}</h2>
-  {% for c in conversations %}<div class="item"><a href="{% url 'web:conversation' c.pk %}">{{ c.title|truncatechars:80 }}</a> <span class="muted small">{{ c.updated_at|date:"d.m. H:i" }}</span></div>{% endfor %}
+  <form method="post" action="{% url 'web:chat_delete' %}">{% csrf_token %}{% if conversation %}<input type="hidden" name="offen" value="{{ conversation.pk }}">{% endif %}
+  {% for c in conversations %}<div class="item"><input type="checkbox" name="gespraech" value="{{ c.pk }}" aria-label="{% blocktranslate with title=c.title|truncatechars:80 %}„{{ title }}“ auswählen{% endblocktranslate %}"> <a href="{% url 'web:conversation' c.pk %}">{{ c.title|truncatechars:80 }}</a> <span class="muted small">{{ c.updated_at|date:"d.m. H:i" }}</span></div>{% endfor %}
+  <div class="btns"><button class="btn no">{% translate "Ausgewählte endgültig löschen" %}</button></div>
+  <p class="muted small">{% blocktranslate %}Gelöscht wird nur der Verlauf, samt Änderungen, die noch auf deinen Klick warten. Aufgaben, Vorschläge und Dateien bleiben. Ohne dein Zutun verschwindet ein Gespräch {{ retention_days }} Tage nach der letzten Nachricht.{% endblocktranslate %}</p>
+  </form>
 </section>{% endif %}
 {% endblock %}

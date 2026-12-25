@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import json
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.translation import gettext as _
-from django.utils.translation import gettext_lazy
+from django.utils.translation import gettext_lazy, ngettext
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from jeeves.approvals import service as approvals
@@ -130,6 +131,7 @@ def chat_page(request, pk: int | None = None):
             "enabled": chat.enabled(),
             "conversations": chat.conversations(request.user),
             "draft": draft,
+            "retention_days": settings.JEEVES_CHAT_RETENTION_DAYS,
             **_thread(conversation),
         },
     )
@@ -160,3 +162,33 @@ def chat_change(request, pk: int, action: str):
                 _("Die Aufgabe hat sich inzwischen geändert. Es wurde nichts ausgeführt."),
             )
     return redirect("web:conversation", pk=change.message.conversation_id)
+
+
+@login_required
+@require_POST
+def chat_delete(request):
+    """Delete the ticked conversations; stay on the open one unless it was among them."""
+    pks = [int(pk) for pk in request.POST.getlist("gespraech") if pk.isdecimal()]
+    deleted, kept = chat.delete(pks, by_user=request.user)
+    if deleted:
+        messages.success(
+            request,
+            ngettext("%(n)d Gespräch gelöscht.", "%(n)d Gespräche gelöscht.", len(deleted))
+            % {"n": len(deleted)},
+        )
+    if kept:
+        messages.error(
+            request,
+            ngettext(
+                "%(n)d Gespräch bleibt: Jeeves arbeitet dort noch.",
+                "%(n)d Gespräche bleiben: Jeeves arbeitet dort noch.",
+                kept,
+            )
+            % {"n": kept},
+        )
+    if not pks:
+        messages.error(request, _("Wähl zuerst mindestens ein Gespräch aus."))
+    current = request.POST.get("offen", "")
+    if current.isdecimal() and int(current) not in deleted:
+        return redirect("web:conversation", pk=int(current))
+    return redirect("web:chat")

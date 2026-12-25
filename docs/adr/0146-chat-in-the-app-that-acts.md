@@ -26,6 +26,10 @@ same place. Telegram should be able to use the same service later.
 - The history is working memory, not knowledge: it is never indexed, never searched by skills,
   and no fact is kept without the person's confirmation (ADR 0050). A conversation is deleted
   90 days after its last message; tasks, proposals and audit entries stay.
+- The person can delete conversations earlier: ticked in the list, then one click. The same
+  things stay; changes still waiting for a click go with it, unexecuted. A conversation Jeeves
+  still works in (a reply, a new version of a proposal) is kept. There is no archive: the history
+  is working memory, and what matters lives on as a todo, matter or proposal.
 
 ### Runtime and service
 

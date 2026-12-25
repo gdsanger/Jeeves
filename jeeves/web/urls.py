@@ -30,6 +30,7 @@ app_name = "web"
 urlpatterns = [
     path("", views.home, name="home"),
     path("chat/", chat.chat_page, name="chat"),
+    path("chat/loeschen/", chat.chat_delete, name="chat_delete"),
     path("chat/<int:pk>/", chat.chat_page, name="conversation"),
     path("chat/<int:pk>/verlauf/", chat.chat_thread, name="chat_thread"),
     path("chat/aenderung/<int:pk>/<str:action>/", chat.chat_change, name="chat_change"),
