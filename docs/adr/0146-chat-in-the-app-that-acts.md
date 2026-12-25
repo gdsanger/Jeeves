@@ -43,7 +43,8 @@ same place. Telegram should be able to use the same service later.
 
 - Read: search, sources, todos, matters, the state of tasks and proposals.
 - Directly, without approval: capture a todo, change it, set its follow-up day, mark it done,
-  create a matter and add items to it. The reply names what was changed, with a link.
+  create a matter and add items to it. Code shows each change under the reply, with a link. A
+  description is only added to, never replaced.
 - Skills and agents start as ordinary tasks. Their proposals follow the rules, so category A runs
   by rule and everything else waits for approval. `Task.chosen` is never set by the chat.
 - A mail goes only through `jeeves.orchestration.outgoing_mail` (category C, ADR 0074).
@@ -52,14 +53,20 @@ same place. Telegram should be able to use the same service later.
 
 ### Foreign text
 
-A mail, a file or a page of another system can contain instructions. So code marks a message as
-**foreign** when the chat read text the person did not write (context sources, business
-applications, a todo created from such a source), and the mark covers the reply.
+A mail, a file or a page of another system can contain instructions. So code marks the
+conversation as **foreign** when the chat read text the person did not write: context sources,
+matters, support cases, researches, proposals and every todo the person did not type themselves,
+text shared from another app included (`Todo.own_words`; unknown origin, so every todo from before step 2, counts as foreign). The mark
+stays, because a later reply can repeat what was read. A new conversation starts unmarked.
 
-While any message in the window sent to the model is marked, changing a todo, setting a
-follow-up day and marking it done are not executed: they appear as a tile and need a click.
-Capturing and creating stay direct, limited per message. A new conversation starts unmarked.
-This includes earlier turns, because a reply can repeat what was read.
+In a marked conversation changing a todo, setting a follow-up day and marking it done are not
+executed: they appear as a tile and need a click. The tile is bound to the todo's title, status
+and the fields it replaces; if one of them changed since, the click does nothing. Capturing and creating stay direct, limited by the
+steps per message; a todo captured there does not count as the person's own words.
+
+Of a todo the person typed, the model gets those words, not the title or description that a skill
+wrote after reading the context. Looking up one todo by its words or number returns only that
+one, so the conversation usually stays unmarked.
 
 ### Targets
 

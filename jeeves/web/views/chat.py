@@ -4,19 +4,21 @@ from __future__ import annotations
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
-from django.views.decorators.http import require_GET, require_http_methods
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from jeeves.orchestration import chat
-from jeeves.orchestration.models import ChatConversation
+from jeeves.orchestration import chat, chat_changes
+from jeeves.orchestration.models import ChatChange, ChatConversation
 
 PROBLEMS = {
     "disabled": gettext_lazy("Der Chat ist ausgeschaltet."),
     "empty": gettext_lazy("Bitte schreib eine Nachricht."),
     "too_long": gettext_lazy("Die Nachricht ist zu lang."),
     "busy": gettext_lazy("Jeeves arbeitet noch an der letzten Antwort."),
+    "not_waiting": gettext_lazy("Die Änderung ist nicht mehr offen."),
 }
 REPLY_PROBLEMS = {
     "budget_exceeded": gettext_lazy("Das KI-Budget ist aufgebraucht."),
@@ -32,7 +34,8 @@ REPLY_PROBLEMS = {
 def _thread(conversation) -> dict:
     rows = []
     working = False
-    for message in conversation.messages.all() if conversation else []:
+    found = conversation.messages.prefetch_related("changes") if conversation else []
+    for message in found:
         working = working or message.status == message.Status.WORKING
         problem = ""
         if message.error_type:
@@ -40,7 +43,15 @@ def _thread(conversation) -> dict:
                 message.error_type,
                 _("Das hat nicht geklappt (%(code)s).") % {"code": message.error_type},
             )
-        rows.append({"message": message, "problem": problem})
+        changes = [
+            {
+                "change": c,
+                "headline": chat_changes.headline(c),
+                "details": chat_changes.details(c),
+            }
+            for c in message.changes.all()
+        ]
+        rows.append({"message": message, "problem": problem, "changes": changes})
     return {"conversation": conversation, "rows": rows, "working": working}
 
 
@@ -80,3 +91,23 @@ def chat_page(request, pk: int | None = None):
 def chat_thread(request, pk: int):
     """The messages alone, polled while a reply is being written."""
     return render(request, "web/_chat_thread.html", _thread(_own(request, pk)))
+
+
+@login_required
+@require_POST
+def chat_change(request, pk: int, action: str):
+    """The person's click on a waiting change."""
+    change = get_object_or_404(ChatChange, pk=pk, message__conversation__on_behalf_of=request.user)
+    if action not in ("bestaetigen", "verwerfen"):
+        raise Http404
+    try:
+        change = chat.decide_change(change, accept=action == "bestaetigen", by_user=request.user)
+    except chat.ChatError as exc:
+        messages.error(request, PROBLEMS.get(exc.reason, str(exc)))
+    else:
+        if change.status == ChatChange.Status.STALE:
+            messages.error(
+                request,
+                _("Die Aufgabe hat sich inzwischen geändert. Es wurde nichts ausgeführt."),
+            )
+    return redirect("web:conversation", pk=change.message.conversation_id)

@@ -13,6 +13,7 @@
   var idField = form.querySelector('input[name="capture_id"]');
   var text = form.querySelector('textarea[name="text"]');
   var link = form.querySelector('input[name="link"]');
+  var prefilled = form.querySelector('input[name="prefilled"]');
 
   function read() {
     try { return JSON.parse(localStorage.getItem(KEY) || "null"); } catch (e) { return null; }
@@ -26,6 +27,7 @@
     idField.value = draft.id;
     text.value = draft.text || "";
     if (link) link.value = draft.link || "";
+    if (prefilled) prefilled.value = draft.prefilled || "";
     var kind = form.querySelector('input[name="kind"][value="' + (draft.kind || "") + '"]');
     if (kind) kind.checked = true;
     var note = form.querySelector("[data-restored]");
@@ -39,6 +41,7 @@
         id: idField.value,
         text: text.value,
         link: link ? link.value : "",
+        prefilled: prefilled ? prefilled.value : "",
         kind: kind ? kind.value : "",
       }));
     } catch (e) { /* private mode: retry still works while the page stays open */ }

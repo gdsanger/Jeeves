@@ -251,7 +251,8 @@ Contract tests that guard these rules are named after the rule
     model or the embedding host; the raw text never changes. A qualification skill writes
     nothing: code applies its result field by field and never over a later edit by the person.
     Hand-overs to business applications are suggestions (`suggest_for: [todo]`) and go through
-    approval like every write (ADR 0042). A follow-up date is set only by the person; a todo
+    approval like every write (ADR 0042). A follow-up date is set only by the person
+    (also by their order in the chat, ADR 0146); a todo
     whose follow-up day has passed stays under "Heute & morgen" until the person acts (ADR 0055).
   - Matters ("Vorgänge") are a relation in the context: items by URN, never copied, read through
     `jeeves.context.matters`, written only through `jeeves.orchestration.matters`. A mail of the
@@ -474,8 +475,9 @@ Contract tests that guard these rules are named after the rule
     (`jeeves.orchestration.chat`) on Jeeves' own step loop, one model call per job; its tools are
     fixed in code, it has no web and no approval tool. Its history is working memory: never
     indexed, no fact without confirmation, deleted after 90 days. Todos and matters are written
-    directly; once text the person did not write is in the prompt window, changing or completing
-    a todo needs a click. A target counts only if the person typed it, or code returned it in
+    directly, only through `jeeves.orchestration.chat_changes`; once the chat read text the person
+    did not write, the conversation stays marked and changing or completing a todo needs a click
+    (`Todo.own_words` is set only where the person typed the text). A target counts only if the person typed it, or code returned it in
     this conversation or a rule set it. Approval is only the click on a tile in the app; another
     surface (Telegram) only links there.
 - `api`, `mcp_server` and `web` contain no business logic; they call services.

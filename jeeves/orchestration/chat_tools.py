@@ -1,8 +1,13 @@
-"""The chat's tools (ADR 0146): a list fixed in code, all of them read only.
+"""The chat's read tools (ADR 0146): a list fixed in code. Changes: ``chat_changes``.
 
 A tool returns its result for the model and the things it named (``refs``: URN to label and app
 path), so the reply can link only to what code returned. Everything is read for the person the
 conversation belongs to.
+
+``Outcome.foreign`` says that the result holds text the person did not write. When in doubt it
+is foreign: sources, matters (their items), support cases, researches and proposals always are.
+A todo is the person's own only if they typed it (``Todo.own_words``); of such a todo the model
+gets the typed words, not the title or description a skill wrote after reading the context.
 """
 
 from __future__ import annotations
@@ -10,6 +15,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from django.db.models import Q
 from django.urls import reverse
 
 from jeeves.approvals.models import Proposal
@@ -19,17 +25,19 @@ from jeeves.core.urn import URN, InvalidURN
 
 from . import matters, todos
 from . import search as global_search
-from .models import Task
+from .models import Task, Todo
 
 SOURCE_CHARS = 8_000
 ARGUMENT_MAX = 500
 ROWS = 30
+WORDS_CHARS = 300
 
 
 @dataclass
 class Outcome:
     result: object
     refs: dict[str, dict] = field(default_factory=dict)
+    foreign: bool = False
 
     def ref(self, urn, label: str, path: str) -> str:
         self.refs[str(urn)] = {"label": str(label)[:120], "path": path}
@@ -44,6 +52,20 @@ class Tool:
 
 def _source_path(urn: str) -> str:
     return reverse("web:source", args=[urn])
+
+
+def _todo_row(out: Outcome, todo: Todo, **extra) -> dict:
+    title = " ".join(todo.text.split())[:WORDS_CHARS] if todo.own_words else todo.title
+    if not todo.own_words:
+        out.foreign = True
+    path = reverse("web:todo", args=[todo.pk])
+    return {
+        "urn": out.ref(todo.urn, title, path),
+        "number": todo.pk,
+        "title": title,
+        "status": todo.status,
+        **extra,
+    }
 
 
 def _search(user, argument: str) -> Outcome:
@@ -75,12 +97,15 @@ def _search(user, argument: str) -> Outcome:
             }
             for h in found.sources
         ],
-        "todos": rows(found.todos, "web:todo", lambda t: t.title),
+        "todos": [_todo_row(out, h.obj) for h in found.todos],
         "matters": rows(found.matters, "web:matter", lambda m: m.title),
         "support_cases": rows(found.support_cases, "web:support_case", lambda c: c.title),
         "researches": rows(found.researches, "web:research", lambda r: r.display_title),
         "facts": [f.text for f in found.facts],
     }
+    out.foreign = out.foreign or any(
+        (found.sources, found.matters, found.support_cases, found.researches)
+    )
     return out
 
 
@@ -93,21 +118,27 @@ def _read_source(user, argument: str) -> Outcome:
     title = context.title_for(argument) or argument
     out.ref(argument, title, _source_path(argument))
     out.result = {"urn": argument, "title": title, "text": text}
+    out.foreign = True
     return out
 
 
 def _list_todos(user, argument: str) -> Outcome:
+    """All open todos, or only those that hold every given word or have the given number. The
+    narrow form keeps todos from other sources out of the conversation."""
     out = Outcome({})
+    number = argument.lstrip("#")
+    if argument:
+        found = Todo.objects.filter(on_behalf_of=user, status=Todo.Status.OPEN)
+        if number.isdigit():
+            found = found.filter(pk=int(number))
+        else:
+            for word in argument.split():
+                found = found.filter(Q(title__icontains=word) | Q(text__icontains=word))
+    else:
+        found = [entry["todo"] for entry in todos.open_todos(user)]
     out.result = [
-        {
-            "urn": out.ref(t.urn, t.title, reverse("web:todo", args=[t.pk])),
-            "number": t.pk,
-            "title": t.title,
-            "priority": t.priority,
-            "due_on": t.due_on,
-            "follow_up_on": t.follow_up_on,
-        }
-        for t in (entry["todo"] for entry in todos.open_todos(user)[:ROWS])
+        _todo_row(out, t, priority=t.priority, due_on=t.due_on, follow_up_on=t.follow_up_on)
+        for t in found[:ROWS]
     ]
     return out
 
@@ -127,6 +158,7 @@ def _list_matters(user, argument: str) -> Outcome:
         }
         for row in matters.overview(user)[:ROWS]
     ]
+    out.foreign = bool(out.result)
     return out
 
 
@@ -162,6 +194,7 @@ def _get_matter(user, argument: str) -> Outcome:
         "items": items,
         "summary": stand["summary"] if stand else "",
     }
+    out.foreign = True
     return out
 
 
@@ -178,6 +211,7 @@ def _list_proposals(user, argument: str) -> Outcome:
             "-created_at", "-pk"
         )[:ROWS]
     ]
+    out.foreign = bool(out.result)
     return out
 
 
@@ -207,7 +241,11 @@ TOOLS: dict[str, Tool] = {
         _search,
     ),
     "read_source": Tool("Read one source's text. argument: its URN.", _read_source),
-    "list_todos": Tool("Christian's open todos, most urgent first. argument: empty.", _list_todos),
+    "list_todos": Tool(
+        "Christian's open todos, most urgent first. argument: empty for all, or words or the "
+        "number of the todo he means. To act on one todo, always narrow it down.",
+        _list_todos,
+    ),
     "list_matters": Tool("Open matters (Vorgänge). argument: empty.", _list_matters),
     "get_matter": Tool("One matter with its items. argument: its URN.", _get_matter),
     "list_proposals": Tool(

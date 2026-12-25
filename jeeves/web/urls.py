@@ -32,6 +32,7 @@ urlpatterns = [
     path("chat/", chat.chat_page, name="chat"),
     path("chat/<int:pk>/", chat.chat_page, name="conversation"),
     path("chat/<int:pk>/verlauf/", chat.chat_thread, name="chat_thread"),
+    path("chat/aenderung/<int:pk>/<str:action>/", chat.chat_change, name="chat_change"),
     path("teile/kern/", views.live_core, name="live_core"),
     path("teile/autonomie/", views.live_autonomy, name="live_autonomy"),
     path("teile/laeuft/", views.live_running, name="live_running"),
