@@ -470,6 +470,14 @@ Contract tests that guard these rules are named after the rule
     a device and nothing caught up later; quiet hours hold and gather. The text is fixed phrases,
     never a title, subject, sender or amount (the person's todo title only if they switch it on);
     a failed push is never retried (ADR 0082).
+  - The chat in the app (ADR 0146) is a surface-independent service
+    (`jeeves.orchestration.chat`) on Jeeves' own step loop, one model call per job; its tools are
+    fixed in code, it has no web and no approval tool. Its history is working memory: never
+    indexed, no fact without confirmation, deleted after 90 days. Todos and matters are written
+    directly; once text the person did not write is in the prompt window, changing or completing
+    a todo needs a click. A target counts only if the person typed it, or code returned it in
+    this conversation or a rule set it. Approval is only the click on a tile in the app; another
+    surface (Telegram) only links there.
 - `api`, `mcp_server` and `web` contain no business logic; they call services.
 - The Jeeves MCP server (`/mcp`) needs an OAuth token of Jeeves' own authorization server; the
   token's user is the principal. It offers no tool to approve, accept skill drafts, change
