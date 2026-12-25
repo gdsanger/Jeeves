@@ -3,7 +3,7 @@
 {% block content %}
 <section class="card agenda">
   <h2>{% translate "Social-Posts" %}</h2>
-  <p class="muted small">{% blocktranslate %}Alle {{ days_min }} bis {{ days_max }} Tage schlage ich einen Post zu einem zufälligen Artikel deiner Homepage vor, den wir noch nicht hatten, mit eigenem Text je Kanal. Erst deine Freigabe veröffentlicht ihn, über Buffer. Der nächste Abstand zählt ab deiner Entscheidung.{% endblocktranslate %}</p>
+  <p class="muted small">{% blocktranslate %}Alle {{ days_min }} bis {{ days_max }} Tage schlage ich einen Post zu einem zufälligen Artikel deiner Homepage vor, den wir noch nicht hatten, mit eigenem Text je Kanal. Erst mit deiner Freigabe kommt er in die Buffer-Warteschlange, und Buffer veröffentlicht ihn zum nächsten freien Termin. Der nächste Abstand zählt ab deiner Entscheidung.{% endblocktranslate %}</p>
   {% if settings.enabled %}<p><span class="tag ok">{% translate "eingeschaltet" %}</span> {% if open_post %}{% translate "Der aktuelle Post ist noch offen." %}{% elif settings.exhausted %}{% translate "Alle Artikel sind schon verwendet. Sobald ein neuer dazukommt, geht es weiter." %}{% elif settings.next_on %}{% blocktranslate with d=settings.next_on|date:"d.m.Y" %}Nächster Vorschlag ab {{ d }}.{% endblocktranslate %}{% endif %}</p>{% else %}<p><span class="tag">{% translate "ausgeschaltet" %}</span></p>{% endif %}
   {% if articles %}<form method="post" action="{% url 'web:social_suggest' %}">{% csrf_token %}
     <p><label class="label" for="so-article">{% translate "Artikel für diesen Post" %}</label><br>
