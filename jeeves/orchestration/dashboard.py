@@ -42,7 +42,11 @@ def core(user) -> dict:
     held = tasks.filter(status=Task.Status.HELD).count()
     needs = Proposal.objects.filter(on_behalf_of=user, status__in=Proposal.OPEN).count()
     needs += open_notices(user).count()
-    done_today = tasks.filter(status=Task.Status.DONE, finished_at__gte=_today_start()).count()
+    done_today = (
+        tasks.filter(status=Task.Status.DONE, finished_at__gte=_today_start())
+        .exclude(kind=Task.Kind.CHAT)
+        .count()
+    )
     if paused:
         state = "paused"
     elif working:

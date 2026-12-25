@@ -38,6 +38,7 @@ INSTRUCTION_MAX = 4000
 
 JOB_RUN_TASK = "jeeves.orchestration.jobs.run_task"
 JOB_AGENT_STEP = "jeeves.orchestration.jobs.agent_step"
+JOB_CHAT_STEP = "jeeves.orchestration.jobs.chat_step"
 JOB_INDEX_UPLOAD = "jeeves.orchestration.jobs.index_upload"
 
 
@@ -210,6 +211,10 @@ def cancel(task: Task, *, by_user) -> Task:
         task.status = Task.Status.CANCELLED
         task.finished_at = timezone.now()
         task.save()
+        if task.kind == Task.Kind.CHAT:
+            from . import chat
+
+            chat.cancelled(task)
         audit.record(
             action="orchestration.task_cancelled",
             on_behalf_of=task.on_behalf_of,
@@ -289,6 +294,11 @@ def recover(now=None) -> int:
                 _interrupted(task, "interrupted")
             elif task.kind == Task.Kind.CAPABILITY:
                 _interrupted(task, "interrupted")
+            elif task.kind == Task.Kind.CHAT:
+                # Never restarted: the person can simply ask again (ADR 0146).
+                from . import chat
+
+                chat.fail(task, "interrupted")
             else:
                 _recover_skill_task(task)
     return touched

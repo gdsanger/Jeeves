@@ -46,6 +46,8 @@ class Task(models.Model):
         # Read-only code research with the Claude Agent SDK (ADR 0057); never writes.
         RESEARCH = "research", _("Code-Recherche")
         CAPABILITY = "capability", _("Fähigkeitsprüfung")
+        # One reply in the chat (ADR 0146); read only.
+        CHAT = "chat", _("Chat")
 
     class Origin(models.TextChoices):
         USER = "user", _("Christian")
@@ -163,7 +165,11 @@ class Suggestion(models.Model):
     kind = models.CharField(
         _("Art"),
         max_length=10,
-        choices=[(kind, kind.label) for kind in Task.Kind if kind != Task.Kind.CAPABILITY],
+        choices=[
+            (kind, kind.label)
+            for kind in Task.Kind
+            if kind not in (Task.Kind.CAPABILITY, Task.Kind.CHAT)
+        ],
     )
     name = models.CharField(_("Skill/Agent"), max_length=64)
     label = models.CharField(_("Vorschlag"), max_length=80)
@@ -2066,3 +2072,72 @@ class SocialPost(models.Model):
     @property
     def urn(self) -> URN:
         return URN("jeeves", "social-post", str(self.pk))
+
+
+class ChatConversation(models.Model):
+    """A conversation in the chat (ADR 0146). Working memory only: never indexed, and deleted
+    some days after its last message."""
+
+    title = models.CharField(_("Titel"), max_length=200)
+    on_behalf_of = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True, db_index=True)
+
+    class Meta:
+        verbose_name = _("Chat-Gespräch")
+        verbose_name_plural = _("Chat-Gespräche")
+        ordering = ["-updated_at", "-pk"]
+
+    def __str__(self) -> str:
+        return self.title
+
+    @property
+    def urn(self) -> URN:
+        return URN("jeeves", "conversation", str(self.pk))
+
+    @property
+    def busy(self) -> bool:
+        return self.messages.filter(status=ChatMessage.Status.WORKING).exists()
+
+
+class ChatMessage(models.Model):
+    """One message. A reply is created empty and filled by its task."""
+
+    class Role(models.TextChoices):
+        PERSON = "person", _("Du")
+        JEEVES = "jeeves", _("Jeeves")
+
+    class Status(models.TextChoices):
+        WORKING = "working", _("Jeeves arbeitet")
+        DONE = "done", _("Fertig")
+        FAILED = "failed", _("Fehlgeschlagen")
+
+    conversation = models.ForeignKey(
+        ChatConversation, on_delete=models.CASCADE, related_name="messages"
+    )
+    role = models.CharField(max_length=10, choices=Role.choices)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.DONE)
+    text = models.TextField(blank=True)
+    # A reply's tool steps: ``{"tool", "argument", "result", "refs"}``, and the decided one.
+    steps = models.JSONField(default=list, blank=True)
+    pending = models.JSONField(default=dict, blank=True)
+    # Links under a reply, ``{"urn", "label", "path"}``; only things a tool returned.
+    refs = models.JSONField(default=list, blank=True)
+    error_type = models.CharField(max_length=100, blank=True)
+    task_urn = models.CharField(max_length=200, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = _("Chat-Nachricht")
+        verbose_name_plural = _("Chat-Nachrichten")
+        ordering = ["pk"]
+
+    def __str__(self) -> str:
+        return f"{self.role} #{self.pk}"
+
+    @property
+    def urn(self) -> URN:
+        return URN("jeeves", "chatmessage", str(self.pk))

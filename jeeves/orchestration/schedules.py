@@ -158,6 +158,14 @@ SYSTEM = {
         "cron": None,
         "args": None,
     },
+    # Chat conversations past their retention (ADR 0146): a delete, no model call.
+    "jeeves:chat-retention": {
+        "func": "jeeves.orchestration.jobs.purge_chats",
+        "schedule_type": Schedule.HOURLY,
+        "minutes": None,
+        "cron": None,
+        "args": None,
+    },
     "jeeves:expire-proposals": {
         "func": "jeeves.orchestration.jobs.expire_proposals",
         "schedule_type": Schedule.HOURLY,

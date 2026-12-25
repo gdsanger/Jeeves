@@ -1,0 +1,19 @@
+{% extends "web/base.html" %}{% load i18n %}
+{% block title %}{% translate "Chat" %} · Jeeves{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>{% translate "Chat" %}{% if conversation %} · {{ conversation.title|truncatechars:60 }}{% endif %}</h2>
+  {% if not enabled %}<p class="why">{% translate "Der Chat ist ausgeschaltet." %}</p>{% else %}
+  {% if conversation %}{% include "web/_chat_thread.html" %}{% else %}<p class="muted">{% translate "Frag Jeeves nach Aufgaben, Vorgängen, Vorschlägen oder etwas aus dem Kontext. Ändern kann der Chat noch nichts." %}</p>{% endif %}
+  <form method="post" action="{% if conversation %}{% url 'web:conversation' conversation.pk %}{% else %}{% url 'web:chat' %}{% endif %}" class="chat-form">{% csrf_token %}
+    <textarea name="text" rows="3" maxlength="8000" required aria-label="{% translate 'Nachricht' %}" placeholder="{% translate 'Nachricht an Jeeves …' %}">{{ draft }}</textarea>
+    <div class="btns"><button class="btn primary">{% translate "Senden" %}</button>
+    {% if conversation %}<a class="btn" href="{% url 'web:chat' %}">{% translate "Neues Gespräch" %}</a>{% endif %}</div>
+  </form>
+  {% endif %}
+</section>
+{% if conversations %}<section class="card">
+  <h2>{% translate "Letzte Gespräche" %}</h2>
+  {% for c in conversations %}<div class="item"><a href="{% url 'web:conversation' c.pk %}">{{ c.title|truncatechars:80 }}</a> <span class="muted small">{{ c.updated_at|date:"d.m. H:i" }}</span></div>{% endfor %}
+</section>{% endif %}
+{% endblock %}

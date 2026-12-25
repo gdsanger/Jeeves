@@ -25,6 +25,7 @@ from . import (
     capability_assessments,
     capability_checks,
     casework,
+    chat,
     commitment_candidates,
     decisions,
     follow_ups,
@@ -80,6 +81,8 @@ def run_task(task_id: int) -> None:
             _run_skill_task(task)
         elif task.kind == Task.Kind.RESEARCH:
             _run_research_task(task)
+        elif task.kind == Task.Kind.CHAT:
+            _run_chat_step(task)
         elif task.kind == Task.Kind.CAPABILITY:
             if task.name == capability_assessments.NAME:
                 capability_assessments.run(task)
@@ -151,6 +154,30 @@ def _run_skill_task(task: Task) -> None:
     )
     # An unclear run about a mail or file is worked to its end (ADR 0101).
     casework.autostart(task, run)
+
+
+def _run_chat_step(task: Task) -> None:
+    try:
+        chat.run_step(task)
+    except TimeoutException:
+        chat.fail(task, "timeout")
+        raise
+    except Exception:
+        chat.fail(task, "step_failed")
+        raise
+
+
+def chat_step(task_id: int) -> None:
+    """The next job of a chat reply (ADR 0146): one tool or one model call."""
+    task = Task.objects.filter(pk=task_id, status=Task.Status.RUNNING).first()
+    if task is None:
+        return
+    with budget.job_scope(str(task.urn), background=False):
+        _run_chat_step(task)
+
+
+def purge_chats() -> None:
+    chat.purge()
 
 
 def _run_research_task(task: Task) -> None:

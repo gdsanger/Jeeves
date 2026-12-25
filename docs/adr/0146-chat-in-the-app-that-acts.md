@@ -36,7 +36,8 @@ same place. Telegram should be able to use the same service later.
   a message is being worked on.
 - Each message has a limit of steps and of cost. Budget, price, strict mode and audit apply as
   for any model call. Audit entries and logs hold no message text.
-- The tool list is fixed in code. Model and limits come from the chat's definition.
+- The tool list is fixed in code. Model and limits are settings (`JEEVES_CHAT_*`); an empty
+  model switches the chat off.
 
 ### What it may do
 
