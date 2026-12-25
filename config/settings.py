@@ -311,6 +311,17 @@ JEEVES_SKILLS_DIR = env("JEEVES_SKILLS_DIR", default=str(BASE_DIR / "skills"))
 # not offered, not run and not chosen by an agent; its files stay in the repository.
 JEEVES_SKILLS_DISABLED = env.list("JEEVES_SKILLS_DISABLED", default=[])
 JEEVES_AGENTS_DIR = env("JEEVES_AGENTS_DIR", default=str(BASE_DIR / "agents"))
+# The chat (ADR 0146): its model, and per message the tool steps and the cost limit. An empty
+# model switches the chat off.
+JEEVES_CHAT_PROVIDER = env("JEEVES_CHAT_PROVIDER", default="anthropic")
+JEEVES_CHAT_MODEL = env("JEEVES_CHAT_MODEL", default="claude-sonnet-5-5")
+JEEVES_CHAT_EFFORT = env("JEEVES_CHAT_EFFORT", default="low")
+JEEVES_CHAT_MAX_TOKENS = env.int("JEEVES_CHAT_MAX_TOKENS", default=4096)
+JEEVES_CHAT_MAX_STEPS = env.int("JEEVES_CHAT_MAX_STEPS", default=6)
+JEEVES_CHAT_COST_LIMIT_EUR = env.float("JEEVES_CHAT_COST_LIMIT_EUR", default=0.30)
+# Messages of the current conversation the model sees, and days a conversation is kept.
+JEEVES_CHAT_WINDOW = env.int("JEEVES_CHAT_WINDOW", default=20)
+JEEVES_CHAT_RETENTION_DAYS = env.int("JEEVES_CHAT_RETENTION_DAYS", default=90)
 # Skill that orders upload suggestions (ADR 0027); empty disables ranking.
 JEEVES_SUGGESTION_SKILL = env("JEEVES_SUGGESTION_SKILL", default="suggest-skills")
 # How long the dock waits for Jeeves to read and rank an upload before it shows the offers

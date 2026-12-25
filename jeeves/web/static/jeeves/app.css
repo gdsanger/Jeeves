@@ -339,3 +339,6 @@ form.pin{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;margin:4p
 .capture .send .btn{width:100%;min-height:52px;font-size:17px}
 .capture .restored{border-left:3px solid var(--warn,#e0a34a);padding-left:8px}
 .capture [data-matter-only][hidden]{display:none}
+
+/* Chat (ADR 0146) */
+.chat-form{margin-top:12px}.chat-form textarea{min-height:84px;margin-bottom:8px;font:inherit}

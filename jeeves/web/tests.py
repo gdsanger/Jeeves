@@ -855,12 +855,13 @@ class NavigationTests(TestCase):
         html = self.client.get(url).content.decode()
         return html[html.index('<nav id="main-nav"') : html.index("</nav>")]
 
-    def test_top_level_holds_seven_entries(self):
+    def test_top_level_entries(self):
         nav = self.nav(reverse("web:home"))
         top = re.findall(r"\n  <a [^>]*>([^<]+)</a>|<summary[^>]*>([^<]+)</summary>", nav)
         labels = [a or b for a, b in top]
         self.assertEqual(
-            labels, ["Übersicht", "Aufgaben", "Vorgänge", "Support", "Kontext", "Einstellungen"]
+            labels,
+            ["Übersicht", "Chat", "Aufgaben", "Vorgänge", "Support", "Kontext", "Einstellungen"],
         )
 
     def test_groups_hold_their_pages_and_mark_the_current_one(self):

@@ -120,9 +120,11 @@ def completed(user, limit: int = 8) -> dict:
                 "path": reverse("web:proposal", args=[p.pk]),
             }
         )
-    tasks_done = Task.objects.filter(
-        on_behalf_of=user, status=Task.Status.DONE, finished_at__gte=start
-    ).count()
+    tasks_done = (
+        Task.objects.filter(on_behalf_of=user, status=Task.Status.DONE, finished_at__gte=start)
+        .exclude(kind=Task.Kind.CHAT)
+        .count()
+    )
     rows.sort(key=lambda r: r["at"], reverse=True)
     return {"rows": rows[:limit], "count": len(rows), "tasks_done": tasks_done}
 

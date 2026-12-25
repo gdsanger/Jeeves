@@ -1,6 +1,7 @@
-{% load i18n %}{# Main navigation: seven entries, two of them groups. nav.js closes open groups; on a phone the whole list folds behind the menu button. #}
+{% load i18n %}{# Main navigation: eight entries, two of them groups. nav.js closes open groups; on a phone the whole list folds behind the menu button. #}
 <nav id="main-nav" aria-label="{% translate 'Hauptnavigation' %}">
   <a href="{% url 'web:home' %}" class="{% if nav == 'home' %}on{% endif %}">{% translate "Übersicht" %}</a>
+  <a href="{% url 'web:chat' %}" class="{% if nav == 'chat' %}on{% endif %}">{% translate "Chat" %}</a>
   <a href="{% url 'web:todos' %}" class="{% if nav == 'todos' %}on{% endif %}">{% translate "Aufgaben" %}</a>
   <a href="{% url 'web:matters' %}" class="{% if nav == 'matters' %}on{% endif %}">{% translate "Vorgänge" %}</a>
   <a href="{% url 'web:support_cases' %}" class="{% if nav == 'support' %}on{% endif %}">{% translate "Support" %}</a>

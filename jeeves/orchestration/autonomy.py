@@ -100,7 +100,9 @@ def cases(user, since) -> list[Case]:
             on_behalf_of=user,
             status__in=(Task.Status.DONE, Task.Status.FAILED),
             finished_at__gte=since,
-        ).exclude(
+        )
+        .exclude(kind=Task.Kind.CHAT)
+        .exclude(
             followup__in=(
                 Task.Followup.RANK_SUGGESTIONS,
                 Task.Followup.READ_UPLOAD,
