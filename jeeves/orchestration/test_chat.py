@@ -31,10 +31,28 @@ def decision(action="answer", argument="", text="", refs=()):
     return json.dumps({"action": action, "argument": argument, "text": text, "refs": list(refs)})
 
 
+class ChatHelpers:
+    """Send one message and run everything it starts."""
+
+    def ask(self, text, answers, conversation=None):
+        provider = SequenceProvider(answers)
+        with override_provider("fake", provider), Jobs(self) as jobs:
+            with self.captureOnCommitCallbacks(execute=True):
+                conversation = chat.send(text, by_user=self.user, conversation=conversation)
+            jobs.drain()
+        return conversation, conversation.messages.last(), provider
+
+    def act(self, tool, conversation=None, **arguments):
+        """One message in which the model names one change."""
+        return self.ask(
+            "Mach das", [decision(tool, json.dumps(arguments)), decision(text="ok")], conversation
+        )
+
+
 @override_settings(
     JEEVES_CHAT_PROVIDER="fake", JEEVES_CHAT_MODEL="fake-model", JEEVES_EMBEDDINGS_MODEL=""
 )
-class ChatTests(TestCase):
+class ChatTests(ChatHelpers, TestCase):
     def setUp(self):
         self.user = get_user_model().objects.create_user("christian", password="pw")
         ModelPrice.objects.create(
@@ -47,14 +65,6 @@ class ChatTests(TestCase):
 
     def todo(self, title="Angebot schreiben", **kwargs):
         return Todo.objects.create(text=title, title=title, on_behalf_of=self.user, **kwargs)
-
-    def ask(self, text, answers, conversation=None):
-        provider = SequenceProvider(answers)
-        with override_provider("fake", provider), Jobs(self) as jobs:
-            with self.captureOnCommitCallbacks(execute=True):
-                conversation = chat.send(text, by_user=self.user, conversation=conversation)
-            jobs.drain()
-        return conversation, conversation.messages.last(), provider
 
     def test_a_tool_step_and_an_answer_take_one_model_call_per_job(self):
         todo = self.todo()
@@ -197,12 +207,6 @@ class ChatTests(TestCase):
             chat.send("Hallo", by_user=self.user)
 
     # Changes (step 2) ------------------------------------------------------------------------
-
-    def act(self, tool, conversation=None, **arguments):
-        """One message in which the model names one change."""
-        return self.ask(
-            "Mach das", [decision(tool, json.dumps(arguments)), decision(text="ok")], conversation
-        )
 
     def looked_up(self, todo):
         conversation, _, _ = self.ask(

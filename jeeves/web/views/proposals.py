@@ -42,7 +42,7 @@ from jeeves.orchestration import house as home_assistant
 from jeeves.orchestration import service as orchestration
 from jeeves.orchestration import unclear as unclear_proposals
 from jeeves.orchestration import uploads as upload_hand_on
-from jeeves.orchestration.models import Notice, SupportCase
+from jeeves.orchestration.models import ChatConversation, Notice, SupportCase
 from jeeves.skills.models import SkillRun
 
 from .common import TODO_PROBLEMS, _offer_problem, _own_proposals, _report
@@ -57,6 +57,17 @@ def _improvement_handoff(proposal) -> bool:
     return proposal.skill == improvement_issues.SKILL or improvement_agents.is_agent_skill(
         proposal.skill
     )
+
+
+def _back(request, pk: int, *, inbox: bool = False):
+    """After a decision: back to the chat whose tile was clicked (ADR 0146), else the page."""
+    chat = request.POST.get("chat", "")
+    if (
+        chat.isdigit()
+        and ChatConversation.objects.filter(pk=int(chat), on_behalf_of=request.user).exists()
+    ):
+        return redirect(f"{reverse('web:conversation', args=[int(chat)])}#vorschlag-{pk}")
+    return redirect("web:inbox") if inbox else redirect("web:proposal", pk=pk)
 
 
 def _improvement_of(proposal):
@@ -312,7 +323,7 @@ def proposal_approve(request, pk: int):
             messages.success(request, _("Freigegeben und ausgeführt."))
         else:
             messages.error(request, _("Freigegeben, aber eine Aktion ist fehlgeschlagen."))
-    return redirect("web:proposal", pk=pk)
+    return _back(request, pk)
 
 
 @login_required
@@ -325,7 +336,7 @@ def proposal_reject(request, pk: int):
         _report(request, exc)
     else:
         messages.success(request, _("Erledigt."))
-    return redirect("web:inbox")
+    return _back(request, pk, inbox=True)
 
 
 @login_required
@@ -458,7 +469,7 @@ def proposal_correct(request, pk: int):
     proposal = get_object_or_404(_own_proposals(request), pk=pk)
     if _improvement_handoff(proposal):
         messages.error(request, _("Bearbeite den Text am Verbesserungsvorschlag."))
-        return redirect("web:proposal", pk=pk)
+        return _back(request, pk)
     try:
         index = int(request.POST.get("action_index", ""))
         arguments = json.loads(request.POST.get("arguments", ""))
@@ -466,14 +477,14 @@ def proposal_correct(request, pk: int):
             raise ValueError
     except ValueError:
         messages.error(request, _("Die Korrektur ist kein gültiges JSON-Objekt."))
-        return redirect("web:proposal", pk=pk)
+        return _back(request, pk)
     try:
         approvals.correct(proposal, by_user=request.user, action_index=index, arguments=arguments)
     except approvals.ProposalError as exc:
         _report(request, exc)
     else:
         messages.success(request, _("Korrektur gespeichert. Bitte jetzt freigeben."))
-    return redirect("web:proposal", pk=pk)
+    return _back(request, pk)
 
 
 @login_required
@@ -513,7 +524,7 @@ def proposal_mail_body(request, pk: int):
             )
     except approvals.ProposalError as exc:
         _report(request, exc)
-        return redirect("web:proposal", pk=pk)
+        return _back(request, pk)
     if "approve" not in request.POST:
         messages.success(
             request,
@@ -525,7 +536,7 @@ def proposal_mail_body(request, pk: int):
         messages.success(request, _("Freigegeben und ausgeführt."))
     else:
         messages.error(request, _("Freigegeben, aber eine Aktion ist fehlgeschlagen."))
-    return redirect("web:proposal", pk=pk)
+    return _back(request, pk)
 
 
 @login_required
@@ -570,7 +581,7 @@ def proposal_files(request, pk: int):
             messages.success(request, _("Angehängt. Bitte jetzt prüfen und freigeben."))
     except approvals.ProposalError as exc:
         _report(request, exc)
-    return redirect("web:proposal", pk=pk)
+    return _back(request, pk)
 
 
 @login_required

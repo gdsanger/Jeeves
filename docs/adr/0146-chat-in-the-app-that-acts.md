@@ -45,8 +45,14 @@ same place. Telegram should be able to use the same service later.
 - Directly, without approval: capture a todo, change it, set its follow-up day, mark it done,
   create a matter and add items to it. Code shows each change under the reply, with a link. A
   description is only added to, never replaced.
-- Skills and agents start as ordinary tasks. Their proposals follow the rules, so category A runs
-  by rule and everything else waits for approval. `Task.chosen` is never set by the chat.
+- Skills start as ordinary tasks, on an item of the conversation (mail, file, matter, open todo):
+  exactly those declared for it (`suggest_for`), plus analysing a mail again with the mail butler,
+  the only agent. Code builds the inputs. The hint is what the person typed (the last messages),
+  never the model's wording, because the conversation may hold foreign text. Their proposals
+  follow the rules, so category A runs by rule and everything else waits for approval.
+  `Task.chosen` is never set by the chat.
+- Handing a todo to a skill takes it off the open list, so in a marked conversation it needs a
+  click like any change of a todo.
 - A mail goes only through `jeeves.orchestration.outgoing_mail` (category C, ADR 0074).
 - The case worker is not a chat tool; it stays a click (ADR 0101, ADR 0104).
 - No web access in the first version: private data and raw pages do not share a prompt.
@@ -78,16 +84,23 @@ only if
 
 and checks this itself. Otherwise the chat offers the candidates code knows as buttons, or asks.
 A todo or matter to be changed must likewise be one code returned in this conversation. An
-address found only in foreign text is offered as a button, never taken.
+address found only in foreign text is offered as a button, never taken. The button sends the
+address as the person's own message.
+
+For a mail this means: the recipient is typed by the person or one of their contacts that
+`find_address` returned (people and organizations, ADR 0125); people they only exchanged mail with
+are offered as buttons and not shown to the model. The mailbox is the mail's own, one the person
+named (address or context label) or the one of a matter's labels; else the mailboxes are offered.
 
 ### Approval tiles
 
 - A proposal made from the chat appears as a tile with "Freigeben" and "Ändern". Only the click
   approves, through `jeeves.approvals` with the proposal's fingerprint. No text does, and the
   chat has no approval tool. The proposal stays in the inbox as usual; both show one state.
-- "Ändern" opens the same correction fields as the proposal page (a mail body through its
-  editor, ADR 0073). The person can also ask for a new version in words: it replaces the old
-  proposal, which closes only once the new one exists and is not counted as a rejection.
+- The tile holds the same correction fields as the proposal page (a mail body in its editor,
+  ADR 0073). The person can also ask for a new version in words: it replaces the old
+  proposal, which closes only once the new one exists (`approvals.supersede`, status folded) and is not
+  counted as a rejection. An unclear new version replaces nothing.
 
 ### Telegram later
 

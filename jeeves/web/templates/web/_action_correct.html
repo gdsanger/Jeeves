@@ -1,0 +1,7 @@
+{% load i18n jeeves_text %}<details><summary class="muted small">{% translate "Korrigieren" %}</summary>
+  <form method="post" action="{% url 'web:proposal_correct' proposal.pk %}">{% csrf_token %}
+    {% if conversation %}<input type="hidden" name="chat" value="{{ conversation.pk }}">{% endif %}<input type="hidden" name="action_index" value="{{ index }}">
+    <textarea name="arguments">{{ action.arguments_json }}</textarea>
+    <p><button class="btn">{% translate "Korrektur speichern" %}</button></p>
+  </form>
+</details>

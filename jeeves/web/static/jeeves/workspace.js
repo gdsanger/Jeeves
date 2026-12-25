@@ -58,6 +58,7 @@
   });
 
   function dirty(root) {
+    if (root.querySelector("[data-mail-editor][data-dirty='1']")) return true;
     var fields = root.querySelectorAll("input, textarea, select");
     for (var i = 0; i < fields.length; i++) {
       var f = fields[i];

@@ -287,13 +287,18 @@ def _parts(address: str, name: str = "") -> set[str]:
 
 
 def recipient_candidates(todo: Todo) -> list[dict]:
-    """Addresses a mail about this todo might go to, for the person to pick from.
+    """Addresses a mail about this todo might go to, for the person to pick from."""
+    return address_candidates(f"{todo.title}\n{todo.text}\n{todo.description}")
 
-    Found by code, never by a model: a capitalised word of the todo (title, text, description)
+
+def address_candidates(text: str) -> list[dict]:
+    """Known correspondents a capitalised word of ``text`` names.
+
+    Found by code, never by a model: a capitalised word of the text
     that is part of a known correspondent's address or name, from received and sent mail. Own
     mailboxes are left out. Only an offer: the recipient is what the person picks.
     """
-    names = _names(f"{todo.title}\n{todo.text}\n{todo.description}")
+    names = _names(text)
     if not names:
         return []
     own = {a.lower() for a in Mailbox.objects.values_list("address", flat=True)}

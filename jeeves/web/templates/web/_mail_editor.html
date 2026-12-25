@@ -1,0 +1,33 @@
+{% load i18n jeeves_text %}<form method="post" action="{% url 'web:proposal_mail_body' proposal.pk %}" enctype="multipart/form-data" class="mail-editor-form">{% csrf_token %}
+  {% if conversation %}<input type="hidden" name="chat" value="{{ conversation.pk }}">{% endif %}<input type="hidden" name="action_index" value="{{ index }}">
+  <input type="hidden" name="fingerprint" value="{{ proposal.fingerprint }}">
+  <input type="hidden" name="html" value="">
+  <span class="label">{% translate "Mailtext" %}</span>
+  <div class="mail-editor">
+    <div class="mail-toolbar" role="toolbar" aria-label="{% translate 'Formatierung' %}">
+      <button type="button" class="btn" data-cmd="bold" title="{% translate 'Fett' %}"><b>F</b></button>
+      <button type="button" class="btn" data-cmd="italic" title="{% translate 'Kursiv' %}"><i>K</i></button>
+      <button type="button" class="btn" data-cmd="underline" title="{% translate 'Unterstrichen' %}"><u>U</u></button>
+      <button type="button" class="btn" data-cmd="insertUnorderedList" title="{% translate 'Aufzählung' %}">• {% translate "Liste" %}</button>
+      <button type="button" class="btn" data-cmd="insertOrderedList" title="{% translate 'Nummerierung' %}">1. {% translate "Liste" %}</button>
+      <button type="button" class="btn" data-cmd="formatBlock" data-value="blockquote" title="{% translate 'Zitat' %}">„“</button>
+      <button type="button" class="btn" data-cmd="createLink" title="{% translate 'Link' %}" data-prompt="{% translate 'Adresse des Links (https://… oder mailto:…)' %}">{% translate "Link" %}</button>
+      <button type="button" class="btn" data-cmd="removeFormat" title="{% translate 'Formatierung entfernen' %}">{% translate "Ohne Format" %}</button>
+    </div>
+    <div class="mail-body" contenteditable="true" role="textbox" aria-multiline="true" data-mail-editor>{{ action.mail_body|mail_html }}</div>
+  </div>
+  <p class="muted small">{% translate "Genau dieser Text geht raus, darunter hängt Jeeves die Signatur des Postfachs an. Erlaubt sind einfache Formatierungen; alles andere entfernt Jeeves beim Speichern." %}</p>
+  {% if action.can_attach %}
+  <p class="btns mail-files-pick">
+    <span class="label">{% translate "Dateien anhängen" %}</span>
+    <input type="file" name="files" multiple>
+    <button class="btn" formaction="{% url 'web:proposal_files' proposal.pk %}" formnovalidate>{% translate "Anhängen" %}</button>
+  </p>
+  <p class="muted small">{% translate "Bis zu 10 Dateien, zusammen höchstens etwa 3 MB. Gewählte Dateien gehen auch bei „Speichern und freigeben“ mit." %}</p>
+  {% endif %}
+  <p class="btns">
+    <input type="text" name="note" placeholder="{% translate 'Notiz (optional)' %}" style="max-width:280px">
+    {% if not kigis_send %}<button class="btn ok" name="approve" value="1">{% translate "Speichern und freigeben" %}</button>{% endif %}
+    <button class="btn" name="save" value="1">{% translate "Nur Mailtext speichern" %}</button>
+  </p>
+</form>

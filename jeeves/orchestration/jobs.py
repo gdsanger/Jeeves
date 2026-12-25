@@ -26,6 +26,7 @@ from . import (
     capability_checks,
     casework,
     chat,
+    chat_runs,
     commitment_candidates,
     decisions,
     follow_ups,
@@ -152,6 +153,7 @@ def _run_skill_task(task: Task) -> None:
         if failed
         else "",
     )
+    chat_runs.replace_revised(task)
     # An unclear run about a mail or file is worked to its end (ADR 0101).
     casework.autostart(task, run)
 

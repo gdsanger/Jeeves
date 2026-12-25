@@ -4,7 +4,7 @@
 <section class="card">
   <h2>{% translate "Chat" %}{% if conversation %} · {{ conversation.title|truncatechars:60 }}{% endif %}</h2>
   {% if not enabled %}<p class="why">{% translate "Der Chat ist ausgeschaltet." %}</p>{% else %}
-  {% if conversation %}{% include "web/_chat_thread.html" %}{% else %}<p class="muted">{% translate "Frag Jeeves nach Aufgaben, Vorgängen, Vorschlägen oder etwas aus dem Kontext. Er legt auch Aufgaben und Vorgänge an, ändert Aufgaben und hakt sie ab." %}</p>{% endif %}
+  {% if conversation %}{% include "web/_chat_thread.html" %}{% else %}<p class="muted">{% translate "Frag Jeeves nach Aufgaben, Vorgängen, Vorschlägen oder etwas aus dem Kontext. Er legt auch Aufgaben und Vorgänge an, ändert Aufgaben und hakt sie ab, startet Skills und bereitet Mails vor. Was nach außen geht, gibst du hier frei." %}</p>{% endif %}
   <form method="post" action="{% if conversation %}{% url 'web:conversation' conversation.pk %}{% else %}{% url 'web:chat' %}{% endif %}" class="chat-form">{% csrf_token %}
     <textarea name="text" rows="3" maxlength="8000" required aria-label="{% translate 'Nachricht' %}" placeholder="{% translate 'Nachricht an Jeeves …' %}">{{ draft }}</textarea>
     <div class="btns"><button class="btn primary">{% translate "Senden" %}</button>

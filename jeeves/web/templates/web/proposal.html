@@ -160,39 +160,7 @@
     </div>
     {% endif %}
     {% if action.mail_body and proposal.status == "pending" %}
-    <form method="post" action="{% url 'web:proposal_mail_body' proposal.pk %}" enctype="multipart/form-data" class="mail-editor-form">{% csrf_token %}
-      <input type="hidden" name="action_index" value="{{ forloop.counter0 }}">
-      <input type="hidden" name="fingerprint" value="{{ proposal.fingerprint }}">
-      <input type="hidden" name="html" value="">
-      <span class="label">{% translate "Mailtext" %}</span>
-      <div class="mail-editor">
-        <div class="mail-toolbar" role="toolbar" aria-label="{% translate 'Formatierung' %}">
-          <button type="button" class="btn" data-cmd="bold" title="{% translate 'Fett' %}"><b>F</b></button>
-          <button type="button" class="btn" data-cmd="italic" title="{% translate 'Kursiv' %}"><i>K</i></button>
-          <button type="button" class="btn" data-cmd="underline" title="{% translate 'Unterstrichen' %}"><u>U</u></button>
-          <button type="button" class="btn" data-cmd="insertUnorderedList" title="{% translate 'Aufzählung' %}">• {% translate "Liste" %}</button>
-          <button type="button" class="btn" data-cmd="insertOrderedList" title="{% translate 'Nummerierung' %}">1. {% translate "Liste" %}</button>
-          <button type="button" class="btn" data-cmd="formatBlock" data-value="blockquote" title="{% translate 'Zitat' %}">„“</button>
-          <button type="button" class="btn" data-cmd="createLink" title="{% translate 'Link' %}" data-prompt="{% translate 'Adresse des Links (https://… oder mailto:…)' %}">{% translate "Link" %}</button>
-          <button type="button" class="btn" data-cmd="removeFormat" title="{% translate 'Formatierung entfernen' %}">{% translate "Ohne Format" %}</button>
-        </div>
-        <div class="mail-body" contenteditable="true" role="textbox" aria-multiline="true" data-mail-editor>{{ action.mail_body|mail_html }}</div>
-      </div>
-      <p class="muted small">{% translate "Genau dieser Text geht raus, darunter hängt Jeeves die Signatur des Postfachs an. Erlaubt sind einfache Formatierungen; alles andere entfernt Jeeves beim Speichern." %}</p>
-      {% if action.can_attach %}
-      <p class="btns mail-files-pick">
-        <span class="label">{% translate "Dateien anhängen" %}</span>
-        <input type="file" name="files" multiple>
-        <button class="btn" formaction="{% url 'web:proposal_files' proposal.pk %}" formnovalidate>{% translate "Anhängen" %}</button>
-      </p>
-      <p class="muted small">{% translate "Bis zu 10 Dateien, zusammen höchstens etwa 3 MB. Gewählte Dateien gehen auch bei „Speichern und freigeben“ mit." %}</p>
-      {% endif %}
-      <p class="btns">
-        <input type="text" name="note" placeholder="{% translate 'Notiz (optional)' %}" style="max-width:280px">
-        {% if not kigis_send %}<button class="btn ok" name="approve" value="1">{% translate "Speichern und freigeben" %}</button>{% endif %}
-        <button class="btn" name="save" value="1">{% translate "Nur Mailtext speichern" %}</button>
-      </p>
-    </form>
+    {% include "web/_mail_editor.html" with index=forloop.counter0 %}
     {% elif action.mail_body %}
     <span class="label">{% translate "Mailtext" %}</span>
     <div class="mail-body readonly">{{ action.mail_body|mail_html }}</div>
@@ -211,13 +179,7 @@
     {% elif action.mail_body %}<details><summary class="muted small">{% translate "Technische Daten der Aktion" %}</summary><pre>{{ action.arguments_json }}</pre></details>{% else %}<pre>{{ action.arguments_json }}</pre>{% endif %}
     {% if action.execution %}<span class="tag status-{{ action.execution.status }}">{{ action.execution.get_status_display }}</span> <span class="muted small">{{ action.execution.error_type }}</span>{% endif %}
     {% if proposal.status == "pending" and not improvement_issue %}
-    <details><summary class="muted small">{% translate "Korrigieren" %}</summary>
-      <form method="post" action="{% url 'web:proposal_correct' proposal.pk %}">{% csrf_token %}
-        <input type="hidden" name="action_index" value="{{ forloop.counter0 }}">
-        <textarea name="arguments">{{ action.arguments_json }}</textarea>
-        <p><button class="btn">{% translate "Korrektur speichern" %}</button></p>
-      </form>
-    </details>
+    {% include "web/_action_correct.html" with index=forloop.counter0 %}
     {% endif %}
   </div>
   {% empty %}<p class="muted">{% if proposal.status == "unclear" %}{% translate "Keine Aktionen. Jeeves war sich nicht sicher. Unter „Wie weiter?“ kannst du es erneut versuchen lassen, eine Aufgabe daraus machen oder die Mail bzw. Datei anders weitergeben; „Erledigt“, wenn du dich selbst darum gekümmert hast, „Verwerfen“, wenn nichts zu tun war." %}{% else %}{% translate "Keine Aktionen." %}{% endif %}</p>{% endfor %}

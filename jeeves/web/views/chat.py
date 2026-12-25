@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.http import Http404
@@ -10,8 +12,10 @@ from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from jeeves.orchestration import chat, chat_changes
-from jeeves.orchestration.models import ChatChange, ChatConversation
+from jeeves.approvals import service as approvals
+from jeeves.approvals.models import Proposal
+from jeeves.orchestration import chat, chat_changes, chat_runs, outgoing_mail
+from jeeves.orchestration.models import ChatChange, ChatConversation, Task
 
 PROBLEMS = {
     "disabled": gettext_lazy("Der Chat ist ausgeschaltet."),
@@ -31,9 +35,48 @@ REPLY_PROBLEMS = {
 }
 
 
+def _tile(proposal: Proposal) -> dict:
+    """A proposal as a tile: the same actions, fields and forms as on its own page."""
+    actions = [
+        {
+            **action,
+            "arguments_json": json.dumps(action.get("arguments", {}), ensure_ascii=False, indent=2),
+            "shown_arguments": [
+                (k, v if isinstance(v, str) else json.dumps(v, ensure_ascii=False))
+                for k, v in (action.get("arguments") or {}).items()
+            ],
+            "mail_body": approvals.mail_body_html(action),
+            "can_attach": approvals.can_attach(action),
+            "attachments": approvals.mail_attachments(action),
+        }
+        for action in proposal.actions
+    ]
+    return {
+        "proposal": proposal,
+        "actions": actions,
+        "open": proposal.status in Proposal.OPEN,
+        "failed": proposal.status == Proposal.Status.FAILED,
+        "replaced": proposal.status == Proposal.Status.FOLDED,
+        "mail": outgoing_mail.send_view(proposal),
+        "has_mail_editor": any(a["mail_body"] for a in actions),
+        "limits": approvals.limits_reached(proposal),
+    }
+
+
+def _change(change: ChatChange) -> dict:
+    task, proposals = chat_runs.outcome_of(change)
+    return {
+        "change": change,
+        "headline": chat_changes.headline(change),
+        "details": chat_changes.details(change),
+        "task": task,
+        "proposals": [_tile(p) for p in proposals],
+    }
+
+
 def _thread(conversation) -> dict:
     rows = []
-    working = False
+    working = running = False
     found = conversation.messages.prefetch_related("changes") if conversation else []
     for message in found:
         working = working or message.status == message.Status.WORKING
@@ -43,16 +86,10 @@ def _thread(conversation) -> dict:
                 message.error_type,
                 _("Das hat nicht geklappt (%(code)s).") % {"code": message.error_type},
             )
-        changes = [
-            {
-                "change": c,
-                "headline": chat_changes.headline(c),
-                "details": chat_changes.details(c),
-            }
-            for c in message.changes.all()
-        ]
+        changes = [_change(c) for c in message.changes.all()]
+        running = running or any(c["task"] and c["task"].status in Task.OPEN for c in changes)
         rows.append({"message": message, "problem": problem, "changes": changes})
-    return {"conversation": conversation, "rows": rows, "working": working}
+    return {"conversation": conversation, "rows": rows, "working": working, "running": running}
 
 
 def _own(request, pk: int) -> ChatConversation:

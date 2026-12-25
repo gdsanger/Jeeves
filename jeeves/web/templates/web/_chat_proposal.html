@@ -1,0 +1,23 @@
+{% load i18n jeeves_text %}{% with proposal=p.proposal %}<div class="chat-change{% if p.open %} waiting{% endif %}" id="vorschlag-{{ proposal.pk }}">
+  <div class="t"><a href="{% url 'web:proposal' proposal.pk %}">{{ proposal.title }}</a> <span class="tag cat-{{ proposal.category }}">{{ proposal.category }}</span> <span class="tag status-{{ proposal.status }}">{% if p.replaced %}{% translate "Durch eine neue Fassung ersetzt" %}{% else %}{{ proposal.get_status_display }}{% endif %}</span></div>
+  {% if p.open %}
+  <div class="s">{{ proposal.summary }}</div>
+  {% if p.limits %}<p class="why">{% blocktranslate with names=p.limits|join:", " %}Das Tageslimit für Schreibaufrufe ist erreicht: {{ names }}.{% endblocktranslate %}</p>{% endif %}
+  {% if p.mail %}
+  <div class="field"><span class="label">{% translate "Von" %}</span> <span class="value">{{ p.mail.from }}</span></div>
+  <div class="field"><span class="label">{% translate "An" %}</span> <span class="value">{{ p.mail.to }}</span></div>
+  <div class="field"><span class="label">{% translate "Betreff" %}</span> <span class="value">{{ p.mail.subject|default:"–" }}</span></div>
+  {% endif %}
+  {% for action in p.actions %}
+  {% if not p.mail %}<div class="s muted small">{{ action.name }} · {{ action.connection }}/{{ action.tool }}</div>
+  {% for key, value in action.shown_arguments %}<div class="field"><span class="label">{{ key }}</span> <span class="value">{{ value|linebreaksbr }}</span></div>{% endfor %}{% endif %}
+  {% for file in action.attachments %}<span class="tag">📎 {{ file.name }}</span> {% endfor %}
+  {% if proposal.status == "pending" %}{% if action.mail_body %}{% include "web/_mail_editor.html" with index=forloop.counter0 %}{% else %}{% include "web/_action_correct.html" with index=forloop.counter0 %}{% endif %}{% endif %}
+  {% endfor %}
+  {% if proposal.status == "pending" %}<form method="post" class="btns">{% csrf_token %}
+    <input type="hidden" name="chat" value="{{ conversation.pk }}"><input type="hidden" name="fingerprint" value="{{ proposal.fingerprint }}">
+    {% if not p.has_mail_editor %}<button class="btn ok" formaction="{% url 'web:proposal_approve' proposal.pk %}">{% translate "Freigeben" %}</button>{% endif %}
+    <button class="btn no" formaction="{% url 'web:proposal_reject' proposal.pk %}">{% translate "Ablehnen" %}</button>
+  </form>{% else %}<div class="btns"><a class="btn" href="{% url 'web:proposal' proposal.pk %}">{% translate "Ansehen und entscheiden" %}</a></div>{% endif %}
+  {% elif p.failed %}<p class="why">{% translate "Freigegeben, aber eine Aktion ist fehlgeschlagen." %}</p>{% endif %}
+</div>{% endwith %}
