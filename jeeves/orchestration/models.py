@@ -295,6 +295,9 @@ class Todo(models.Model):
     PRIORITIES = [(1, _("Hoch")), (2, _("Wichtig")), (3, _("Normal")), (4, _("Bei Gelegenheit"))]
 
     text = models.TextField(_("Erfasst"), max_length=4000)
+    # The text is what the person typed. ``False`` also means unknown: the text may come from a
+    # mail or another source, so the chat treats it as foreign (ADR 0146).
+    own_words = models.BooleanField(_("Selbst geschrieben"), default=False)
     title = models.CharField(_("Titel"), max_length=200)
     description = models.TextField(_("Beschreibung"), blank=True)
     priority = models.PositiveSmallIntegerField(_("Priorität"), choices=PRIORITIES, default=3)
@@ -2079,6 +2082,8 @@ class ChatConversation(models.Model):
     some days after its last message."""
 
     title = models.CharField(_("Titel"), max_length=200)
+    # Text the person did not write was read here. Stays set: a later reply can repeat it.
+    foreign = models.BooleanField(_("Fremder Text gelesen"), default=False)
     on_behalf_of = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
     )
@@ -2141,3 +2146,35 @@ class ChatMessage(models.Model):
     @property
     def urn(self) -> URN:
         return URN("jeeves", "chatmessage", str(self.pk))
+
+
+class ChatChange(models.Model):
+    """One change the chat made, or one that waits for the person's click (ADR 0146).
+
+    Only ``jeeves.orchestration.chat`` writes it. ``before`` is the todo as it was when the
+    change was prepared; a waiting change is stale if what it touches looks different by then."""
+
+    class Status(models.TextChoices):
+        WAITING = "waiting", _("Wartet auf dich")
+        DONE = "done", _("Ausgeführt")
+        DISMISSED = "dismissed", _("Verworfen")
+        STALE = "stale", _("Überholt")
+
+    message = models.ForeignKey(ChatMessage, on_delete=models.CASCADE, related_name="changes")
+    tool = models.CharField(max_length=30)
+    arguments = models.JSONField(default=dict)
+    before = models.JSONField(default=dict, blank=True)
+    target_urn = models.CharField(max_length=200)
+    label = models.CharField(max_length=200)
+    path = models.CharField(max_length=300)
+    status = models.CharField(max_length=10, choices=Status.choices)
+    created_at = models.DateTimeField(auto_now_add=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = _("Änderung aus dem Chat")
+        verbose_name_plural = _("Änderungen aus dem Chat")
+        ordering = ["pk"]
+
+    def __str__(self) -> str:
+        return f"{self.tool} #{self.pk} {self.status}"

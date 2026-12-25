@@ -79,15 +79,20 @@ def _index(todo: Todo) -> None:
     )
 
 
-def capture(text: str, *, by_user) -> Todo:
-    """Keep the text as a todo, offer the hand-overs and queue the qualification."""
+def capture(text: str, *, by_user, own_words: bool = False) -> Todo:
+    """Keep the text as a todo, offer the hand-overs and queue the qualification.
+
+    ``own_words``: the caller knows that the person typed the text (ADR 0146); a text built
+    from a mail, a file or another source is never marked so."""
     text = (text or "").strip()
     if not text:
         raise TodoError("A todo needs text.", reason="empty")
     if len(text) > TEXT_MAX:
         raise TodoError("The todo is too long.", reason="too_long")
     with transaction.atomic():
-        todo = Todo.objects.create(text=text, title=_first_line(text), on_behalf_of=by_user)
+        todo = Todo.objects.create(
+            text=text, title=_first_line(text), own_words=own_words, on_behalf_of=by_user
+        )
         _index(todo)
         audit.record(
             action="orchestration.todo_captured",

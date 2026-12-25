@@ -1339,7 +1339,11 @@ def todo_capture(request):
         messages.error(request, _("Die Aufgabe ist leer oder zu lang."))
         return redirect(back)
     try:
-        todos.capture(form.cleaned_data["text"], by_user=request.user)
+        todos.capture(
+            form.cleaned_data["text"],
+            by_user=request.user,
+            own_words=not request.POST.get("prefilled"),  # shared by another app
+        )
     except todos.TodoError as exc:
         messages.error(request, TODO_PROBLEMS.get(exc.reason, str(exc)))
     else:

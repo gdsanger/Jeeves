@@ -198,9 +198,11 @@ def submit(
     people=(),
     matter: Matter | None = None,
     matter_title: str = "",
+    typed: bool = False,
 ) -> tuple[Capture, bool]:
     """Create the one item of this capture. Returns ``(capture, created)``; ``created`` is
-    False when the id was used already (a retry), and then nothing is done again."""
+    False when the id was used already (a retry), and then nothing is done again. ``typed``: the
+    person wrote the text here; text another app shared is not their own words (ADR 0146)."""
     key = parse_id(capture_id)
     if key is None:
         raise CaptureError("Missing capture id.", reason="id")
@@ -247,6 +249,7 @@ def submit(
             people=people,
             matter=matter,
             matter_title=matter_title,
+            typed=typed,
         )
         capture.result_urn = result
         capture.save(update_fields=["result_urn"])
@@ -260,7 +263,9 @@ def submit(
     return capture, True
 
 
-def _create(capture, *, by_user, text, link, files, shared, due_on, people, matter, matter_title):
+def _create(
+    capture, *, by_user, text, link, files, shared, due_on, people, matter, matter_title, typed
+):
     kind = capture.kind
     if kind == Capture.Kind.MATTER:
         if matter is None:
@@ -281,7 +286,9 @@ def _create(capture, *, by_user, text, link, files, shared, due_on, people, matt
     if kind == Capture.Kind.TODO:
         body = _lines(text, link=link, people=people, names=names)
         try:
-            todo = todos.capture(body[:TEXT_MAX], by_user=by_user)
+            # File names, links and people are not the person's words.
+            own_words = typed and body.strip() == text.strip()
+            todo = todos.capture(body[:TEXT_MAX], by_user=by_user, own_words=own_words)
         except todos.TodoError as exc:
             raise CaptureError("Task refused.", reason=exc.reason) from exc
         if due_on:

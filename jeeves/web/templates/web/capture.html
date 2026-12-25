@@ -5,7 +5,7 @@
   <h2>{% translate "Schnell erfassen" %}</h2>
   <form method="post" action="{% url 'web:capture' %}" enctype="multipart/form-data" data-capture-form data-done="{{ request.GET.erfasst|default:'' }}">{% csrf_token %}
     {{ form.non_field_errors }}
-    {{ form.capture_id }}{{ form.shared }}
+    {{ form.capture_id }}{{ form.shared }}{{ form.prefilled }}
     <p class="restored small" data-restored hidden>{% translate "Nicht gesendeter Entwurf wiederhergestellt. Dateien bitte neu wählen; erneutes Senden legt nichts doppelt an." %}</p>
     <p>{{ form.text.errors }}<label for="{{ form.text.id_for_label }}">{{ form.text.label }}</label>
       {{ form.text }}</p>

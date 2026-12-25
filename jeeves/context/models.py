@@ -181,6 +181,7 @@ class MatterItem(models.Model):
         SENDER = "sender", _("Gleicher Absender")
         TOPIC = "topic", _("Ähnliches Thema")
         MCP = "mcp", _("Über Claude (MCP)")
+        CHAT = "chat", _("Über den Chat")
 
     matter = models.ForeignKey(Matter, on_delete=models.CASCADE, related_name="items")
     urn = models.CharField(max_length=200)

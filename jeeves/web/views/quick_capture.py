@@ -82,6 +82,8 @@ class CaptureForm(forms.Form):
         required=False,
         widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
     )
+    # Another app shared the text: the person did not write it.
+    prefilled = forms.BooleanField(required=False, widget=forms.HiddenInput)
     people = forms.CharField(
         label=gettext_lazy("Personen"),
         required=False,
@@ -128,6 +130,7 @@ def _initial(request, **extra) -> dict:
     }
     initial.update(extra)
     if initial["text"]:
+        initial["prefilled"] = True
         found = service.infer(initial["text"], today=timezone.localdate())
         initial["due_on"] = found["due_on"]
         initial["people"] = ", ".join(found["people"])
@@ -159,6 +162,7 @@ def capture_page(request):
             people=data["people"],
             matter=matter,
             matter_title=data["matter_title"],
+            typed=not data["prefilled"],
         )
     except service.CaptureError as exc:
         form.add_error(None, PROBLEMS.get(exc.reason, _("Das ging nicht.")))
@@ -206,6 +210,7 @@ def capture_share(request):
         "shared": ",".join(str(u.pk) for u in shared),
     }
     if initial["text"]:
+        initial["prefilled"] = True
         found = service.infer(initial["text"], today=timezone.localdate())
         initial["due_on"] = found["due_on"]
         initial["people"] = ", ".join(found["people"])

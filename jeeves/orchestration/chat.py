@@ -4,7 +4,12 @@ A conversation is working memory: never indexed, no source of facts, deleted som
 last message. A message of the person becomes one task; each of its jobs does one thing, so
 every job holds at most one model call: **decide** (``jeeves.agents.chat``) or run the read tool
 that was decided (``jeeves.orchestration.chat_tools``). Steps and cost per message are capped by
-code. The reply links only to things code returned while answering. Nothing is written.
+code. The reply links only to things code returned while answering.
+
+Changes to todos and matters (``jeeves.orchestration.chat_changes``) are stored as
+``ChatChange`` and written in the same transaction as the step, so none happens twice. Once the
+conversation holds text the person did not write (``foreign``, never cleared), a change of an
+existing todo only waits; ``decide_change`` runs it on the person's click in the app.
 """
 
 from __future__ import annotations
@@ -25,8 +30,8 @@ from jeeves.audit import service as audit
 from jeeves.audit.models import AuditEntry
 from jeeves.core.urn import URN, InvalidURN
 
-from . import chat_tools, service
-from .models import ChatConversation, ChatMessage, Task
+from . import chat_changes, chat_tools, service
+from .models import ChatChange, ChatConversation, ChatMessage, Task
 
 NAME = "chat"
 TEXT_MAX = 8_000
@@ -107,7 +112,9 @@ def _history(reply: ChatMessage) -> list[dict]:
             conversation=reply.conversation,
             status=ChatMessage.Status.DONE,
             pk__lt=reply.pk,
-        ).order_by("-pk")[: settings.JEEVES_CHAT_WINDOW]
+        )
+        .prefetch_related("changes")
+        .order_by("-pk")[: settings.JEEVES_CHAT_WINDOW]
     )
     window, used = [], 0
     for row in rows:
@@ -115,7 +122,15 @@ def _history(reply: ChatMessage) -> list[dict]:
         if window and used > HISTORY_CHARS:
             break
         role = "christian" if row.role == ChatMessage.Role.PERSON else "jeeves"
-        window.append({"role": role, "text": row.text[:HISTORY_CHARS]})
+        entry: dict = {"role": role, "text": row.text[:HISTORY_CHARS]}
+        if row.refs:
+            entry["refs"] = [{"urn": r["urn"], "label": r["label"]} for r in row.refs]
+        changes = [
+            {"tool": c.tool, "urn": c.target_urn, "status": c.status} for c in row.changes.all()
+        ]
+        if changes:
+            entry["changes"] = changes
+        window.append(entry)
     return window[::-1]
 
 
@@ -184,9 +199,120 @@ def run_step(task: Task) -> None:
     service._enqueue(service.JOB_CHAT_STEP, task.pk)
 
 
+def _known(conversation: ChatConversation) -> set[str]:
+    """Every URN a tool returned in this conversation: the only targets a change may have."""
+    known: set[str] = set()
+    for steps in conversation.messages.values_list("steps", flat=True):
+        for step in steps:
+            known.update(step.get("refs") or {})
+    return known
+
+
+def _change(reply: ChatMessage, name: str, argument: str) -> chat_tools.Outcome:
+    """Make the change, or let it wait for a click when foreign text is around."""
+    conversation = reply.conversation
+    user = conversation.on_behalf_of
+    try:
+        prepared = chat_changes.prepare(name, argument, user=user, known=_known(conversation))
+    except chat_changes.ChangeError as exc:
+        return chat_tools.Outcome({"error": str(exc)})
+    waits = conversation.foreign and chat_changes.CHANGES[name].needs_click
+    if waits and _waiting(conversation).filter(target_urn=prepared.target_urn, tool=name).exists():
+        return chat_tools.Outcome({"error": "Such a change of this todo already waits."})
+    if not waits:
+        prepared = chat_changes.apply(name, prepared, user=user, own_words=not conversation.foreign)
+    change = ChatChange.objects.create(
+        message=reply,
+        tool=name,
+        arguments=prepared.arguments,
+        before=prepared.before,
+        target_urn=prepared.target_urn,
+        label=prepared.label[:200],
+        path=prepared.path,
+        status=ChatChange.Status.WAITING if waits else ChatChange.Status.DONE,
+        decided_at=None if waits else timezone.now(),
+    )
+    _audit_change(change)
+    outcome = chat_tools.Outcome(
+        {"urn": prepared.target_urn, "status": "waiting_for_click" if waits else "done"}
+    )
+    if name.startswith("create_"):
+        outcome.ref(prepared.target_urn, prepared.label, prepared.path)
+    return outcome
+
+
+def _waiting(conversation: ChatConversation):
+    return ChatChange.objects.filter(
+        message__conversation=conversation, status=ChatChange.Status.WAITING
+    )
+
+
+def _audit_change(change: ChatChange, *, by_user=None) -> None:
+    audit.record(
+        action="orchestration.chat_change",
+        on_behalf_of=change.message.conversation.on_behalf_of,
+        actor_user=by_user,
+        object_urn=change.target_urn,
+        skill=model_step.SKILL,
+        details={
+            "tool": change.tool,
+            "status": change.status,
+            "message": str(change.message.urn),
+        },
+    )
+
+
+def decide_change(change: ChatChange, *, accept: bool, by_user) -> ChatChange:
+    """The person's click on a waiting change: run it once, or drop it. If the todo changed in
+    the meantime the change is stale and does nothing."""
+    with transaction.atomic():
+        change = (
+            ChatChange.objects.select_for_update(of=("self",))
+            .select_related("message__conversation")
+            .get(pk=change.pk, message__conversation__on_behalf_of=by_user)
+        )
+        if change.status != ChatChange.Status.WAITING:
+            raise ChatError("Die Änderung ist nicht mehr offen.", reason="not_waiting")
+        if not accept:
+            change.status = ChatChange.Status.DISMISSED
+        elif not chat_changes.is_current(change):
+            change.status = ChatChange.Status.STALE
+        else:
+            prepared = chat_changes.Prepared(
+                arguments=change.arguments, target_urn=change.target_urn, before=change.before
+            )
+            chat_changes.apply(change.tool, prepared, user=by_user, own_words=False)
+            change.status = ChatChange.Status.DONE
+        change.decided_at = timezone.now()
+        change.save(update_fields=["status", "decided_at"])
+        _audit_change(change, by_user=by_user)
+    return change
+
+
 def _run_tool(reply: ChatMessage) -> None:
+    """Run the decided tool. A read tool may ask the embedding host, so it runs before the
+    locks; a change runs inside them."""
     name, argument = reply.pending["tool"], reply.pending["argument"]
-    outcome = chat_tools.run(name, argument, user=reply.conversation.on_behalf_of)
+    outcome = None
+    if name not in chat_changes.CHANGES:
+        outcome = chat_tools.run(name, argument, user=reply.conversation.on_behalf_of)
+    _save_step(reply, name, argument, outcome)
+
+
+@transaction.atomic
+def _save_step(reply: ChatMessage, name: str, argument: str, outcome) -> None:
+    """The step, its change and the mark are saved together or not at all; the lock keeps a
+    cancelled or repeated job from writing."""
+    conversation = ChatConversation.objects.select_for_update().get(pk=reply.conversation_id)
+    reply = ChatMessage.objects.select_for_update().get(pk=reply.pk)
+    if reply.status != ChatMessage.Status.WORKING or not reply.pending:
+        return
+    reply.conversation = conversation
+    if outcome is None:
+        outcome = _change(reply, name, argument)
+    if outcome.foreign and not conversation.foreign:
+        conversation.foreign = True
+        conversation.save(update_fields=["foreign", "updated_at"])
     result = json.dumps(outcome.result, ensure_ascii=False, default=str)
     if len(result) > RESULT_CHARS + 500:
         result = result[:RESULT_CHARS] + " […]"
@@ -208,7 +334,7 @@ def _decide(task: Task, reply: ChatMessage) -> bool:
         decision = model_step.decide(
             _history(reply),
             [{k: step[k] for k in ("tool", "argument", "result")} for step in reply.steps],
-            tools={} if last else chat_tools.descriptions(),
+            tools={} if last else {**chat_tools.descriptions(), **chat_changes.descriptions()},
             run_urn=reply.urn,
         )
     except gateway.GatewayError as exc:
