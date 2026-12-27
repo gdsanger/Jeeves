@@ -6,6 +6,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
+from django.contrib.staticfiles import finders
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -227,6 +228,19 @@ class ChatTests(ChatHelpers, TestCase):
         self.assertContains(response, "&lt;i&gt;Hi&lt;/i&gt;")
         self.assertContains(response, "&lt;b&gt;x&lt;/b&gt;")
         self.assertNotContains(self.client.get(thread), "every 2s")
+
+    def test_the_page_reads_like_a_chat_and_enter_sends(self):
+        conversation, _, _ = self.ask("Hallo", [decision(text="Hallo")])
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("web:conversation", args=[conversation.pk]))
+        self.assertContains(response, 'class="chat-msg person"')
+        self.assertContains(response, 'class="chat-msg jeeves"')
+        self.assertContains(response, "jeeves/chat.js")
+        self.assertContains(response, "Enter sendet")
+        script = open(finders.find("jeeves/chat.js"), encoding="utf-8").read()
+        self.assertIn('e.key !== "Enter"', script)
+        self.assertIn("e.shiftKey", script)
+        self.assertIn("isComposing", script)
 
     def test_another_persons_conversation_is_not_found(self):
         conversation, _, _ = self.ask("Hallo", [decision(text="Hallo")])
