@@ -143,18 +143,20 @@ def _run_skill_task(task: Task) -> None:
         commitment_candidates.apply_extraction(task, run)
     if task.followup == Task.Followup.SOCIAL_POST:
         social_posts.apply_post(task, run)
-    if task.name == sentry.SKILL and run.status == SkillRun.Status.OK:
-        sentry.apply_no_action(task, run)
     # Extraction worked but nothing was archived (source missing or removed): a failed task.
     failed = run.status == SkillRun.Status.ERROR or archive_failed
-    service.finish_task(
-        task,
-        status=Task.Status.FAILED if failed else Task.Status.DONE,
-        result_status=run.status,
-        error_type=(run.error_type if run.status == SkillRun.Status.ERROR else "archive_failed")
-        if failed
-        else "",
-    )
+    with transaction.atomic():
+        # Together: a dismissal without a finished task would be analysed again by recovery.
+        if task.name == sentry.SKILL and run.status == SkillRun.Status.OK:
+            sentry.apply_no_action(task, run)
+        service.finish_task(
+            task,
+            status=Task.Status.FAILED if failed else Task.Status.DONE,
+            result_status=run.status,
+            error_type=(run.error_type if run.status == SkillRun.Status.ERROR else "archive_failed")
+            if failed
+            else "",
+        )
     chat_runs.replace_revised(task)
     # An unclear run about a mail or file is worked to its end (ADR 0101).
     casework.autostart(task, run)

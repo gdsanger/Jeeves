@@ -27,7 +27,6 @@ code), approved by that click. A regression brings the error back as a new notic
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
 
 from django.db import transaction
 from django.utils import timezone
@@ -42,7 +41,7 @@ from jeeves.skills.models import SkillRun
 
 from . import support
 from .models import Notice, SupportCase, Task
-from .notices import REOPENED_KEY, SENTRY_SHORT_ID_RE, SENTRY_SKILL, dismiss
+from .notices import SENTRY_SHORT_ID_RE, SENTRY_SKILL, dismiss, reopened_at
 from .service import OfferError, submit
 
 SKILL = SENTRY_SKILL
@@ -55,7 +54,7 @@ def analysis_of(notice: Notice) -> Task | None:
     if notice.source != SOURCE or not short_id:
         return None
     tasks = Task.objects.filter(kind=Task.Kind.SKILL, name=SKILL, inputs__sentry_issue=short_id)
-    since = _reopened_at(notice)
+    since = reopened_at(notice.data)
     if since is not None:
         # The issue came back after a regression: earlier analyses belong to the old case.
         tasks = tasks.filter(created_at__gte=since)
@@ -64,17 +63,6 @@ def analysis_of(notice: Notice) -> Task | None:
         .order_by("-created_at")
         .first()
     )
-
-
-def _reopened_at(notice: Notice) -> datetime | None:
-    value = (notice.data or {}).get(REOPENED_KEY)
-    if not isinstance(value, str):
-        return None
-    try:
-        parsed = datetime.fromisoformat(value)
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 NO_ACTION_DISMISSAL = "orchestration.notice_dismissed_no_action"
@@ -109,7 +97,7 @@ def apply_no_action(task: Task, run: SkillRun) -> bool:
             return False
         if (notice.data or {}).get("short_id") != (task.inputs or {}).get("sentry_issue"):
             return False
-        reopened = _reopened_at(notice)
+        reopened = reopened_at(notice.data)
         if reopened is not None and reopened > task.created_at:
             return False
         if notice.dismissed_at is not None:

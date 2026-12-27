@@ -21,35 +21,70 @@ from .tests import TempSkills, write_skill
 
 
 class NoActionEvidenceTests(SimpleTestCase):
-    """Code, not the model, decides whether "nothing to do" is supported. The shapes are
-    assumptions until checked against a sanitized deployed ``get_issue_details`` answer."""
+    """Code, not the model, decides whether "nothing to do" is supported. The shape follows the
+    output schema of Sentry's public MCP server (``event.exceptions[].mechanism.handled``)."""
 
-    def details(self, *, handled, text="Invalid credentials", level="warning"):
+    REJECTED = ("AuthenticationError", "Invalid credentials")
+    OUTAGE = ("ConnectionTimeout", "Authentication backend unreachable")
+
+    def details(self, *exceptions, handled=True, level="warning", **extra):
         return {
-            "level": level,
-            "latestEvent": {
-                "message": text,
-                "entries": [{"type": "exception", "mechanism": {"handled": h}} for h in handled],
+            "issue": {"shortId": "KIGIS-7", "title": "Login"},
+            "event": {
+                "exceptions": [
+                    {"type": t, "value": v, "mechanism": {"type": "logging", "handled": handled}}
+                    for t, v in exceptions
+                ],
+                "tags": [{"key": "level", "value": level}],
             },
+            **extra,
         }
 
-    def test_handled_login_rejection_is_supported(self):
-        evidence = self.details(handled=[True])
-        self.assertTrue(sources.no_action_supported(evidence, "invalid_credentials"))
+    def supported(self, evidence, reason="invalid_credentials"):
+        return sources.no_action_supported(evidence, reason)
 
-    def test_unhandled_mixed_or_missing_evidence_stays_visible(self):
+    def test_handled_login_rejection_is_supported(self):
+        self.assertTrue(self.supported(self.details(self.REJECTED)))
+
+    def test_an_outage_next_to_unrelated_credential_wording_stays_visible(self):
+        """The review finding on PR 179: the wording must be the error itself."""
+        related = {"issues": [{"shortId": "KIGIS-3", "title": "Invalid credentials"}]}
+        outage = self.details(self.OUTAGE, relatedIssues=related)
+        self.assertFalse(self.supported(outage))
+        outage = self.details(self.OUTAGE, suspectCommit={"message": "Fix invalid credentials"})
+        self.assertFalse(self.supported(outage))
+        outage = self.details(self.OUTAGE)
+        outage["event"]["breadcrumbs"] = [{"message": "Invalid credentials"}]
+        outage["event"]["message"] = "Invalid credentials"
+        self.assertFalse(self.supported(outage))
+
+    def test_a_rejection_chained_from_an_outage_stays_visible(self):
+        self.assertFalse(self.supported(self.details(self.OUTAGE, self.REJECTED)))
+
+    def test_unhandled_fatal_or_missing_evidence_stays_visible(self):
+        mixed = self.details(self.REJECTED)
+        mixed["event"]["tags"].append(
+            {"key": "handled", "topValues": [{"value": "yes"}, {"value": "no"}]}
+        )
+        unmarked = self.details(self.REJECTED)
+        unmarked["event"]["exceptions"][0]["mechanism"] = None
         for evidence in (
-            self.details(handled=[True, False]),
-            self.details(handled=[False]),
-            self.details(handled=[]),
-            self.details(handled=[True], text="Authentication backend unreachable"),
-            self.details(handled=[True], level="fatal"),
+            self.details(self.REJECTED, handled=False),
+            self.details(self.REJECTED, handled=None),
+            self.details(self.REJECTED, level="fatal"),
+            self.details(),
+            mixed,
+            unmarked,
+            {"event": {"exceptions": ["Invalid credentials"]}},
+            {"event": None},
+            ["Invalid credentials"],
             None,
         ):
-            self.assertFalse(sources.no_action_supported(evidence, "invalid_credentials"))
+            with self.subTest(evidence=evidence):
+                self.assertFalse(self.supported(evidence))
 
     def test_unknown_reason_is_unsupported(self):
-        self.assertFalse(sources.no_action_supported(self.details(handled=[True]), "other"))
+        self.assertFalse(self.supported(self.details(self.REJECTED), "other"))
 
 
 DETAILS = {

@@ -3,15 +3,20 @@ from datetime import timedelta
 from unittest import mock
 
 from django.contrib.auth import get_user_model
+from django.db import connection as db
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
+from jeeves.ai.providers import override_provider
+from jeeves.ai.providers.fake import FakeProvider
 from jeeves.approvals.models import Proposal
+from jeeves.audit.models import AuditEntry
 from jeeves.connections.catalogue import ToolSpec, classify_tool, sync_tools
 from jeeves.connections.mcp_client import ToolResult
-from jeeves.connections.models import Connection, Tool
-from jeeves.orchestration import dashboard, notices, sentry
+from jeeves.connections.models import Connection, Tool, ToolInvocation
+from jeeves.orchestration import dashboard, jobs, notices, sentry, service
 from jeeves.orchestration.models import Notice, Task
 from jeeves.orchestration.service import OfferError
 from jeeves.skills.models import SkillRun
@@ -322,6 +327,136 @@ class OneEntryPerErrorTests(SentryCase):
         self.assertEqual(proposal.status, Proposal.Status.DISMISSED)
         with self.assertRaises(OfferError):
             sentry.reanalyse(self.proposal(), by_user=self.user)  # first run still queued
+
+
+class ReopenedTests(SentryCase):
+    """An issue that came back after a regression is a new case, whatever was decided before."""
+
+    def held(self, status, **proposal):
+        """A notice whose proposal has ``status``, resolved in Sentry and then reopened."""
+        self.poll([issue()])
+        old = self.proposal(status=status)
+        run = SkillRun.objects.get()
+        run.proposal_urn = str(old.urn)
+        run.save()
+        self.assertFalse(notices.open_notices(self.user).exists())
+        Proposal.objects.filter(pk=old.pk).update(**proposal)
+        self.poll([])
+        self.assertEqual(self.poll([issue()]), (1, 0))
+        return old
+
+    def test_a_decided_proposal_does_not_hide_the_reopened_notice(self):
+        self.held(Proposal.Status.EXECUTED, decided_at=timezone.now())
+        notice = notices.open_notices(self.user).get()
+        self.client.force_login(self.user)
+        home = self.client.get(reverse("web:home")).content.decode()
+        self.assertIn(reverse("web:notice_analyse", args=[notice.pk]), home)
+
+    def test_an_open_proposal_stays_the_one_entry_until_it_is_decided(self):
+        old = self.held(Proposal.Status.PENDING)
+        self.assertFalse(notices.open_notices(self.user).exists())
+        # Decided after the issue came back: the decision covers the new case.
+        Proposal.objects.filter(pk=old.pk).update(
+            status=Proposal.Status.EXECUTED, decided_at=timezone.now()
+        )
+        self.assertFalse(notices.open_notices(self.user).exists())
+
+    def test_an_analysis_since_the_reopening_holds_the_notice(self):
+        self.held(Proposal.Status.EXECUTED, decided_at=timezone.now())
+        new = self.proposal(status=Proposal.Status.EXECUTED)
+        SkillRun.objects.filter(proposal_urn="").update(proposal_urn=str(new.urn))
+        self.assertFalse(notices.open_notices(self.user).exists())
+
+
+class NoActionTests(SentryCase):
+    """The whole way of a "nothing to do" analysis, from the click to the closed notice."""
+
+    def setUp(self):
+        super().setUp()
+        sync_tools(
+            self.conn,
+            [ToolSpec(WATCH.tool), ToolSpec("get_issue_details")],
+            on_behalf_of=self.user,
+        )
+        classify_tool(Tool.objects.get(name="get_issue_details"), "read", by_user=self.user)
+        self.poll([issue()])
+        self.notice = Notice.objects.get()
+        with mock.patch("jeeves.orchestration.service.async_task"):
+            self.task = sentry.analyse(self.notice, by_user=self.user)
+
+    def run_task(self, *exception):
+        answer = {
+            "status": "ok",
+            "result": {"disposition": "no_action", "reason_code": "invalid_credentials"},
+            "confidence": 0.9,
+            "reasoning": "Abgewiesene Anmeldung.",
+            "title": "Anmeldung abgewiesen",
+        }
+        error, value = exception
+        details = {
+            "issue": {"shortId": "JEEVES-1A", "title": value},
+            "relatedIssues": {"issues": [{"shortId": "J-2", "title": "Invalid credentials"}]},
+            "event": {
+                "exceptions": [
+                    {"type": error, "value": value, "mechanism": {"type": "x", "handled": True}}
+                ]
+            },
+        }
+        client = FakeClient(ToolResult(is_error=False, texts=[], structured=details))
+        with (
+            override_provider("anthropic", FakeProvider("anthropic", text=json.dumps(answer))),
+            mock.patch("jeeves.connections.tools.client_for", return_value=client),
+            mock.patch("jeeves.skills.sources.context.search", return_value=[]),
+        ):
+            jobs.run_task(self.task.pk)
+
+    def refresh(self):
+        self.task.refresh_from_db()
+        self.notice.refresh_from_db()
+
+    def dismissals(self):
+        return AuditEntry.objects.filter(action=sentry.NO_ACTION_DISMISSAL).count()
+
+    def test_a_rejected_login_closes_the_notice_without_proposal_or_write(self):
+        self.run_task("AuthenticationError", "Invalid credentials")
+        self.refresh()
+        self.assertEqual(self.task.status, Task.Status.DONE)
+        self.assertIsNotNone(self.notice.dismissed_at)
+        self.assertEqual(self.dismissals(), 1)
+        self.assertFalse(Proposal.objects.exists())
+        self.assertFalse(ToolInvocation.objects.filter(is_write=True).exists())
+        self.assertFalse(notices.open_notices(self.user).exists())
+
+    def test_an_outage_the_model_calls_harmless_goes_to_the_person(self):
+        self.run_task("ConnectionTimeout", "Authentication backend unreachable")
+        self.refresh()
+        self.assertIsNone(self.notice.dismissed_at)
+        self.assertEqual(self.dismissals(), 0)
+        self.assertEqual(Proposal.objects.get().status, Proposal.Status.UNCLEAR)
+        self.assertEqual(SkillRun.objects.get().error_type, "no_action_unsupported")
+
+    def test_dismissal_and_finished_task_are_stored_together(self):
+        with mock.patch.object(service, "finish_task", side_effect=RuntimeError("worker died")):
+            with self.assertRaises(RuntimeError):
+                self.run_task("AuthenticationError", "Invalid credentials")
+        self.refresh()
+        self.assertEqual(self.task.status, Task.Status.RUNNING)
+        self.assertIsNone(self.notice.dismissed_at)
+        self.assertEqual(self.dismissals(), 0)
+
+    def test_the_poll_locks_a_listed_notice_and_keeps_its_dismissal(self):
+        self.run_task("AuthenticationError", "Invalid credentials")
+        with CaptureQueriesContext(db) as queries:
+            self.poll([issue()])
+        table = Notice._meta.db_table
+        reads = [
+            q["sql"]
+            for q in queries
+            if q["sql"].startswith("SELECT") and f'FROM "{table}"' in q["sql"]
+        ]
+        self.assertIn("FOR UPDATE", reads[0])
+        self.refresh()
+        self.assertIsNotNone(self.notice.dismissed_at)
 
 
 class MissingRuleTests(TestCase):
