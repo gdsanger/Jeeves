@@ -117,7 +117,7 @@ _SENTRY_EVIDENCE: dict[str, object] = {}
 
 NO_ACTION_SKILL = "sentry-to-agira"
 NO_ACTION_REASONS = {
-    # reason code -> words the issue details must contain for the claim to be supported
+    # reason code -> words each exception of the event must contain (one of them)
     "invalid_credentials": (
         "invalid credentials",
         "invalid_credentials",
@@ -149,6 +149,13 @@ def take_sentry_evidence(run_urn):
     return _SENTRY_EVIDENCE.pop(str(run_urn), None)
 
 
+def _tag_values(node: dict) -> list[str]:
+    """A tag's values: the issue-wide distribution (``topValues``) and/or a single value."""
+    values = [v.get("value") for v in node.get("topValues") or [] if isinstance(v, dict)]
+    values.append(node.get("value"))
+    return [str(v).lower() for v in values if v not in (None, "")]
+
+
 def _handled_flags(node, flags: list[bool], levels: list[str], depth: int = 0) -> None:
     if depth > _EVIDENCE_DEPTH:
         return
@@ -156,10 +163,9 @@ def _handled_flags(node, flags: list[bool], levels: list[str], depth: int = 0) -
         if isinstance(node.get("handled"), bool):
             flags.append(node["handled"])
         if node.get("key") == "handled":
-            # A tag: the issue-wide distribution (topValues) or a single value.
-            values = [v.get("value") for v in node.get("topValues") or [] if isinstance(v, dict)]
-            values.append(node.get("value"))
-            flags.extend(str(v).lower() in ("yes", "true") for v in values if v not in (None, ""))
+            flags.extend(value in ("yes", "true") for value in _tag_values(node))
+        if node.get("key") == "level":
+            levels.extend(_tag_values(node))
         if isinstance(node.get("level"), str):
             levels.append(node["level"].lower())
         for value in node.values():
@@ -169,21 +175,38 @@ def _handled_flags(node, flags: list[bool], levels: list[str], depth: int = 0) -
             _handled_flags(value, flags, levels, depth + 1)
 
 
+def _event_exceptions(evidence) -> list[dict]:
+    """The exceptions of the one event in a ``get_issue_details`` answer (``event.exceptions``,
+    cause first); empty if there are none or one of them is unreadable."""
+    event = evidence.get("event") if isinstance(evidence, dict) else None
+    exceptions = event.get("exceptions") if isinstance(event, dict) else None
+    if not isinstance(exceptions, list) or not all(isinstance(e, dict) for e in exceptions):
+        return []
+    return exceptions
+
+
 def no_action_supported(evidence, reason_code) -> bool:
     """Whether the issue details back a model's "nothing to do" claim (code decides, never the
-    model). Every ``handled`` flag found must be true (none unhandled, so no mixed group), at
-    least one must exist, the level must not be fatal and the details must contain wording that
-    fits the reason code. Anything else keeps the case visible."""
+    model). The handled status and the wording must come from the same exception: every
+    exception of the event (a chained cause too) must itself be marked handled and name the
+    reason in its type or message. Wording anywhere else (related issues, commits, tags, source
+    lines) proves nothing. Nothing in the details may be unhandled or fatal. Anything else
+    keeps the case visible."""
     words = NO_ACTION_REASONS.get(reason_code) if isinstance(reason_code, str) else None
-    if not words or evidence is None:
+    exceptions = _event_exceptions(evidence)
+    if not words or not exceptions:
         return False
+    for exception in exceptions:
+        mechanism = exception.get("mechanism")
+        if not isinstance(mechanism, dict) or mechanism.get("handled") is not True:
+            return False
+        text = f"{exception.get('type') or ''}: {exception.get('value') or ''}".lower()
+        if not any(word in text for word in words):
+            return False
     flags: list[bool] = []
     levels: list[str] = []
     _handled_flags(evidence, flags, levels)
-    if not flags or not all(flags) or "fatal" in levels:
-        return False
-    text = json.dumps(evidence, ensure_ascii=False, default=str).lower()
-    return any(word in text for word in words)
+    return all(flags) and "fatal" not in levels
 
 
 def sentry_issue(inputs: dict, *, on_behalf_of, contexts=(), skill: str = "", run_urn=None) -> str:

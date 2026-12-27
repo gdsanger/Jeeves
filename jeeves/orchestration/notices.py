@@ -46,7 +46,7 @@ import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 from urllib.parse import quote, urlparse
 
@@ -786,6 +786,18 @@ def watch_ready(watch: Watch) -> bool:
 REOPENED_KEY = "reopened_at"
 
 
+def reopened_at(data) -> datetime | None:
+    """When the source brought the case back, from ``Notice.data``; ``None`` if it never did."""
+    value = (data or {}).get(REOPENED_KEY)
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
 def apply(
     watch: Watch, found: list[NoticeData], *, on_behalf_of, complete: bool = True
 ) -> tuple[int, int]:
@@ -798,7 +810,8 @@ def apply(
         keys = []
         for data in found:
             keys.append(data.key)
-            notice, created = Notice.objects.get_or_create(
+            # Locked: a dismissal committed meanwhile must not be overwritten by the save below.
+            notice, created = Notice.objects.select_for_update().get_or_create(
                 source=watch.source,
                 key=data.key,
                 defaults={"on_behalf_of": on_behalf_of, "last_seen_at": now, "title": data.title},
@@ -967,16 +980,40 @@ def kigis_drafts_handled(user) -> set[str]:
 def sentry_handled(user) -> set[str]:
     """Sentry short ids already in the person's hands (ADR 0041): an analysis is queued or
     running, or it produced a proposal (open or decided). Their notices step back, so one error
-    is one entry under "Braucht dich": the proposal while it is open, nothing once decided."""
+    is one entry under "Braucht dich": the proposal while it is open, nothing once decided.
+    When Sentry reopened the issue, only an open proposal, or one analysed or decided since
+    then, still holds it: an earlier decision belongs to the old case."""
     running = Task.objects.filter(
         on_behalf_of=user, kind=Task.Kind.SKILL, name=SENTRY_SKILL, status__in=Task.OPEN
     ).values_list("inputs__sentry_issue", flat=True)
-    proposed = (
+    handled = {value for value in running if isinstance(value, str)}
+    reopened = {
+        key: since
+        for key, data in Notice.objects.filter(
+            on_behalf_of=user, source="sentry", data__has_key=REOPENED_KEY
+        ).values_list("key", "data")
+        if (since := reopened_at(data)) is not None
+    }
+    old_runs = {}  # proposal id -> short id, for runs from before the issue came back
+    for short_id, started_at, proposal_urn in (
         SkillRun.objects.filter(on_behalf_of=user, skill=SENTRY_SKILL)
         .exclude(proposal_urn="")
-        .values_list("inputs__sentry_issue", flat=True)
-    )
-    return {value for value in (*running, *proposed) if isinstance(value, str)}
+        .values_list("inputs__sentry_issue", "started_at", "proposal_urn")
+    ):
+        if not isinstance(short_id, str):
+            continue
+        since = reopened.get(short_id)
+        if since is None or started_at >= since:
+            handled.add(short_id)
+        elif (proposal_id := proposal_urn.rsplit(":", 1)[-1]).isdigit():
+            old_runs[int(proposal_id)] = short_id
+    for proposal in Proposal.objects.filter(pk__in=old_runs):
+        short_id = old_runs[proposal.pk]
+        if proposal.status in Proposal.OPEN or (
+            proposal.decided_at is not None and proposal.decided_at >= reopened[short_id]
+        ):
+            handled.add(short_id)
+    return handled
 
 
 def open_notices(user):
