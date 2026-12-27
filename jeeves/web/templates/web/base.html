@@ -19,6 +19,7 @@
 <script src="{% static 'jeeves/nav.js' %}" defer></script>
 <script src="{% static 'jeeves/copy.js' %}" defer></script>
 <script src="{% static 'jeeves/workspace.js' %}" defer></script>
+<script src="{% static 'jeeves/chat.js' %}" defer></script>
 </head>
 <body class="{% if autonomy_paused %}halted{% endif %}" data-fold-label="{% translate 'Ein- oder ausklappen' %}" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
 <header>

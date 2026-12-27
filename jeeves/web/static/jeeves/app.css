@@ -341,5 +341,16 @@ form.pin{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;margin:4p
 .capture [data-matter-only][hidden]{display:none}
 
 /* Chat (ADR 0146) */
-.chat-form{margin-top:12px}.chat-form textarea{min-height:84px;margin-bottom:8px;font:inherit}.chat-files{display:block;margin-bottom:10px}.chat-files input{max-width:100%}
+#chat-thread{display:flex;flex-direction:column;gap:12px;max-height:62vh;overflow-y:auto;padding:4px 2px 8px;scroll-behavior:smooth}
+.chat-msg{max-width:min(46rem,88%);padding:10px 14px;border-radius:16px;border:1px solid var(--line);background:var(--panel)}
+.chat-msg.person{align-self:flex-end;background:rgba(201,162,90,.14);border-color:rgba(201,162,90,.45);border-bottom-right-radius:4px}
+.chat-msg.jeeves{align-self:flex-start;border-bottom-left-radius:4px}
+.chat-msg .who{margin-bottom:3px;font-size:11.5px}.chat-msg.person .who{text-align:right}
+.chat-msg .md>:first-child,.chat-msg .prose>:first-child{margin-top:0}.chat-msg .md>:last-child{margin-bottom:0}
+.chat-form{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.chat-form textarea{display:block;width:100%;min-height:46px;max-height:240px;resize:none;margin-bottom:8px;font:inherit;border-radius:14px;padding:11px 14px}
+.chat-bar{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.chat-files{display:block;margin:0}.chat-files input{max-width:100%}
+.chat-hint{margin:6px 0 0}
+@media (max-width:860px){.chat-msg{max-width:94%}#chat-thread{max-height:55vh}}
 .chat-change{margin-top:8px;padding:9px 12px;border:1px solid var(--line);border-radius:10px}.chat-change.waiting{border-color:var(--brass)}.chat-change .btns{margin-top:8px}

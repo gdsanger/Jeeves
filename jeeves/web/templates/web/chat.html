@@ -6,10 +6,12 @@
   {% if not enabled %}<p class="why">{% translate "Der Chat ist ausgeschaltet." %}</p>{% else %}
   {% if conversation %}{% include "web/_chat_thread.html" %}{% else %}<p class="muted">{% translate "Frag Jeeves nach Aufgaben, Vorgängen, Vorschlägen oder etwas aus dem Kontext. Er legt auch Aufgaben und Vorgänge an, ändert Aufgaben und hakt sie ab, liest Dateien, startet Skills und bereitet Mails vor. Was nach außen geht, gibst du hier frei." %}</p>{% endif %}
   <form method="post" action="{% if conversation %}{% url 'web:conversation' conversation.pk %}{% else %}{% url 'web:chat' %}{% endif %}" class="chat-form" enctype="multipart/form-data">{% csrf_token %}
-    <textarea name="text" rows="3" maxlength="8000" aria-label="{% translate 'Nachricht' %}" placeholder="{% translate 'Nachricht an Jeeves …' %}">{{ draft }}</textarea>
-    <label class="muted small chat-files">{% translate "Fotos und Dateien" %} <input type="file" name="files" multiple></label>
-    <div class="btns"><button class="btn primary">{% translate "Senden" %}</button>
-    {% if conversation %}<a class="btn" href="{% url 'web:chat' %}">{% translate "Neues Gespräch" %}</a>{% endif %}</div>
+    <textarea name="text" rows="1" maxlength="8000" aria-label="{% translate 'Nachricht' %}" placeholder="{% translate 'Nachricht an Jeeves …' %}">{{ draft }}</textarea>
+    <div class="chat-bar">
+      <label class="muted small chat-files">📎 {% translate "Fotos und Dateien" %} <input type="file" name="files" multiple></label>
+      <div class="btns">{% if conversation %}<a class="btn" href="{% url 'web:chat' %}">{% translate "Neues Gespräch" %}</a>{% endif %}<button class="btn primary">{% translate "Senden" %}</button></div>
+    </div>
+    <p class="muted small chat-hint">{% translate "Enter sendet, Umschalt+Enter macht eine neue Zeile." %}</p>
   </form>
   {% endif %}
 </section>

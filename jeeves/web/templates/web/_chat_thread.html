@@ -1,7 +1,7 @@
 {% load i18n jeeves_text %}<div id="chat-thread" aria-live="polite"{% if working or running %} hx-get="{% url 'web:chat_thread' conversation.pk %}" hx-trigger="every {% if working %}2{% else %}5{% endif %}s" hx-swap="outerHTML"{% endif %}>
   {% for row in rows %}{% with m=row.message %}
-  <div class="item">
-    <div class="s muted small">{% if m.role == "person" %}{% translate "Du" %}{% else %}Jeeves{% endif %}</div>
+  <div class="chat-msg {% if m.role == "person" %}person{% else %}jeeves{% endif %}">
+    <div class="who muted small">{% if m.role == "person" %}{% translate "Du" %}{% else %}Jeeves{% endif %}</div>
     {% if m.role == "person" %}{% if m.text %}<div class="prose">{{ m.text|linebreaksbr }}</div>{% endif %}
     {% if m.refs %}<div class="btns">{% for ref in m.refs %}<a class="chip" href="{{ ref.path }}" target="_blank" rel="noopener">📎 {{ ref.label }}</a>{% endfor %}</div>{% endif %}
     {% elif m.status == "working" %}<p class="why">{% if m.pending.reading %}{% translate "Jeeves liest die Datei …" %}{% else %}{% translate "Jeeves arbeitet …" %}{% endif %}</p>
