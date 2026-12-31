@@ -21,6 +21,9 @@ text stays readable by URN, because Jeeves' own skills still work on the mail (t
 A person can set a source's context labels by hand (``set_contexts``, ADR 0099); from then on
 ``index_text`` keeps them instead of the labels its caller derived (mailbox, sync).
 
+An upload carries the date of its document (``set_document_date``, ADR 0147), read by code from
+its text, by the vision or archive skill, or set by a person, whose date always stays.
+
 A private upload can be archived (``archive_source``, ADR 0061): labels, a neutral title and the
 fields its skill read; the file stays where ``jeeves.storage`` put it.
 """
@@ -31,6 +34,7 @@ import hashlib
 import logging
 import time
 from dataclasses import dataclass
+from datetime import date
 
 from django.conf import settings
 from django.contrib.postgres.search import SearchQuery, SearchRank, SearchVector
@@ -43,8 +47,8 @@ from jeeves.ai import gateway
 from jeeves.core.urn import URN
 from jeeves.storage.models import Upload
 
+from . import document_dates, mailfiles, visual
 from . import query as query_terms
-from . import visual
 from .chunking import chunk_text
 from .extraction import ExtractionError, extract, readable_by_code
 from .models import Chunk, Source
@@ -245,7 +249,68 @@ def index_upload(upload: Upload, *, embed: bool = True) -> Source:
     if error:
         source.status, source.error_type = Source.Status.FAILED, error
         source.save(update_fields=["status", "error_type", "updated_at"])
+    _date_from_text(source, upload, text)
     return source
+
+
+# Whose date wins (ADR 0147); an equal reader replaces its own earlier date.
+_DATE_RANK = {
+    "": 0,
+    Source.DateBy.TEXT: 1,
+    Source.DateBy.VISION: 2,
+    Source.DateBy.ARCHIVE: 3,
+    Source.DateBy.PERSON: 4,
+}
+
+
+def set_document_date(urn: str, value: date | None, *, by: str) -> bool:
+    """Set the date an uploaded document carries. Code gives a date only if it is plausible
+    (not after the upload day) and never over a stronger reader or the person; the person may
+    set any date or clear it (``None``: the upload day counts again)."""
+    person = by == Source.DateBy.PERSON
+    upload = _upload_from_urn(urn)
+    if upload is None:
+        return False
+    uploaded_on = timezone.localdate(upload.created_at)
+    if not person and not document_dates.plausible(value, uploaded_on=uploaded_on):
+        return False
+    with transaction.atomic():
+        source = Source.objects.select_for_update().filter(urn=str(urn)).first()
+        if source is None or source.status == Source.Status.REMOVED:
+            return False
+        if _DATE_RANK[by] < _DATE_RANK.get(source.document_date_by, 0):
+            return False
+        source.document_date, source.document_date_by = value, by
+        source.save(update_fields=["document_date", "document_date_by", "updated_at"])
+    return True
+
+
+def _date_from_text(source: Source, upload: Upload, text: str) -> bool:
+    found = document_dates.find(
+        text,
+        uploaded_on=timezone.localdate(upload.created_at),
+        mail_file=bool(mailfiles.kind(upload.content_type, upload.original_name)),
+    )
+    return found is not None and set_document_date(source.urn, found, by=Source.DateBy.TEXT)
+
+
+def backfill_document_dates() -> tuple[int, int]:
+    """Date uploads that have no document date yet (stored before ADR 0147). Returns how many
+    were looked at and how many got a date."""
+    looked = dated = 0
+    for source in Source.objects.filter(kind="upload", document_date_by="").exclude(
+        status=Source.Status.REMOVED
+    ):
+        upload = _upload_from_urn(source.urn)
+        if upload is None:
+            continue
+        looked += 1
+        archived = (source.metadata or {}).get("archive") or {}
+        read = document_dates.parse_iso(archived.get("document_date"))
+        dated += set_document_date(source.urn, read, by=Source.DateBy.ARCHIVE) or _date_from_text(
+            source, upload, full_text(source.urn)
+        )
+    return looked, dated
 
 
 def ensure_indexed(urn: str) -> None:
@@ -314,7 +379,13 @@ def reading_failed(urn: str, reason: str) -> None:
 
 
 def index_reading(
-    urn: str, *, description: str, text: str, document_type: str = "", run_urn: str = ""
+    urn: str,
+    *,
+    description: str,
+    text: str,
+    document_type: str = "",
+    document_date: str = "",
+    run_urn: str = "",
 ) -> Source | None:
     """Index what vision read from an upload: a short description and the text it shows.
 
@@ -335,7 +406,7 @@ def index_reading(
         "document_type": document_type[:40],
         "reading_run": run_urn,
     }
-    return index_text(
+    indexed = index_text(
         source.urn,
         kind=source.kind,
         title=source.title,
@@ -343,6 +414,12 @@ def index_reading(
         contexts=source.contexts,
         metadata=metadata,
     )
+    read = document_dates.parse_iso(document_date)
+    if not set_document_date(source.urn, read, by=Source.DateBy.VISION):
+        upload = _upload_from_urn(source.urn)
+        if upload is not None:
+            _date_from_text(source, upload, text)
+    return indexed
 
 
 LABEL_MAX_CHARS = 40
@@ -408,6 +485,8 @@ def archive_source(
             "archive": {**fields, "archived_at": timezone.now().isoformat(), "run": run_urn},
         }
         source.save(update_fields=["title", "contexts", "metadata", "updated_at"])
+        read = document_dates.parse_iso(fields.get("document_date"))
+        set_document_date(urn, read, by=Source.DateBy.ARCHIVE)
     return source
 
 

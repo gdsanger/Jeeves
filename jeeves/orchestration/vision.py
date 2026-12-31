@@ -83,6 +83,7 @@ def apply_reading(task: Task, run) -> bool:
         description=description,
         text=text,
         document_type=_text(result.get("document_type"), 40),
+        document_date=_text(result.get("document_date"), 10),
         run_urn=str(run.urn),
     )
     if source is None:

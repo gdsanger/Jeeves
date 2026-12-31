@@ -7,6 +7,9 @@ the matter covers (``source_urns``) and the ``<matter>`` section a skill gets
 (``prompt_section``). Writing (creating, attaching, suggestions) happens only in
 ``jeeves.orchestration.matters``.
 
+An uploaded file stands at the date its document carries (ADR 0147), else at its upload. Dated
+notes (``MatterNote``) are Christian's own words and stand between the items in the section.
+
 Every item's text reaches a skill inside the ``<matter>`` section in its own ``<item>`` block,
 as data, never as instructions; a removed source contributes no text.
 """
@@ -15,7 +18,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, time
 
 from django.conf import settings
 from django.utils import timezone
@@ -26,7 +29,7 @@ from jeeves.core.urn import URN, InvalidURN
 from jeeves.storage.models import Upload
 
 from . import service
-from .models import Matter, MatterItem, Source
+from .models import Matter, MatterItem, MatterNote, Source
 
 KINDS = ("mail", "upload", "todo", "outline", "reference")
 
@@ -43,6 +46,8 @@ class ItemInfo:
     removed: bool = False  # a person took it out of the context index (ADR 0056)
     sender: str = ""
     attachments: tuple = ()  # a mail's attachments: ({"urn", "name"}, ...)
+    date_only: bool = False  # ``occurred_at`` is a day without a time (a document's date)
+    stored_at: datetime | None = None  # when an upload came to Jeeves
 
 
 def parse(urn: str) -> URN | None:
@@ -83,6 +88,15 @@ def _attachments(mail: MailMessage) -> tuple:
     return tuple(rows)
 
 
+def _document_time(source: Source | None, upload: Upload) -> tuple[datetime, bool]:
+    """When a file stands in a timeline: the day its document carries, without a time, or its
+    upload if it carries none or was uploaded that very day."""
+    day = source.document_date if source is not None else None
+    if day is None or day == timezone.localdate(upload.created_at):
+        return upload.created_at, False
+    return timezone.make_aware(datetime.combine(day, time.min)), True
+
+
 def describe(urn: str, *, title: str = "") -> ItemInfo:
     """What the item behind ``urn`` is. ``title`` is the stored title of a reference."""
     kind = kind_of(urn)
@@ -105,13 +119,16 @@ def describe(urn: str, *, title: str = "") -> ItemInfo:
         pk = _pk(urn, "upload")
         upload = Upload.objects.filter(pk=pk).first() if pk else None
         if upload is not None:
+            occurred_at, date_only = _document_time(source, upload)
             return ItemInfo(
                 urn=urn,
                 kind=kind,
                 title=(source.title if source and source.title else upload.original_name),
-                occurred_at=upload.created_at,
+                occurred_at=occurred_at,
                 known=True,
                 removed=removed,
+                date_only=date_only,
+                stored_at=upload.created_at,
             )
     if source is not None:
         changed = parse_datetime(str((source.metadata or {}).get("updated_at") or ""))
@@ -168,22 +185,25 @@ def _attr(value: str) -> str:
     return json.dumps(str(value), ensure_ascii=False)[1:-1]
 
 
-def _date(value: datetime | None) -> str:
-    return timezone.localtime(value).strftime("%d.%m.%Y %H:%M") if value else ""
+def _date(value: datetime | None, *, date_only: bool = False) -> str:
+    pattern = "%d.%m.%Y" if date_only else "%d.%m.%Y %H:%M"
+    return timezone.localtime(value).strftime(pattern) if value else ""
 
 
 def prompt_section(matter_urn: str, *, skip: tuple[str, ...] = ()) -> str:
-    """The ``<matter>`` section for a skill: title, status, Christian's notes, then each item,
-    oldest first, in its own ``<item>`` block with its text from the index (a mail with its
-    attachments). Items in ``skip`` (already in their own section) are listed without text.
-    Texts are shortened per item and in total; what no longer fits is listed by title only."""
+    """The ``<matter>`` section for a skill: title, status, Christian's notes, then each item
+    and dated note, oldest first. An item comes in its own ``<item>`` block with its text from
+    the index (a mail with its attachments), a note in a ``<note>`` block. Items in ``skip``
+    (already in their own section) are listed without text. Texts are shortened per item and in
+    total; what no longer fits is listed by title only."""
     matter = get(matter_urn)
     if matter is None:
         return "<matter>\n(Vorgang nicht gefunden.)\n</matter>"
     per_item = settings.JEEVES_MATTER_ITEM_MAX_CHARS
     budget = settings.JEEVES_MATTER_PROMPT_MAX_CHARS
     infos = [describe(i.urn, title=i.title) for i in attached(matter)]
-    infos.sort(key=lambda i: i.occurred_at or timezone.now())
+    dated: list[ItemInfo | MatterNote] = [*infos, *matter.dated_notes.all()]
+    dated.sort(key=lambda i: i.occurred_at or timezone.now())
     head = (
         f'<matter title="{_attr(matter.title)}" status="{matter.status}" '
         f'contexts="{_attr(", ".join(matter.contexts or []))}"'
@@ -197,10 +217,17 @@ def prompt_section(matter_urn: str, *, skip: tuple[str, ...] = ()) -> str:
     parts = [head]
     if matter.notes.strip():
         parts.append(f"<notes>\n{matter.notes.strip()}\n</notes>")
-    for info in infos:
+    for info in dated:
+        if isinstance(info, MatterNote):
+            when = _date(info.occurred_at, date_only=not info.has_time)
+            text = info.text[: max(min(per_item, budget), 0)]
+            budget -= len(text)
+            text = text or "(Gekürzt: für den Text war kein Platz mehr.)"
+            parts.append(f'<note kind="{info.get_kind_display()}" date="{when}">\n{text}\n</note>')
+            continue
         attrs = (
             f'urn="{info.urn}" kind="{info.kind}" title="{_attr(info.title)}" '
-            f'date="{_date(info.occurred_at)}"'
+            f'date="{_date(info.occurred_at, date_only=info.date_only)}"'
         )
         if info.sender:
             attrs += f' sender="{_attr(info.sender)}"'
@@ -229,7 +256,7 @@ def prompt_section(matter_urn: str, *, skip: tuple[str, ...] = ()) -> str:
         else:
             texts.append("(Verweis auf eine andere Anwendung; Jeeves kennt nur den Titel.)")
         parts.append(f"<item {attrs}>\n" + "\n".join(texts) + "\n</item>")
-    if not infos:
+    if not dated:
         parts.append("(Noch keine Elemente.)")
     parts.append("</matter>")
     return "\n".join(parts)

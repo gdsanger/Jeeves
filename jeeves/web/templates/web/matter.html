@@ -39,7 +39,7 @@
     {% for r in suggested %}
     <div class="item">
       <div class="t">{% include "web/_matter_kind.html" with kind=r.info.kind only %} {% if r.href %}<a href="{{ r.href }}">{{ r.info.title }}</a>{% else %}{{ r.info.title }}{% endif %}</div>
-      <div class="s small">{% if r.info.sender %}{{ r.info.sender }} · {% endif %}{{ r.at|date:"d.m.Y H:i" }} · {{ r.item.get_via_display }}{% if r.percent is not None %} · {% blocktranslate with p=r.percent %}{{ p }} % ähnlich{% endblocktranslate %}{% endif %}</div>
+      <div class="s small">{% if r.info.sender %}{{ r.info.sender }} · {% endif %}{{ r.at|date:"d.m.Y" }}{% if not r.date_only %} {{ r.at|date:"H:i" }}{% endif %} · {{ r.item.get_via_display }}{% if r.percent is not None %} · {% blocktranslate with p=r.percent %}{{ p }} % ähnlich{% endblocktranslate %}{% endif %}</div>
       <div class="btns">
         <form method="post" action="{% url 'web:matter_action' matter.pk 'annehmen' %}" class="inline">{% csrf_token %}<input type="hidden" name="item" value="{{ r.item.pk }}"><button class="btn ok">{% translate "Zuordnen" %}</button></form>
         <form method="post" action="{% url 'web:matter_action' matter.pk 'ablehnen' %}" class="inline">{% csrf_token %}<input type="hidden" name="item" value="{{ r.item.pk }}"><button class="btn no">{% translate "Gehört nicht dazu" %}</button></form>
@@ -93,16 +93,37 @@
 
   <section class="card" id="zeitleiste">
     <h2>{% translate "Zeitleiste" %}</h2>
+    <details id="notiz"{% if note_form.errors %} open{% endif %}><summary><b>{% translate "Notiz hinzufügen" %}</b> <span class="muted small">{% translate "Telefonat, Gespräch oder etwas, das du gemacht hast" %}</span></summary>
+      <form method="post" action="{% url 'web:matter_action' matter.pk 'notiz' %}">{% csrf_token %}
+        {% for field in note_form %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% for err in field.errors %}<div class="msg error">{{ err }}</div>{% endfor %}{% endfor %}
+        <div class="btns" style="margin-top:8px"><button class="btn primary">{% translate "Notieren" %}</button></div>
+      </form>
+    </details>
     {% if timeline %}<ol class="timeline">
     {% for e in timeline %}
       {% if e.type == "item" %}
       <li class="tl-item kind-{{ e.info.kind }}{% if e.info.removed %} removed{% endif %}">
-        <div class="tl-when">{{ e.at|date:"d.m.Y" }}<span>{{ e.at|date:"H:i" }}</span></div>
+        <div class="tl-when">{{ e.at|date:"d.m.Y" }}{% if not e.date_only %}<span>{{ e.at|date:"H:i" }}</span>{% endif %}</div>
         <div class="tl-body">
           <div class="t">{% include "web/_matter_kind.html" with kind=e.info.kind only %} {% if e.href %}<a href="{{ e.href }}"{% if e.info.kind == "reference" %} target="_blank" rel="noopener"{% endif %}>{{ e.info.title }}</a>{% else %}{{ e.info.title }}{% endif %}</div>
-          <div class="s small">{% if e.info.sender %}{{ e.info.sender }}{% endif %}{% if e.info.kind == "reference" %}<code>{{ e.item.urn }}</code>{% endif %}{% if e.item.via != "person" %} · {{ e.item.get_via_display }}{% endif %}{% if e.info.removed %} · {% translate "aus dem Kontext entfernt" %}{% endif %}</div>
+          <div class="s small">{% if e.info.sender %}{{ e.info.sender }}{% endif %}{% if e.info.kind == "reference" %}<code>{{ e.item.urn }}</code>{% endif %}{% if e.item.via != "person" %} · {{ e.item.get_via_display }}{% endif %}{% if e.date_only %}{% if e.item.via != "person" %} · {% endif %}<span class="muted">{% blocktranslate with d=e.info.stored_at|date:"d.m.Y" %}hochgeladen am {{ d }}{% endblocktranslate %} · <a href="{{ e.href }}#datum">{% translate "Datum ändern" %}</a></span>{% elif e.info.kind == "upload" and e.href and not e.info.removed %}{% if e.item.via != "person" %} · {% endif %}<a class="muted" href="{{ e.href }}#datum">{% translate "Dokumentdatum setzen" %}</a>{% endif %}{% if e.info.removed %} · {% translate "aus dem Kontext entfernt" %}{% endif %}</div>
           {% if e.info.attachments %}<div class="s small">{% for a in e.info.attachments %}<span class="tag">📎 {{ a.name }}</span>{% endfor %}</div>{% endif %}
           <form method="post" action="{% url 'web:matter_action' matter.pk 'entfernen' %}" class="tl-x" onsubmit="return confirm('{% translate "Vom Vorgang nehmen? Die Quelle selbst bleibt unverändert." %}')">{% csrf_token %}<input type="hidden" name="item" value="{{ e.item.pk }}"><button class="xb" title="{% translate 'Vom Vorgang nehmen' %}">×</button></form>
+        </div>
+      </li>
+      {% elif e.type == "note" %}
+      <li class="tl-item kind-note">
+        <div class="tl-when">{{ e.at|date:"d.m.Y" }}{% if not e.date_only %}<span>{{ e.at|date:"H:i" }}</span>{% endif %}</div>
+        <div class="tl-body">
+          <div class="t"><span class="kind">{% if e.note.kind == "call" %}📞{% elif e.note.kind == "meeting" %}💬{% elif e.note.kind == "action" %}✔{% else %}✎{% endif %}</span> {{ e.note.get_kind_display }}</div>
+          <div class="s">{{ e.note.text|linebreaksbr }}</div>
+          <details{% if e.form.errors %} open{% endif %}><summary class="muted small">{% translate "Bearbeiten" %}</summary>
+            <form method="post" action="{% url 'web:matter_action' matter.pk 'notiz-aendern' %}">{% csrf_token %}<input type="hidden" name="notiz" value="{{ e.note.pk }}">
+              {% for field in e.form %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% for err in field.errors %}<div class="msg error">{{ err }}</div>{% endfor %}{% endfor %}
+              <div class="btns" style="margin-top:8px"><button class="btn primary">{% translate "Speichern" %}</button></div>
+            </form>
+          </details>
+          <form method="post" action="{% url 'web:matter_action' matter.pk 'notiz-loeschen' %}" class="tl-x" onsubmit="return confirm('{% translate "Notiz löschen? Sie lässt sich nicht wiederherstellen." %}')">{% csrf_token %}<input type="hidden" name="notiz" value="{{ e.note.pk }}"><button class="xb" title="{% translate 'Notiz löschen' %}">×</button></form>
         </div>
       </li>
       {% else %}

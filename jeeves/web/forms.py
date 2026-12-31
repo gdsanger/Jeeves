@@ -4,6 +4,7 @@ from django.contrib.auth import get_user_model
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
+from jeeves.context.models import MatterNote
 from jeeves.documents.models import Brand
 from jeeves.orchestration.models import SupportCase, Todo
 from jeeves.skills.definition import all_skill_folders, disabled_skills, valid_skills
@@ -525,6 +526,40 @@ class MatterAttachForm(forms.Form):
             raise forms.ValidationError(_("Wähl einen Vorgang oder gib einen neuen Titel ein."))
         data["matter"] = self.matters.get(chosen) if chosen else None
         return data
+
+
+class MatterNoteForm(forms.Form):
+    """A dated note on a matter: a call or something done (ADR 0147)."""
+
+    kind = forms.ChoiceField(label=_("Art"), choices=MatterNote.Kind.choices)
+    day = forms.DateField(
+        label=_("Datum"), widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")
+    )
+    at = forms.TimeField(
+        label=_("Uhrzeit (optional)"),
+        required=False,
+        widget=forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
+    )
+    text = forms.CharField(
+        label=_("Was war?"),
+        max_length=4000,
+        widget=forms.Textarea(
+            attrs={
+                "rows": 3,
+                "placeholder": _("z. B. „Mit dem Markt telefoniert, sie melden sich bis Freitag“"),
+            }
+        ),
+    )
+
+
+class SourceDateForm(forms.Form):
+    """The date a document carries, set by the person (ADR 0147). Empty: the upload day."""
+
+    day = forms.DateField(
+        label=_("Dokumentdatum (leer = Upload-Datum)"),
+        required=False,
+        widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+    )
 
 
 class MatterReferenceForm(forms.Form):

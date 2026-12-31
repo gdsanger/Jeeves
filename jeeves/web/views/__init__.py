@@ -99,6 +99,7 @@ from ..forms import (
     ReminderForm,
     SkillChatForm,
     SourceContextsForm,
+    SourceDateForm,
     SourceMailForm,
     SourceSearchForm,
     StructureForm,
@@ -756,6 +757,8 @@ def _source_page(request, source, *, forms_in=None, status=200):
                 },
             ),
             "known_labels": sources.known_labels(source),
+            "date_form": forms_in.get("date")
+            or SourceDateForm(prefix="date", initial={"day": source.document_date}),
         },
         status=status,
     )
@@ -812,6 +815,7 @@ SOURCE_DONE = {
     "etiketten": gettext_lazy(
         "Sehr wohl, die Etiketten sind geändert. Sie bleiben, auch wenn ich die Quelle neu einlese."
     ),
+    "datum": gettext_lazy("Gespeichert. Das Datum bleibt, auch wenn ich die Datei neu einlese."),
     "behalten": gettext_lazy("Die Mail bleibt im Kontext. Ich blende sie nicht noch einmal aus."),
 }
 
@@ -893,6 +897,11 @@ def source_action(request, urn: str, action: str):
             )
             if done.fact is not None:
                 messages.success(request, _("Gemerkt: ich lege das als Fakt ab."))
+        elif action == "datum":
+            form = SourceDateForm(post, prefix="date")
+            if not form.is_valid():
+                return _source_page(request, source, forms_in={"date": form}, status=400)
+            sources.set_document_date(source, form.cleaned_data["day"], by_user=user)
         elif action == "neu-analysieren":
             sources.reanalyse(source, by_user=user)
         elif action == "entfernen":

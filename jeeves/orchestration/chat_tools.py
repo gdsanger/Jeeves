@@ -193,6 +193,7 @@ def _get_matter(user, argument: str) -> Outcome:
         "title": matter.title,
         "status": matter.status,
         "notes": matter.notes,
+        "dated_notes": matters.note_rows(matter)[:ROWS],
         "items": items,
         "summary": stand["summary"] if stand else "",
     }

@@ -29,10 +29,11 @@ from dataclasses import dataclass, field
 
 from django.conf import settings
 from django.db.models import Case, F, IntegerField, Q, Value, When
+from django.utils import timezone
 
 from jeeves.context import matters as context_matters
 from jeeves.context import service as context
-from jeeves.context.models import Entity, Matter
+from jeeves.context.models import Entity, Matter, MatterNote
 from jeeves.context.query import focus_terms
 from jeeves.memory import service as memory
 
@@ -149,6 +150,15 @@ def _matters(user, terms: list[str], source_hits, limit: int, context: str = "")
         qs = qs.filter(contexts__contains=[context])
     hits = _ranked(qs, "title", ["notes"], terms, limit, recency="updated_at")
     seen = {hit.obj.pk for hit in hits}
+    # A dated note (ADR 0147) leads to its matter.
+    noted = MatterNote.objects.filter(matter__in=qs).select_related("matter")
+    for note_hit in _ranked(noted, "text", ["text"], terms, limit, recency="occurred_at"):
+        matter = note_hit.obj.matter
+        if matter.pk not in seen and len(hits) < limit:
+            seen.add(matter.pk)
+            day = timezone.localdate(note_hit.obj.occurred_at)
+            via = f"{note_hit.obj.get_kind_display()} {day:%d.%m.%Y}"
+            hits.append(Hit(obj=matter, snippet=snippet(note_hit.obj.text, terms), via=via))
     for source_hit in source_hits:
         if len(hits) >= limit:
             break

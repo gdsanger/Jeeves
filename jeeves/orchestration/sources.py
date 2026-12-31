@@ -699,6 +699,26 @@ def known_labels(source: Source) -> list[str]:
     return sorted(labels)
 
 
+def set_document_date(source: Source, day, *, by_user) -> None:
+    """The person sets the date an uploaded document carries, or clears it (``None``: the
+    upload day counts again). No later reading replaces it (ADR 0147)."""
+    if source.status == Source.Status.REMOVED:
+        raise SourceError("The source is removed.", reason="removed")
+    if upload_of(source) is None:
+        raise SourceError("Only a file has a document date.", reason="not_offered")
+    with transaction.atomic():
+        if not context.set_document_date(source.urn, day, by=Source.DateBy.PERSON):
+            raise SourceError("The source is removed.", reason="removed")
+        audit.record(
+            action="context.document_date_set",
+            on_behalf_of=by_user,
+            actor_user=by_user,
+            object_urn=source.urn,
+            contexts=list(source.contexts or []),
+            details={"cleared": day is None},
+        )
+
+
 LABEL_CHOICE = "[deine Wahl]"
 
 

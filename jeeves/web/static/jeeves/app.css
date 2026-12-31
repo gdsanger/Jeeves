@@ -215,7 +215,7 @@ input[type=search]{width:100%;background:var(--ink);color:var(--text);border:1px
 .big{font-size:18px;margin:2px 0 8px}
 .prose{line-height:1.5;margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--ink)}
 blockquote.raw{margin:4px 0 14px;padding:8px 12px;border-left:3px solid var(--brass);color:var(--muted)}
-input[type=date],input[type=number]{background:var(--ink);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:9px 11px;font:inherit}
+input[type=date],input[type=time],input[type=number]{background:var(--ink);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:9px 11px;font:inherit}
 @media (max-width:700px){.todo .btns .btn{padding:9px 14px}}
 
 /* Degree of autonomy (ADR 0045) */
@@ -294,7 +294,7 @@ input[type=date],input[type=number]{background:var(--ink);color:var(--text);bord
 label.pick{display:flex;gap:8px;align-items:flex-start;margin:0;padding:7px 0;border-top:1px solid var(--line);cursor:pointer;color:var(--text);font-size:13px}
 label.pick:first-of-type{border-top:0}
 label.pick .s{display:block;margin-top:2px}
-@media (max-width:600px){.timeline::before{left:62px}.tl-item{grid-template-columns:54px minmax(0,1fr)}.tl-item::before{left:58px}}
+@media (max-width:600px){.timeline::before{left:74px}.tl-item{grid-template-columns:66px minmax(0,1fr)}.tl-item::before{left:70px}}
 /* HTML editor for mail bodies (ADR 0073) */
 .mail-editor{border:1px solid var(--line);border-radius:10px;background:var(--ink);margin:6px 0}
 .mail-toolbar{display:flex;flex-wrap:wrap;gap:4px;padding:6px;border-bottom:1px solid var(--line)}

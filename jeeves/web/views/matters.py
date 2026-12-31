@@ -12,6 +12,7 @@ from django.contrib.auth.decorators import login_required
 from django.http import Http404
 from django.shortcuts import redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy, ngettext
 from django.views.decorators.http import require_POST
@@ -31,6 +32,7 @@ from ..forms import (
     MatterForm,
     MatterLetterForm,
     MatterMailForm,
+    MatterNoteForm,
     MatterReferenceForm,
     MatterSkillForm,
 )
@@ -40,6 +42,9 @@ MATTER_PROBLEMS = {
     "title": gettext_lazy("Ein Vorgang braucht einen Titel."),
     "urn": gettext_lazy("Die Kennung ist keine gültige URN (z. B. kigis:beleg:R-2026-0042)."),
     "reference_title": gettext_lazy("Ein Verweis braucht einen Titel."),
+    "note": gettext_lazy("Diese Notiz gibt es an diesem Vorgang nicht."),
+    "note_text": gettext_lazy("Eine Notiz braucht einen Text."),
+    "note_kind": gettext_lazy("Unbekannte Art der Notiz."),
     "url": gettext_lazy("Als Link geht nur eine https-Adresse."),
     "item": gettext_lazy("Dieses Element gehört nicht zum Vorgang."),
     "not_suggested": gettext_lazy("Der Vorschlag ist schon entschieden."),
@@ -88,6 +93,9 @@ MATTER_DONE = {
     "status": gettext_lazy("Status gesetzt."),
     "zuordnen": gettext_lazy("Zugeordnet."),
     "verweis": gettext_lazy("Verweis hinzugefügt."),
+    "notiz": gettext_lazy("Notiert; sie steht in der Zeitleiste."),
+    "notiz-aendern": gettext_lazy("Notiz geändert."),
+    "notiz-loeschen": gettext_lazy("Notiz gelöscht."),
     "entfernen": gettext_lazy("Vom Vorgang genommen. Die Quelle selbst bleibt unverändert."),
     "annehmen": gettext_lazy("Zugeordnet."),
     "ablehnen": gettext_lazy("Abgelehnt; ich schlage es diesem Vorgang nicht wieder vor."),
@@ -203,7 +211,12 @@ def _matter_page(request, matter, *, forms_in=None, status=200):
             "commitments": commitments.for_matter(matter),
             "items": items,
             "suggested": suggested,
-            "timeline": matter_service.timeline(items, results),
+            "timeline": _with_note_forms(
+                matter_service.timeline(items, results, matter_service.notes(matter)),
+                forms_in.get("note_edit"),
+            ),
+            "note_form": forms_in.get("note")
+            or MatterNoteForm(prefix="notiz", initial={"day": timezone.localdate()}),
             "stand": matter_service.latest_summary(matter, results),
             "word_brands": office.brands(),
             "word_brand": office.suggested(matter.contexts),
@@ -234,6 +247,28 @@ def _matter_page(request, matter, *, forms_in=None, status=200):
         },
         status=status,
     )
+
+
+def _with_note_forms(entries, bound=None):
+    """Each dated note with its edit form; ``bound`` is a refused one, shown again open."""
+    for entry in entries:
+        if entry["type"] != "note":
+            continue
+        note, prefix = entry["note"], f"notiz-{entry['note'].pk}"
+        if bound is not None and bound.prefix == prefix:
+            entry["form"] = bound
+            continue
+        when = timezone.localtime(note.occurred_at)
+        entry["form"] = MatterNoteForm(
+            prefix=prefix,
+            initial={
+                "kind": note.kind,
+                "day": when.date(),
+                "at": when.time() if note.has_time else None,
+                "text": note.text,
+            },
+        )
+    return entries
 
 
 def _point_href(urn: str) -> str:
@@ -319,6 +354,23 @@ def matter_action(request, pk: int, action: str):
             matter_service.attach(
                 matter, data["urn"], title=data["title"], url=data["url"], by_user=user
             )
+        elif action == "notiz":
+            form = MatterNoteForm(post, prefix="notiz")
+            if not form.is_valid():
+                return _matter_page(request, matter, forms_in={"note": form}, status=400)
+            matter_service.add_note(matter, **form.cleaned_data, by_user=user)
+            messages.success(request, MATTER_DONE[action])
+            return redirect(f"{reverse('web:matter', args=[matter.pk])}#zeitleiste")
+        elif action == "notiz-aendern":
+            note_id = _int(post.get("notiz"))
+            form = MatterNoteForm(post, prefix=f"notiz-{note_id}")
+            if not form.is_valid():
+                return _matter_page(request, matter, forms_in={"note_edit": form}, status=400)
+            matter_service.edit_note(matter, note_id, **form.cleaned_data, by_user=user)
+            messages.success(request, MATTER_DONE[action])
+            return redirect(f"{reverse('web:matter', args=[matter.pk])}#zeitleiste")
+        elif action == "notiz-loeschen":
+            matter_service.delete_note(matter, _int(post.get("notiz")), by_user=user)
         elif action == "entfernen":
             matter_service.detach(matter, _item_id(post), by_user=user)
         elif action in ("annehmen", "ablehnen"):

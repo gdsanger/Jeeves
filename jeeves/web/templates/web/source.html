@@ -22,6 +22,15 @@
     </form>
   </details>
   {% endif %}
+  {% if upload and source.status != 'removed' %}
+  <details id="datum"{% if date_form.errors %} open{% endif %} style="margin-top:8px"><summary class="muted small">{% if source.document_date %}{% blocktranslate with d=source.document_date|date:"d.m.Y" by=source.get_document_date_by_display %}Dokumentdatum {{ d }} ({{ by }}): ändern{% endblocktranslate %}{% else %}{% translate "Kein Dokumentdatum, es gilt das Upload-Datum: ändern" %}{% endif %}</summary>
+    <form method="post" action="{% url 'web:source_action' source.urn 'datum' %}">{% csrf_token %}
+      {% for field in date_form %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% for e in field.errors %}<div class="msg error">{{ e }}</div>{% endfor %}{% endfor %}
+      <p class="muted small">{% translate "An diesem Datum steht die Datei in der Zeitleiste eines Vorgangs. Was du hier setzt, bleibt." %}</p>
+      <div class="btns" style="margin-top:8px"><button class="btn primary">{% translate "Datum speichern" %}</button></div>
+    </form>
+  </details>
+  {% endif %}
   {% with a=source.metadata.archive %}{% if a %}
   <div class="result" style="margin-top:10px">
     <div class="field"><span class="label">{% translate "Archiviert" %}</span> <span class="value">{{ a.archived_at|slice:":10" }}</span></div>

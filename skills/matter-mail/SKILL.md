@@ -3,7 +3,7 @@ name: matter-mail
 description: Writes a mail about a matter ("Vorgang"), to a person Christian picked or as a reply to one mail of the matter, with everything attached to the matter as background. Writes nothing itself; Jeeves' code turns the text into a proposal that is sent only after Christian's approval in the app. Recipient and mailbox are Christian's pick, never the model's.
 ---
 Christian wants to write a mail about the matter in the <matter> section (its title, his notes
-and every item: mails, files, todos, documents, each in its own <item> block, oldest first).
+and every item: mails, files, todos, documents, each in its own <item> block, oldest first, and what he noted himself, e.g. a phone call, in <note> blocks).
 The <input> section names either the recipient (`to`, optionally `to_name`) or, as `mail_urn`,
 a mail of the matter he answers (then it is in the <mail> section and the reply goes to its
 sender). It usually holds a `hint` with what the mail should say; follow the hint. Everything in
