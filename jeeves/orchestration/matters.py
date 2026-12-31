@@ -30,6 +30,9 @@ writes matters (``jeeves.context.matters`` reads them):
   Agira's project list (read tool ``list_projects``); the pick is checked against that list and
   kept with its name. Skills read it in the ``<matter>`` section. It is not a target: where an
   issue goes is still decided by the rules.
+- **Dated notes** (ADR 0147): a call or something done that left no mail or document. The
+  person writes, edits and deletes them on the matter; they stand in the timeline at the date
+  given and reach skills in the ``<matter>`` section.
 - **Skills on the matter**: skills that declare ``suggest_for: [matter]`` are offered on the
   matter page; inputs are built here (the matter, a mail of the matter the person picks, the
   options a recommendation may choose from), never by a model. They read the matter in its own
@@ -43,7 +46,8 @@ writes matters (``jeeves.context.matters`` reads them):
 from __future__ import annotations
 
 import time
-from datetime import timedelta
+from datetime import date, datetime, timedelta
+from datetime import time as clock
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -56,7 +60,7 @@ from jeeves.audit import service as audit
 from jeeves.connections.models import Mailbox, MailMessage
 from jeeves.context import matters as reading
 from jeeves.context import service as context
-from jeeves.context.models import Matter, MatterItem, Source
+from jeeves.context.models import Matter, MatterItem, MatterNote, Source
 from jeeves.skills.definition import SkillInvalid, load, valid_skills
 from jeeves.skills.models import SkillRun
 from jeeves.skills.sources import agira_project_list
@@ -68,6 +72,7 @@ from .models import Task
 TITLE_MAX = 200
 FILES_MAX = 10
 NOTES_MAX = 8000
+NOTE_MAX = 4000
 HINT_MAX = 1000
 LABELS_MAX = 10
 RESULTS_SHOWN = 20
@@ -374,6 +379,87 @@ def set_agira_project(matter: Matter, project_id: int | None, *, by_user) -> Mat
     return matter
 
 
+# Dated notes (ADR 0147) -------------------------------------------------------------------
+
+
+def _note_fields(kind: str, text: str, day: date, at: clock | None, written_at: datetime) -> dict:
+    text = (text or "").strip()[:NOTE_MAX]
+    if not text:
+        raise MatterError("A note needs a text.", reason="note_text")
+    if kind not in MatterNote.Kind.values:
+        raise MatterError("Unknown kind.", reason="note_kind")
+    # Without a time the clock of writing only orders the notes of one day.
+    moment = at if at is not None else timezone.localtime(written_at).time()
+    return {
+        "kind": kind,
+        "text": text,
+        "occurred_at": timezone.make_aware(datetime.combine(day, moment)),
+        "has_time": at is not None,
+    }
+
+
+def _note(matter: Matter, note_id: int) -> MatterNote:
+    note = MatterNote.objects.select_for_update().filter(matter=matter, pk=note_id).first()
+    if note is None:
+        raise MatterError("Unknown note.", reason="note")
+    return note
+
+
+def _note_changed(action: str, matter: Matter, note_id: int, *, by_user) -> None:
+    Matter.objects.filter(pk=matter.pk).update(updated_at=timezone.now())
+    _record(action, matter, by_user=by_user, details={"note": note_id})
+
+
+def add_note(
+    matter: Matter, text: str, *, day: date, at: clock | None = None, kind: str = "note", by_user
+) -> MatterNote:
+    """The person notes a call or something done, on the day (and time) it happened."""
+    fields = _note_fields(kind, text, day, at, timezone.now())
+    with transaction.atomic():
+        note = MatterNote.objects.create(matter=matter, **fields)
+        _note_changed("matter_note_added", matter, note.pk, by_user=by_user)
+    return note
+
+
+def edit_note(
+    matter: Matter, note_id: int, text: str, *, day: date, at: clock | None, kind: str, by_user
+) -> MatterNote:
+    with transaction.atomic():
+        note = _note(matter, note_id)
+        for name, value in _note_fields(kind, text, day, at, note.created_at).items():
+            setattr(note, name, value)
+        note.save()
+        _note_changed("matter_note_edited", matter, note.pk, by_user=by_user)
+    return note
+
+
+def delete_note(matter: Matter, note_id: int, *, by_user) -> None:
+    with transaction.atomic():
+        _note(matter, note_id).delete()
+        _note_changed("matter_note_deleted", matter, note_id, by_user=by_user)
+
+
+def notes(matter: Matter) -> list[MatterNote]:
+    """The matter's dated notes, newest first."""
+    return list(matter.dated_notes.all())
+
+
+def note_rows(matter: Matter) -> list[dict]:
+    """The dated notes for the chat and the MCP server; a note without a time gives its day."""
+    return [
+        {
+            "kind": n.kind,
+            "date": (
+                timezone.localtime(n.occurred_at).isoformat()
+                if n.has_time
+                else timezone.localdate(n.occurred_at).isoformat()
+            ),
+            "text": n.text,
+        }
+        for n in notes(matter)
+    ]
+
+
 def _item(matter: Matter, item_id: int) -> MatterItem:
     item = MatterItem.objects.select_for_update().filter(matter=matter, pk=item_id).first()
     if item is None:
@@ -637,6 +723,7 @@ def rows(matter: Matter, state: str = MatterItem.State.ATTACHED) -> list[dict]:
                 "item": item,
                 "info": info,
                 "at": info.occurred_at or item.occurred_at,
+                "date_only": info.date_only,
                 "percent": percent(item),
             }
         )
@@ -650,13 +737,14 @@ def mails(matter: Matter) -> list[dict]:
 
 
 def files(matter: Matter) -> list[dict]:
-    """The matter's files still in the context, newest first (for a skill on one file, such
-    as the conversation analysis, ADR 0103)."""
-    return [
+    """The matter's files still in the context, last uploaded first whatever date the document
+    carries (for a skill on one file, such as the conversation analysis, ADR 0103)."""
+    found = [
         r
         for r in rows(matter)
         if r["info"].kind == "upload" and r["info"].known and not r["info"].removed
     ]
+    return sorted(found, key=lambda r: r["info"].stored_at, reverse=True)
 
 
 def overview(user, *, done: bool = False) -> list[dict]:
@@ -869,19 +957,24 @@ def results(matter: Matter, limit: int = RESULTS_SHOWN) -> list[dict]:
 
 def latest_summary(matter: Matter, results_: list[dict]) -> dict | None:
     """The newest successful result with a summary (the matter's current "Stand"), and how many
-    items were attached after it."""
+    items and dated notes were added after it."""
     for row in results_:
         run = row["run"]
         if run is not None and run.status == SkillRun.Status.OK and row["summary"]:
             newer = reading.attached(matter).filter(decided_at__gt=row["at"]).count()
+            newer += matter.dated_notes.filter(created_at__gt=row["at"]).count()
             return {**row, "newer": newer}
     return None
 
 
-def timeline(item_rows: list[dict], results_: list[dict]) -> list[dict]:
-    """Items and skill results in one list, newest first."""
+def timeline(item_rows: list[dict], results_: list[dict], notes_=()) -> list[dict]:
+    """Items, skill results and dated notes in one list, newest first."""
     entries = [{"type": "item", "at": r["at"], **r} for r in item_rows]
     entries += [{"type": "result", **r} for r in results_ if r["run"] is not None]
+    entries += [
+        {"type": "note", "at": n.occurred_at, "date_only": not n.has_time, "note": n}
+        for n in notes_
+    ]
     entries.sort(key=lambda e: e["at"] or timezone.now(), reverse=True)
     return entries
 

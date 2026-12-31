@@ -31,6 +31,12 @@ class Source(models.Model):
         SPAM = "spam", _("Spam")
         ROUTINE = "routine", _("Routine-Benachrichtigung")
 
+    class DateBy(models.TextChoices):
+        PERSON = "person", _("Von dir gesetzt")
+        ARCHIVE = "archive", _("Beim Archivieren gelesen")
+        VISION = "vision", _("Per Bilderkennung gelesen")
+        TEXT = "text", _("Im Text gefunden")
+
     urn = models.CharField(max_length=200, unique=True)
     kind = models.CharField(_("Art"), max_length=20, db_index=True)
     title = models.CharField(_("Titel"), max_length=300, blank=True)
@@ -54,6 +60,12 @@ class Source(models.Model):
     # Set when a person chose the context labels by hand (ADR 0099): from then on no sync,
     # re-index or re-read replaces them with the labels of the mailbox or the sync.
     contexts_set_at = models.DateTimeField(_("Etiketten gesetzt am"), null=True, blank=True)
+    # The date an uploaded document itself carries (ADR 0147), and who read it. Set by a person
+    # it stays, also when cleared; code only replaces what an equal or weaker reader found.
+    document_date = models.DateField(_("Dokumentdatum"), null=True, blank=True)
+    document_date_by = models.CharField(
+        _("Dokumentdatum aus"), max_length=10, choices=DateBy.choices, blank=True
+    )
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -211,6 +223,38 @@ class MatterItem(models.Model):
 
     def __str__(self) -> str:
         return f"{self.matter_id}: {self.urn}"
+
+
+class MatterNote(models.Model):
+    """A dated note on a matter (ADR 0147): a call, a conversation or something done that left
+    no mail or document. Christian's own words, shown in the timeline at ``occurred_at``.
+
+    Belongs to its matter alone, so it is no ``MatterItem`` and has no URN. Written only
+    through ``jeeves.orchestration.matters``."""
+
+    class Kind(models.TextChoices):
+        NOTE = "note", _("Notiz")
+        CALL = "call", _("Telefonat")
+        MEETING = "meeting", _("Gespräch")
+        ACTION = "action", _("Aktion")
+
+    matter = models.ForeignKey(Matter, on_delete=models.CASCADE, related_name="dated_notes")
+    kind = models.CharField(_("Art"), max_length=10, choices=Kind.choices, default=Kind.NOTE)
+    text = models.TextField(_("Notiz"))
+    occurred_at = models.DateTimeField(_("Zeitpunkt"))
+    # Without a time only the day counts; the clock part of ``occurred_at`` then just orders
+    # the notes of one day.
+    has_time = models.BooleanField(_("Mit Uhrzeit"), default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = _("Notiz eines Vorgangs")
+        verbose_name_plural = _("Notizen von Vorgängen")
+        ordering = ["-occurred_at", "-pk"]
+
+    def __str__(self) -> str:
+        return f"{self.matter_id}: {self.get_kind_display()}"
 
 
 class Entity(models.Model):

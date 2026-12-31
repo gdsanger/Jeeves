@@ -67,6 +67,7 @@ services:
       sh -c "python manage.py migrate --noinput &&
              python manage.py sync_schedules &&
              python manage.py reextract_uploads &&
+             python manage.py read_document_dates &&
              python manage.py exclude_noise &&
              python manage.py check --deploy"
     depends_on:

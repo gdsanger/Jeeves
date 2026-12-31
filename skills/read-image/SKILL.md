@@ -26,6 +26,10 @@ Return:
 - `document_type`: `beleg` (receipt, till slip, ticket), `rechnung` (invoice), `brief`,
   `formular`, `screenshot`, `foto` (a photo without document character), `notiz`
   (handwritten note, whiteboard) or `sonstiges`.
+- `document_date`: the date the document itself carries (YYYY-MM-DD): the invoice, receipt or
+  letter date as printed. Not a due date, a delivery date or a date of birth, and not a date you
+  only infer. Return an empty string if it shows none, as a photo without document character
+  usually does.
 
 Transcribe, do not summarise or interpret inside `text`; the judgement belongs in
 `description`. If the file is unreadable (blurred, black, cut off), say so in `description`,

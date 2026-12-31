@@ -264,7 +264,13 @@ Contract tests that guard these rules are named after the rule
     project is picked from Agira's list (read tool, loaded only when the picker opens) and is
     context, never a target (ADR 0084). Skills on a matter come from
     `suggest_for: [matter]`, inputs built by code, the matter in its own `<matter>` section
-    (ADR 0065). Writing from a matter goes only through `jeeves.orchestration.matter_writing`, by
+    (ADR 0065). Dated notes (`MatterNote`: a call, something done) are the person's own words,
+    written, edited and deleted only by the person, only through `jeeves.orchestration.matters`;
+    they stand in the timeline and as `<note>` in the `<matter>` section, never as a source of
+    the index. A file stands in the timeline at `Source.document_date`, else at its upload:
+    written only through `context.set_document_date`, the strongest reader wins (person, archive
+    skill, vision, code on the text), a person's date or its removal stays, and code never takes
+    a date after the upload day (ADR 0147). Writing from a matter goes only through `jeeves.orchestration.matter_writing`, by
     a click: `matter-mail` and `matter-letter` write nothing; code hands the mail's text to
     `outgoing_mail` (category C, fixed, sent once after approval) with the mailbox and the
     recipient the person picked (offered by code from the matter's own mails), or as a reply to
